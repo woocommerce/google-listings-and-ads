@@ -7,7 +7,8 @@ import { useEffect } from '@wordpress/element';
  * Internal dependencies
  */
 import AppSpinner from '~/components/app-spinner';
-import MainTabNav from '~/components/main-tab-nav';
+import MainPageHeader from '~/components/main-page-header';
+import GtinMigrationBanner from '~/components/gtin-migration-banner';
 import { recordGlaEvent } from '~/utils/tracks';
 import ReportsNavigation from '../reports-navigation';
 import SearchConsoleReportContent from './search-console-report-content';
@@ -34,7 +35,8 @@ const SearchConsoleReport = () => {
 
 	return (
 		<>
-			<MainTabNav />
+			<MainPageHeader />
+			<GtinMigrationBanner />
 			<ReportsNavigation />
 			{ isRefreshPending ? (
 				<AppSpinner />
