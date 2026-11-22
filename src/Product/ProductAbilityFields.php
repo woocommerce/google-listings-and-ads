@@ -109,6 +109,10 @@ class ProductAbilityFields implements Service, Registerable {
 	 * Register a service.
 	 */
 	public function register(): void {
+		if ( ! defined( 'WC_VERSION' ) || version_compare( WC_VERSION, '11.5.0-dev', '<' ) ) {
+			return;
+		}
+
 		add_action(
 			'woocommerce_extensible_abilities_init',
 			function () {
