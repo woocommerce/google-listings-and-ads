@@ -383,24 +383,26 @@ class ProductAbilityFields implements Service, Registerable {
 	/**
 	 * Delete the issues of a product that the call hid from Google, because a hidden product no longer reports them.
 	 *
-	 * @param WC_Product[] $saved   Saved objects, the primary object first.
-	 * @param mixed        $ability The ability that saved the objects.
-	 * @param array        $context Sync context, with the ability input under `input`.
+	 * @param array $saved   Saved objects.
+	 * @param array $context Sync context.
 	 */
-	public function sync_hidden_product_issues( array $saved, $ability, array $context ): void {
-		$visibility = $context['input']['extensions'][ self::ABILITY_NAMESPACE ]['visibility'] ?? null;
-		if ( ChannelVisibility::DONT_SYNC_AND_SHOW !== $visibility || empty( $saved ) || ! $this->issue_table_exists() ) {
+	public function sync_hidden_product_issues( array $saved, array $context ): void {
+		if ( ! $this->issue_table_exists() ) {
 			return;
 		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- $this->wpdb is the injected wpdb instance.
-		$this->wpdb->delete(
-			$this->issue_table->get_name(),
-			[
-				'type'       => MerchantStatuses::TYPE_PRODUCT,
-				'product_id' => $saved[0]->get_id(),
-			]
-		);
+		foreach ( $saved as $product ) {
+			if ( ChannelVisibility::DONT_SYNC_AND_SHOW !== ( $context['fields'][ $product ]['visibility'] ?? null ) ) {
+				continue;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- $this->wpdb is the injected wpdb instance.
+			$this->wpdb->delete(
+				$this->issue_table->get_name(),
+				[
+					'type'       => MerchantStatuses::TYPE_PRODUCT,
+					'product_id' => $product->get_id(),
+				]
+			);
+		}
 	}
 
 	/**
