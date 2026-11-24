@@ -302,7 +302,7 @@ class ProductAbilityFields implements Service, Registerable {
 					],
 				],
 			],
-			'get_callback'  => function ( WC_Product $product, ?array $primed ): ?array {
+			'get_callback'  => function ( WC_Product $product, ?array $primed = null ): ?array {
 				$issues = $primed ?? $this->get_merchant_issues( $product );
 				return empty( $issues ) ? null : $issues;
 			},
