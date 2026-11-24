@@ -141,6 +141,56 @@ class ProductAbilityFields implements Service, Registerable {
 				'callback' => [ $this, 'sync_hidden_product_issues' ],
 			]
 		);
+		ExtensibleAbilities::register_prime(
+			$common + [
+				'callback' => [ $this, 'prime_merchant_issues' ],
+			]
+		);
+	}
+
+	/**
+	 * Load the issues of a list of products in one query. A variation gets the issues of its parent.
+	 *
+	 * @param WC_Product[] $products The products to format.
+	 *
+	 * @return array[] The issue rows, keyed by product ID.
+	 */
+	public function prime_merchant_issues( array $products ): array {
+		$sources = [];
+		foreach ( $products as $product ) {
+			$sources[ $product->get_id() ] = $product->get_parent_id() ?: $product->get_id();
+		}
+		if ( empty( $sources ) || ! $this->issue_table_exists() ) {
+			return [];
+		}
+
+		$ids = array_values( array_unique( $sources ) );
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- $this->wpdb is the injected wpdb instance and the query is prepared inline.
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				'SELECT `product_id`, `issue`, `code`, `severity`, `action`, `action_url` FROM %i WHERE `type` = %s AND `product_id` IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ') ORDER BY `issue`',
+				$this->issue_table->get_name(),
+				MerchantStatuses::TYPE_PRODUCT,
+				...$ids
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+
+		$by_source = [];
+		foreach ( $rows as $row ) {
+			$source = (int) $row['product_id'];
+			unset( $row['product_id'] );
+			$by_source[ $source ][] = $row;
+		}
+		$issues = [];
+		foreach ( $sources as $id => $source ) {
+			if ( isset( $by_source[ $source ] ) ) {
+				$issues[ $id ] = $by_source[ $source ];
+			}
+		}
+
+		return $issues;
 	}
 
 	/**
@@ -252,8 +302,9 @@ class ProductAbilityFields implements Service, Registerable {
 					],
 				],
 			],
-			'get_callback'  => function ( WC_Product $product ): ?array {
-				return $this->get_merchant_issues( $product );
+			'get_callback'  => function ( WC_Product $product, ?array $primed ): ?array {
+				$issues = $primed ?? $this->get_merchant_issues( $product );
+				return empty( $issues ) ? null : $issues;
 			},
 		];
 
