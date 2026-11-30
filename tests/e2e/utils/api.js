@@ -255,6 +255,20 @@ export async function createSharedPost() {
 }
 
 /**
+ * Creates a published post that is not shared to Google Business Profile.
+ *
+ * @return {Promise<number>} ID of the created post.
+ */
+export async function createUnsharedPost() {
+	const { data } = await apiWP().post( 'posts', {
+		title: 'Published first',
+		status: 'publish',
+	} );
+
+	return data.id;
+}
+
+/**
  * Reads a post's saved Business Profile share choice, saved text and last sync outcome.
  *
  * @param {number|string} postId The post ID.

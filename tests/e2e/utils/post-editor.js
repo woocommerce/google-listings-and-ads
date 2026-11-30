@@ -124,6 +124,28 @@ export function getClassicPostEditorUtils( page ) {
 			await page.locator( '#content' ).fill( body );
 		},
 
+		/**
+		 * Clicks Update on a published post and resolves with the form submission the click sends.
+		 *
+		 * @return {Promise<import('@playwright/test').Request>} The request submitting the post's form.
+		 */
+		async update() {
+			const requestPromise = page.waitForRequest( ( request ) => {
+				const url = new URL( request.url() );
+
+				return (
+					url.pathname === '/wp-admin/post.php' &&
+					request.method() === 'POST'
+				);
+			} );
+
+			await page
+				.getByRole( 'button', { name: 'Update', exact: true } )
+				.click();
+
+			return requestPromise;
+		},
+
 		async saveDraft() {
 			await page.getByRole( 'button', { name: 'Save Draft' } ).click();
 			await expect( page ).toHaveURL( /post\.php\?post=\d+&action=edit/ );

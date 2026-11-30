@@ -9,6 +9,7 @@ import { expect, test } from '@playwright/test';
 import {
 	clearBusinessProfileLocation,
 	createSharedPost,
+	createUnsharedPost,
 	getBusinessProfileShareState,
 	setBusinessProfileLocation,
 } from '../../utils/api';
@@ -144,6 +145,12 @@ test.describe( 'Google Business Profile publish toggle in the Classic Editor', (
 		);
 
 		expect( saved.syncOutcome ).toBe( 'empty-summary' );
+
+		await expect(
+			editorUtils
+				.getBusinessProfileMetaBox()
+				.getByText( /wasn't shared to Google Business Profile because/ )
+		).toBeVisible();
 	} );
 
 	test( 'should not share the post when publishing with the toggle off', async () => {
@@ -259,5 +266,84 @@ test.describe( 'Google Business Profile publish toggle in the Classic Editor', (
 			} )
 		).toHaveAttribute( 'href', /google\.com\/search/ );
 		await expect( editorUtils.getBusinessProfileSummary() ).toBeHidden();
+	} );
+
+	test( 'should ask before turning sharing off on a shared post, and record the removal when updated', async () => {
+		const postId = await createSharedPost();
+
+		await editorUtils.gotoEditPostPage( postId );
+
+		const toggle = editorUtils.getBusinessProfileShareToggle();
+		const dialog = page.getByRole( 'dialog', {
+			name: 'Turn off sharing?',
+		} );
+
+		await expect( toggle ).toBeChecked();
+
+		await toggle.click();
+
+		await expect( dialog ).toBeVisible();
+
+		await dialog.getByRole( 'button', { name: 'Cancel' } ).click();
+
+		await expect( toggle ).toBeChecked();
+
+		await toggle.click();
+		await dialog
+			.getByRole( 'button', { name: 'Turn off sharing' } )
+			.click();
+
+		await expect( toggle ).not.toBeChecked();
+
+		const request = await editorUtils.update();
+		const form = new URLSearchParams( request.postData() );
+
+		expect( form.get( SHARE_FIELD ) ).toBe( '' );
+
+		await expect
+			.poll( async () => {
+				return ( await getBusinessProfileShareState( postId ) )
+					.syncOutcome;
+			} )
+			.toMatch( /^unshare-/ );
+
+		const saved = await getBusinessProfileShareState( postId );
+
+		expect( saved.isShareEnabled ).toBe( false );
+	} );
+
+	test( 'should schedule a send when sharing is turned on and an already published post is updated', async () => {
+		const postId = await createUnsharedPost();
+
+		await editorUtils.gotoEditPostPage( postId );
+		await editorUtils.getBusinessProfileShareToggle().check();
+		await editorUtils.getBusinessProfileSummary().fill( SUMMARY );
+
+		const request = await editorUtils.update();
+		const form = new URLSearchParams( request.postData() );
+
+		expect( form.get( SHARE_FIELD ) ).toBe( '1' );
+		expect( form.get( SUMMARY_FIELD ) ).toBe( SUMMARY );
+
+		await expect
+			.poll( async () => {
+				return ( await getBusinessProfileShareState( postId ) )
+					.syncOutcome;
+			} )
+			.not.toBeNull();
+
+		const saved = await getBusinessProfileShareState( postId );
+
+		expect( saved.isShareEnabled ).toBe( true );
+		expect( saved.syncOutcome ).not.toBe( 'empty-summary' );
+	} );
+
+	test( 'should not show the meta box on a page', async () => {
+		await page.goto( '/wp-admin/post-new.php?post_type=page' );
+
+		await expect( page.locator( '#publish' ) ).toBeVisible();
+		await expect( editorUtils.getBusinessProfileMetaBox() ).toHaveCount(
+			0
+		);
 	} );
 } );
