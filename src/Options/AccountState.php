@@ -111,13 +111,24 @@ abstract class AccountState implements Service, OptionsAwareInterface {
 	 * Write the given steps onto the stored state, leaving every other step as stored.
 	 *
 	 * Steps missing from the stored state are skipped, so a state deleted by a
-	 * concurrent disconnect is not partially recreated.
+	 * concurrent disconnect is not partially recreated. A completed step is never
+	 * written back as incomplete, since a concurrent request may have completed it
+	 * after this request read its copy.
 	 *
 	 * @param array $steps Step data keyed by step name.
 	 */
 	public function update_steps( array $steps ) {
 		$state = $this->get_fresh();
 		$steps = array_intersect_key( $steps, $state );
+
+		foreach ( $steps as $name => $step ) {
+			if (
+				self::STEP_DONE === ( $state[ $name ]['status'] ?? null ) &&
+				self::STEP_DONE !== ( $step['status'] ?? null )
+			) {
+				unset( $steps[ $name ] );
+			}
+		}
 
 		if ( ! empty( $steps ) ) {
 			$this->update( array_merge( $state, $steps ) );

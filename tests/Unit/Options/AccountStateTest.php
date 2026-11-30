@@ -211,6 +211,89 @@ class AccountStateTest extends UnitTest {
 		);
 	}
 
+	public function test_update_steps_does_not_turn_a_done_step_back_into_incomplete() {
+		// Another request completed link_merchant after this request read its copy.
+		$this->options->method( 'get_fresh' )
+			->willReturn(
+				[
+					'link_merchant' => [ 'status' => AdsAccountState::STEP_DONE ],
+				]
+			);
+
+		$this->options->expects( $this->never() )
+			->method( 'update' );
+
+		$this->state->update_steps(
+			[
+				'link_merchant' => [
+					'status'  => AdsAccountState::STEP_ERROR,
+					'message' => 'error',
+				],
+			]
+		);
+	}
+
+	public function test_update_steps_skips_only_the_steps_that_would_turn_incomplete() {
+		$this->options->method( 'get_fresh' )
+			->willReturn(
+				[
+					'link_merchant' => [ 'status' => AdsAccountState::STEP_DONE ],
+					'billing'       => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		$this->options->expects( $this->once() )
+			->method( 'update' )
+			->with(
+				OptionsInterface::ADS_ACCOUNT_STATE,
+				[
+					'link_merchant' => [ 'status' => AdsAccountState::STEP_DONE ],
+					'billing'       => [ 'status' => AdsAccountState::STEP_ERROR ],
+				]
+			);
+
+		$this->state->update_steps(
+			[
+				'link_merchant' => [ 'status' => AdsAccountState::STEP_PENDING ],
+				'billing'       => [ 'status' => AdsAccountState::STEP_ERROR ],
+			]
+		);
+	}
+
+	public function test_update_steps_writes_new_data_for_a_step_that_stays_done() {
+		// The Merchant Center link retry rewrites the done set_id step with a new timestamp.
+		$this->options->method( 'get_fresh' )
+			->willReturn(
+				[
+					'set_id' => [
+						'status' => AdsAccountState::STEP_DONE,
+						'data'   => [ 'created_timestamp' => 1 ],
+					],
+				]
+			);
+
+		$this->options->expects( $this->once() )
+			->method( 'update' )
+			->with(
+				OptionsInterface::ADS_ACCOUNT_STATE,
+				[
+					'set_id' => [
+						'status' => AdsAccountState::STEP_DONE,
+						'data'   => [ 'created_timestamp' => 2 ],
+					],
+				]
+			);
+
+		$this->state->update_steps(
+			[
+				'set_id' => [
+					'status' => AdsAccountState::STEP_DONE,
+					'data'   => [ 'created_timestamp' => 2 ],
+				],
+			]
+		);
+	}
+
 	public function test_last_incomplete_step_returns_first_step_not_done() {
 		$this->options->expects( $this->once() )
 			->method( 'get' )
