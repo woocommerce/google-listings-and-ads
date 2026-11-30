@@ -8,6 +8,7 @@ import { expect, test } from '@playwright/test';
  */
 import {
 	clearBusinessProfileLocation,
+	createSharedPost,
 	getBusinessProfileShareState,
 	setBusinessProfileLocation,
 } from '../../utils/api';
@@ -238,5 +239,25 @@ test.describe( 'Google Business Profile publish toggle in the Classic Editor', (
 		} finally {
 			await setBusinessProfileLocation();
 		}
+	} );
+
+	test( 'should hide the Summary and point to Business Profile once the post is shared', async () => {
+		const postId = await createSharedPost();
+
+		await editorUtils.gotoEditPostPage( postId );
+
+		const metaBox = editorUtils.getBusinessProfileMetaBox();
+
+		await expect(
+			metaBox.getByText(
+				"Shared to Jane's Bakery. To change the post, edit it in your Business Profile."
+			)
+		).toBeVisible();
+		await expect(
+			metaBox.getByRole( 'link', {
+				name: 'View on Google Business Profile',
+			} )
+		).toHaveAttribute( 'href', /google\.com\/search/ );
+		await expect( editorUtils.getBusinessProfileSummary() ).toBeHidden();
 	} );
 } );

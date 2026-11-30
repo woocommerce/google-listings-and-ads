@@ -83,6 +83,11 @@ export function getClassicPostEditorUtils( page ) {
 			await this.waitForInteractionReady();
 		},
 
+		async gotoEditPostPage( id ) {
+			await page.goto( `/wp-admin/post.php?post=${ id }&action=edit` );
+			await this.waitForInteractionReady();
+		},
+
 		async fillTitle( title = 'Fresh from the oven' ) {
 			await this.getTitleInput().fill( title );
 		},

@@ -224,6 +224,37 @@ export async function clearBusinessProfileLocation() {
 }
 
 /**
+ * Mark a post as already shared to Google Business Profile, without sending anything to Google.
+ *
+ * @param {number|string} postId The post ID.
+ */
+export async function markPostAsSharedToBusinessProfile( postId ) {
+	await api().post( 'gla-test/business-profile-shared-post', {
+		post_id: Number( postId ),
+	} );
+}
+
+/**
+ * Creates a published post that has sharing to Google Business Profile turned on.
+ *
+ * @return {Promise<number>} ID of the created post.
+ */
+export async function createSharedPost() {
+	const { data } = await apiWP().post( 'posts', {
+		title: 'Already on Google',
+		status: 'publish',
+		meta: {
+			_wc_gla_gbp_share: true,
+			_wc_gla_gbp_summary: 'Already on Google',
+		},
+	} );
+
+	await markPostAsSharedToBusinessProfile( data.id );
+
+	return data.id;
+}
+
+/**
  * Reads a post's saved Business Profile share choice, saved text and last sync outcome.
  *
  * @param {number|string} postId The post ID.

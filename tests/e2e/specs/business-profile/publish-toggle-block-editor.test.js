@@ -9,6 +9,7 @@ import { Editor } from '@wordpress/e2e-test-utils-playwright';
  */
 import {
 	clearBusinessProfileLocation,
+	createSharedPost,
 	getBusinessProfileShareState,
 	setBusinessProfileLocation,
 } from '../../utils/api';
@@ -322,5 +323,24 @@ test.describe( 'Google Business Profile publish toggle in the block editor', () 
 		} finally {
 			await setBusinessProfileLocation();
 		}
+	} );
+
+	test( 'should hide the Summary and point to Business Profile once the post is shared', async () => {
+		const postId = await createSharedPost();
+
+		await page.goto( `/wp-admin/post.php?post=${ postId }&action=edit` );
+		await editor.openDocumentSettingsSidebar();
+
+		await expect(
+			getPanel().getByText(
+				"Shared to Jane's Bakery. To change the post, edit it in your Business Profile."
+			)
+		).toBeVisible();
+		await expect(
+			getPanel().getByRole( 'link', {
+				name: 'View on Google Business Profile',
+			} )
+		).toHaveAttribute( 'href', /google\.com\/search/ );
+		await expect( getSummary() ).toBeHidden();
 	} );
 } );
