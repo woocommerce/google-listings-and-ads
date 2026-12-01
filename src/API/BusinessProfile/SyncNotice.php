@@ -33,7 +33,7 @@ final class SyncNotice {
 
 		switch ( $outcome ) {
 			case SyncOutcome::REQUEST_FAILURE:
-				return self::error( __( 'The post couldn\'t be published to Google Business Profile. Google couldn\'t be reached. Update the post to try again.', 'google-listings-and-ads' ) );
+				return self::error( __( 'The post couldn\'t be published to Google Business Profile. Update the post to try again. If it fails again, check that your Google account can still manage this Business Profile.', 'google-listings-and-ads' ) );
 			case SyncOutcome::ACCOUNT_DISCONNECTED:
 				return self::error( __( 'The post couldn\'t be published to Google Business Profile. Reconnect your Google account, then update the post to try again.', 'google-listings-and-ads' ) );
 			case SyncOutcome::CONTENT_REJECTION:

@@ -43,7 +43,7 @@ class SyncNoticeTest extends UnitTest {
 				SyncOutcome::REQUEST_FAILURE,
 				false,
 				SyncNotice::STATUS_ERROR,
-				'The post couldn\'t be published to Google Business Profile. Google couldn\'t be reached. Update the post to try again.',
+				'The post couldn\'t be published to Google Business Profile. Update the post to try again. If it fails again, check that your Google account can still manage this Business Profile.',
 			],
 			'account disconnected'                         => [
 				SyncOutcome::ACCOUNT_DISCONNECTED,
