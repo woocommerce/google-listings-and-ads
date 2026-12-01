@@ -27,6 +27,19 @@ class MapiProductInputsService implements OptionsAwareInterface {
 
 	use OptionsAwareTrait;
 
+	/**
+	 * Stored language codes whose products a delete looks for in another language's data source
+	 * first. Google returns Norwegian Bokmal products under `no` in their resource name even
+	 * when they were inserted as `nb` (the site locale), so a `no` id is deleted from the cached
+	 * `nb` source when there is one. An empty `no` source may also be cached, created by earlier
+	 * deletes that resolved one for the stored language, so the `nb` source is preferred over it.
+	 * Stores that only insert as `no` (e.g. WPML's Bokmal code) have no `nb` source and keep
+	 * deleting from their `no` source.
+	 */
+	private const DELETE_PREFERRED_LANGUAGES = [
+		'no' => 'nb',
+	];
+
 	/** @var MerchantApiClient */
 	protected $client;
 
@@ -345,10 +358,7 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	 * @throws MerchantApiException On a non-2xx MAPI response.
 	 */
 	public function delete( ProductInput $input ): void {
-		$data_source = $this->data_sources->ensure_data_source_for(
-			$input->get_content_language(),
-			$input->get_feed_label()
-		);
+		$data_source = $this->resolve_delete_data_source( $input );
 
 		$this->log( sprintf( 'productInputs.delete %s', $input->get_offer_id() ), __METHOD__ );
 
@@ -367,7 +377,12 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	 * @return array{successes: array<int, ProductInput>, failures: array<int, MerchantApiException>}
 	 */
 	public function delete_many( array $inputs, int $concurrency = 10 ): array {
-		$resolved       = $this->resolve_data_sources( $inputs );
+		$resolved       = $this->resolve_data_sources(
+			$inputs,
+			function ( ProductInput $input ): string {
+				return $this->resolve_delete_data_source( $input );
+			}
+		);
 		$paths_by_index = [];
 		foreach ( $resolved['data_sources'] as $index => $data_source ) {
 			$paths_by_index[ $index ] = $this->build_delete_path( $inputs[ $index ], $data_source );
@@ -403,10 +418,15 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	 * so the rest of the batch still syncs.
 	 *
 	 * @param ProductInput[] $inputs
+	 * @param callable|null  $resolve fn(ProductInput $input): string, defaults to ensure_data_source_for().
 	 *
 	 * @return array{data_sources: array<int, string>, failures: array<int, MerchantApiException>}
 	 */
-	private function resolve_data_sources( array $inputs ): array {
+	private function resolve_data_sources( array $inputs, ?callable $resolve = null ): array {
+		$resolve = $resolve ?? function ( ProductInput $input ): string {
+			return $this->data_sources->ensure_data_source_for( $input->get_content_language(), $input->get_feed_label() );
+		};
+
 		$by_pair      = [];
 		$data_sources = [];
 		$failures     = [];
@@ -416,10 +436,7 @@ class MapiProductInputsService implements OptionsAwareInterface {
 
 			if ( ! array_key_exists( $pair, $by_pair ) ) {
 				try {
-					$by_pair[ $pair ] = $this->data_sources->ensure_data_source_for(
-						$input->get_content_language(),
-						$input->get_feed_label()
-					);
+					$by_pair[ $pair ] = $resolve( $input );
 				} catch ( MerchantApiException $exception ) {
 					$by_pair[ $pair ] = $exception;
 				}
@@ -436,6 +453,31 @@ class MapiProductInputsService implements OptionsAwareInterface {
 			'data_sources' => $data_sources,
 			'failures'     => $failures,
 		];
+	}
+
+	/**
+	 * Resolve the data source to delete an input from: the cached source of the language the
+	 * stored language prefers (see DELETE_PREFERRED_LANGUAGES) when there is one, as the product
+	 * was inserted into it, else the stored language's own source as before.
+	 *
+	 * @param ProductInput $input
+	 *
+	 * @return string Data source resource name.
+	 * @throws MerchantApiException On a non-2xx MAPI response while resolving.
+	 */
+	private function resolve_delete_data_source( ProductInput $input ): string {
+		$language  = $input->get_content_language();
+		$feed      = $input->get_feed_label();
+		$preferred = self::DELETE_PREFERRED_LANGUAGES[ $language ] ?? null;
+
+		if ( null !== $preferred ) {
+			$preferred_source = $this->data_sources->get_cached_data_source_for( $preferred, $feed );
+			if ( null !== $preferred_source ) {
+				return $preferred_source;
+			}
+		}
+
+		return $this->data_sources->ensure_data_source_for( $language, $feed );
 	}
 
 	/**

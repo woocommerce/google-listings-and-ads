@@ -651,6 +651,24 @@ class MapiDataSourcesService implements OptionsAwareInterface, TransientsAwareIn
 	}
 
 	/**
+	 * Return the cached product data source for a (contentLanguage, feedLabel) pair, if one is
+	 * cached. Reads the option cache only: no API call, no verification, and nothing is created.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param string $content_language Language code.
+	 * @param string $feed_label       Feed label.
+	 *
+	 * @return string|null Data source resource name, or null when the pair has none cached.
+	 */
+	public function get_cached_data_source_for( string $content_language, string $feed_label ): ?string {
+		$cache_key = self::PRODUCT_SOURCE['cache_prefix'] . $content_language . '|' . $feed_label;
+		$cache     = (array) $this->options->get( OptionsInterface::MAPI_DATA_SOURCES, [] );
+
+		return isset( $cache[ $cache_key ] ) && '' !== $cache[ $cache_key ] ? (string) $cache[ $cache_key ] : null;
+	}
+
+	/**
 	 * Drop the cached product data source for a (contentLanguage, feedLabel) pair, so the next
 	 * ensure_data_source_for() call re-resolves it. Used to recover from a product insert
 	 * rejected with "data source not found".
