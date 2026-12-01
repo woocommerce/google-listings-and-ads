@@ -31,13 +31,13 @@ const IssueReadMoreButton = ( { issue, children } ) => {
 	return (
 		<>
 			<AppButton
-				isLink
 				eventName="gla_click_read_more_about_issue"
 				eventProps={ {
 					context: 'issues-to-resolve',
 					issue: issue.code,
 				} }
 				onClick={ () => setOpen( true ) }
+				isLink
 			>
 				{ children }
 			</AppButton>

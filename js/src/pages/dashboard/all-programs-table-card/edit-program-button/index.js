@@ -39,9 +39,9 @@ const EditProgramButton = ( props ) => {
 		<>
 			<AppButton
 				{ ...buttonProps }
-				isLink
 				className={ classnames( className ) }
 				onClick={ handleClick }
+				isLink
 			>
 				{ __( 'Edit', 'google-listings-and-ads' ) }
 			</AppButton>

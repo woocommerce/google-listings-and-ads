@@ -63,13 +63,13 @@ const EditRuleButton = ( { rule } ) => {
 	return (
 		<>
 			<AppButton
-				isLink
 				text={ __( 'Edit', 'google-listings-and-ads' ) }
 				eventName="gla_modal_open"
 				eventProps={ {
 					context: 'attribute-mapping-manage-rule-modal',
 				} }
 				onClick={ () => setOpen( true ) }
+				isLink
 			/>
 			{ isOpen && (
 				<AttributeMappingRuleModal
@@ -101,13 +101,13 @@ const DeleteRuleButton = ( { rule } ) => {
 	return (
 		<>
 			<AppButton
-				isLink
 				text={ __( 'Delete', 'google-listings-and-ads' ) }
 				eventName="gla_modal_open"
 				eventProps={ {
 					context: 'attribute-mapping-delete-rule-modal',
 				} }
 				onClick={ () => setOpen( true ) }
+				isLink
 			/>
 			{ isOpen && (
 				<AttributeMappingDeleteRuleModal
@@ -241,7 +241,6 @@ const AttributeMappingTable = () => {
 					className="gla-attribute-mapping__table-footer"
 				>
 					<AppButton
-						isSecondary
 						text={ __(
 							'Create attribute rule',
 							'google-listings-and-ads'
@@ -251,6 +250,7 @@ const AttributeMappingTable = () => {
 							context: 'attribute-mapping-create-rule-modal',
 						} }
 						onClick={ () => setCreateModalOpen( true ) }
+						isSecondary
 					/>
 					{ isCreateModalOpen && (
 						<AttributeMappingRuleModal
