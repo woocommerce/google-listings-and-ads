@@ -79,7 +79,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * Stored issue severities that are reported as warnings; any other severity is an error.
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 */
 	public const WARNING_SEVERITIES = [
 		'warning',
@@ -93,14 +93,14 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * Product issues use the complement of WARNING_SEVERITIES instead, which also includes
 	 * raw Merchant API values such as DISAPPROVED.
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 */
 	public const BLOCKING_SEVERITIES = [ self::SEVERITY_ERROR, 'critical' ];
 
 	/**
 	 * Keys of the feed issue summary saved when a status check completes.
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 */
 	public const FEED_ISSUE_SUMMARY_FIELDS = [
 		'blocking_account_issue_count',
@@ -1297,7 +1297,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * The token chain, and the keys a check started by an older version lacks, ensure such
 	 * a check cannot publish partial counts.
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 *
 	 * @param string|null $page_token      Token of the processed page; null for the first page.
 	 * @param string|null $next_page_token Token of the next page; null for the last page.
@@ -1337,7 +1337,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 *
 	 * Tracking started by an older version lacks some keys, so its check is not summarized.
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 *
 	 * @param mixed $tracking
 	 *
@@ -1474,7 +1474,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * Merchant Center issue counts and codes cover Shopping ads and free listings only
 	 * (FEED_ISSUE_REPORTING_CONTEXTS). Product counts count a variable product once.
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 *
 	 * @param array $tracking Feed issue tracking of the completed check, from record_feed_issue_page().
 	 */
