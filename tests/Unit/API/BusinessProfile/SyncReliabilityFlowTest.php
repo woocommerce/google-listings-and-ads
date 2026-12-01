@@ -50,7 +50,7 @@ defined( 'ABSPATH' ) || exit;
 class SyncReliabilityFlowTest extends UnitTest {
 
 	protected const PENDING_MESSAGE             = 'Your Google Business Profile is currently unverified. This post has been submitted and will publish automatically once your profile is verified.';
-	protected const UNREACHABLE_MESSAGE         = 'The post couldn\'t be published to Google Business Profile. Google couldn\'t be reached. Update the post to try again.';
+	protected const REQUEST_FAILURE_MESSAGE     = 'The post couldn\'t be published to Google Business Profile. Update the post to try again. If it fails again, check that your Google account can still manage this Business Profile.';
 	protected const RECONNECT_MESSAGE           = 'The post couldn\'t be published to Google Business Profile. Reconnect your Google account, then update the post to try again.';
 	protected const REJECTION_MESSAGE           = 'This update was rejected by Google\'s content policies. Please check your email or Google Business Profile dashboard for details and appeal options. To try again, edit the Business Profile text and update the post.';
 	protected const RESTRICTION_MESSAGE         = 'Your Google Account or Business Profile currently has administrative restrictions that prevent publishing updates. Please log in to your Google Business Profile dashboard to review account alerts and resolve any notices. Once resolved, update the post to try again.';
@@ -437,7 +437,7 @@ class SyncReliabilityFlowTest extends UnitTest {
 		$this->assertSame(
 			[
 				'status'  => SyncNotice::STATUS_ERROR,
-				'message' => self::UNREACHABLE_MESSAGE,
+				'message' => self::REQUEST_FAILURE_MESSAGE,
 			],
 			SyncNotice::for_outcome( $data[ LocalPostService::SYNC_OUTCOME_FIELD_NAME ] )
 		);
@@ -525,7 +525,7 @@ class SyncReliabilityFlowTest extends UnitTest {
 		$this->assertSame(
 			[
 				'status'  => SyncNotice::STATUS_ERROR,
-				'message' => self::UNREACHABLE_MESSAGE,
+				'message' => self::REQUEST_FAILURE_MESSAGE,
 			],
 			SyncNotice::for_outcome( $data[ LocalPostService::SYNC_OUTCOME_FIELD_NAME ] )
 		);
