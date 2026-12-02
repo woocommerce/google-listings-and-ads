@@ -5,16 +5,19 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Jobs;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\ActionScheduler\ActionScheduler;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchInvalidProductEntry;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductIDRequestEntry;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductResponse;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ActionSchedulerJobMonitor;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\CleanupOrphanedMarketProductsJob;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\NonRetryableJobException;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantStatuses;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\BatchProductHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductSyncer;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductSyncerException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
 use WC_Helper_Product;
@@ -332,5 +335,48 @@ class CleanupOrphanedMarketProductsJobTest extends UnitTest {
 			->method( 'delete_by_batch_requests' );
 
 		do_action( self::PROCESS_ITEM_HOOK, [ 1 ], [] );
+	}
+
+	public function test_process_items_fails_without_rescheduling_on_non_retryable_error() {
+		$product   = WC_Helper_Product::create_simple_product();
+		$google_id = 'online:en:GB:gla_' . $product->get_id();
+
+		$this->product_repository->method( 'find_by_ids' )->willReturn( [ $product ] );
+		$this->product_helper->method( 'get_synced_google_product_ids' )->willReturn( [ 'GB' => $google_id ] );
+
+		$this->product_syncer->method( 'delete_by_batch_requests' )
+			->willReturn(
+				new BatchProductResponse(
+					[],
+					[ new BatchInvalidProductEntry( $product->get_id(), $google_id, [ 'invalid' => 'Bad request' ] ) ]
+				)
+			);
+
+		$this->action_scheduler->expects( $this->never() )->method( 'schedule_immediate' );
+
+		$this->expectException( NonRetryableJobException::class );
+
+		do_action( self::PROCESS_ITEM_HOOK, [ $product->get_id() ], [ 'feed_labels' => [ 'GB' ] ] );
+	}
+
+	public function test_process_items_reschedules_on_other_exceptions() {
+		$product   = WC_Helper_Product::create_simple_product();
+		$google_id = 'online:en:GB:gla_' . $product->get_id();
+		$items     = [ $product->get_id() ];
+		$context   = [ 'feed_labels' => [ 'GB' ] ];
+
+		$this->product_repository->method( 'find_by_ids' )->willReturn( [ $product ] );
+		$this->product_helper->method( 'get_synced_google_product_ids' )->willReturn( [ 'GB' => $google_id ] );
+
+		$this->product_syncer->method( 'delete_by_batch_requests' )
+			->willThrowException( new ProductSyncerException( 'Error deleting Google products: timeout' ) );
+
+		$this->action_scheduler->expects( $this->once() )
+			->method( 'schedule_immediate' )
+			->with( self::PROCESS_ITEM_HOOK, [ $items, $context ] );
+
+		$this->expectException( ProductSyncerException::class );
+
+		do_action( self::PROCESS_ITEM_HOOK, $items, $context );
 	}
 }
