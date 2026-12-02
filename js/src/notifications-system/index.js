@@ -52,8 +52,18 @@ function createNotificationComponent( id, triggeredAt ) {
 		const { title, description, actions, isReady } = config;
 
 		const handleDismiss = () => {
+			// A refetch can remove the card first, e.g. after the Enhanced Conversions
+			// CTA enables the setting. The badge already dropped then, so don't drop it twice.
+			const isInInbox = select( MARKETING_NOTIFICATIONS_STORE_KEY )
+				.getNotifications()
+				.some( ( notification ) => notification.id === id );
+
 			dismissNotification( id );
-			doAction( GLA_NOTIFICATION_DISMISSED );
+
+			if ( isInInbox ) {
+				doAction( GLA_NOTIFICATION_DISMISSED );
+			}
+
 			recordGlaEvent( 'gla_notifications_system_notification_dismissed', {
 				context: CONTEXT_MARKETING_OVERVIEW,
 				id,

@@ -1,7 +1,10 @@
 /**
  * Internal dependencies
  */
-import { GLA_NOTIFICATIONS_COUNT_CHANGED } from '~/constants';
+import {
+	GLA_NOTIFICATION_DISMISSED,
+	GLA_NOTIFICATIONS_COUNT_CHANGED,
+} from '~/constants';
 
 jest.mock( '@wordpress/data', () => ( {
 	dispatch: jest.fn(),
@@ -255,5 +258,70 @@ describe( 'notifications-system', () => {
 			GLA_NOTIFICATIONS_COUNT_CHANGED,
 			1
 		);
+	} );
+
+	describe( 'when the merchant dismisses a card', () => {
+		let dismissFromSlot;
+
+		/**
+		 * Renders the card registered for the given notification and returns its dismiss handler.
+		 *
+		 * @param {string} id The notification ID.
+		 * @return {Function} The card's `onDismiss` handler.
+		 */
+		function getOnDismiss( id ) {
+			const { component } = inbox.find(
+				( notification ) => notification.id === id
+			);
+
+			return component().props.onDismiss;
+		}
+
+		beforeEach( async () => {
+			await loadModule();
+
+			const useNotificationsSystemMap = (
+				await import( './useNotificationsSystemMap' )
+			).default;
+			const slot =
+				await import( '~/notifications-system/woo-marketing-notifications-slot' );
+
+			dismissFromSlot = jest.fn( ( id ) => {
+				inbox = inbox.filter(
+					( notification ) => notification.id !== id
+				);
+			} );
+
+			useNotificationsSystemMap.mockReturnValue( {
+				'notification-a': { title: 'A', description: 'A', actions: [] },
+			} );
+			slot.useDismissNotificationFromMarketingSlot.mockReturnValue(
+				dismissFromSlot
+			);
+			doAction.mockClear();
+		} );
+
+		it( 'removes the card and fires the dismissed hook', () => {
+			getOnDismiss( 'notification-a' )();
+
+			expect( dismissFromSlot ).toHaveBeenCalledWith( 'notification-a' );
+			expect( getInboxIds() ).toEqual( [ 'other-extension' ] );
+			expect( doAction ).toHaveBeenCalledTimes( 1 );
+			expect( doAction ).toHaveBeenCalledWith(
+				GLA_NOTIFICATION_DISMISSED
+			);
+		} );
+
+		it( 'does not fire the dismissed hook when a refetch already removed the card', async () => {
+			const onDismiss = getOnDismiss( 'notification-a' );
+
+			// The setting behind the card changed, so the refetch no longer returns it.
+			await refetch( [] );
+			doAction.mockClear();
+
+			onDismiss();
+
+			expect( doAction ).not.toHaveBeenCalled();
+		} );
 	} );
 } );

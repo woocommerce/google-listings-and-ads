@@ -9,6 +9,7 @@ describe( 'getNotifications.shouldInvalidate', () => {
 		TYPES.DISMISS_NOTIFICATION,
 		TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS,
 		TYPES.DISCONNECT_ACCOUNTS_GOOGLE_ADS,
+		TYPES.RECEIVE_ADS_ENHANCED_CONVERSIONS,
 	] )( 'returns true for %s', ( type ) => {
 		expect( getNotifications.shouldInvalidate( { type } ) ).toBe( true );
 	} );
