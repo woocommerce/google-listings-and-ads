@@ -281,7 +281,6 @@ class ShippingZoneTest extends UnitTest {
 
 		$this->assertEmpty( $shipping_zone->get_shipping_rates_for_country( 'MZ' ) );
 
-		// A country outside the continent still falls back to the "Rest of the World" zone.
 		$location_rates = $shipping_zone->get_shipping_rates_for_country( 'FR' );
 		$this->assertCount( 1, $location_rates );
 		$this->assertEquals( 10, $location_rates[0]->get_shipping_rate()->get_rate() );
@@ -493,7 +492,6 @@ class ShippingZoneTest extends UnitTest {
 		$this->methods_parser->method( 'parse' )->willReturn( [ new ShippingRate( 10 ) ] );
 		$this->locations_parser->method( 'create_location_for_country' )->willReturn( new ShippingLocation( 100, 'MZ' ) );
 
-		// Stands in for a subclass whose own zone parsing never computes the zone coverage.
 		$shipping_zone = $this->getMockBuilder( ShippingZone::class )
 			->setConstructorArgs( [ $wc, $this->locations_parser, $this->methods_parser, $this->rates_processor ] )
 			->onlyMethods( [ 'parse_shipping_zones' ] )
