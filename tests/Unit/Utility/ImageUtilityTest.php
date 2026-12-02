@@ -118,4 +118,58 @@ class ImageUtilityTest extends UnitTest {
 
 		$this->assertFalse( $suggested_size );
 	}
+
+	/**
+	 * @dataProvider provide_image_urls_to_encode
+	 *
+	 * @param string $url      Image URL.
+	 * @param string $expected Expected URL after encoding.
+	 */
+	public function test_encode_image_url( string $url, string $expected ) {
+		$this->assertSame( $expected, ImageUtility::encode_image_url( $url ) );
+	}
+
+	public function provide_image_urls_to_encode(): array {
+		$base = 'https://shop.test/wp-content/uploads/2026/12/';
+
+		return [
+			'trademark'               => [ $base . 'Sample™-Product.jpg', $base . 'Sample%E2%84%A2-Product.jpg' ],
+			'curly apostrophe'        => [ $base . 'Peak’s.png', $base . 'Peak%E2%80%99s.png' ],
+			'multiplication sign'     => [ $base . '600-×-300.png', $base . '600-%C3%97-300.png' ],
+			'euro keeps letters raw'  => [ $base . 'æą€.jpg', $base . 'æą%E2%82%AC.jpg' ],
+			'en dash'                 => [ $base . 'Pads-–-100-sheet-pad.jpg', $base . 'Pads-%E2%80%93-100-sheet-pad.jpg' ],
+			'space'                   => [ $base . 'two words.jpg', $base . 'two%20words.jpg' ],
+			'lone percent'            => [ $base . '50%-off.jpg', $base . '50%25-off.jpg' ],
+			'mixed percent'           => [ $base . '50%-off%E2%84%A2™.jpg', $base . '50%25-off%E2%84%A2%E2%84%A2.jpg' ],
+			'combining mark, no NFC'  => [ $base . "x\u{0301}™.jpg", $base . 'x%CC%81%E2%84%A2.jpg' ],
+			'composed letters'        => [ $base . 'ïmágê.jpg', $base . 'ïmágê.jpg' ],
+			'decomposed letters'      => [ $base . "i\u{0308}ma\u{0301}ge\u{0302}.jpg", $base . "i\u{0308}ma\u{0301}ge\u{0302}.jpg" ],
+			'plain'                   => [ $base . 'plain-name.jpg', $base . 'plain-name.jpg' ],
+			'already encoded'         => [ $base . 'Sample%E2%84%A2.jpg', $base . 'Sample%E2%84%A2.jpg' ],
+			'query and fragment kept' => [ $base . 'a™.jpg?v=™ x#f™', $base . 'a%E2%84%A2.jpg?v=™ x#f™' ],
+			'host and port kept'      => [ 'https://bücher.test:8080/a™.jpg', 'https://bücher.test:8080/a%E2%84%A2.jpg' ],
+			'no path'                 => [ 'https://shop.test', 'https://shop.test' ],
+			'empty'                   => [ '', '' ],
+			'relative'                => [ '/uploads/a™.jpg', '/uploads/a™.jpg' ],
+			'not a url'               => [ 'not a url™', 'not a url™' ],
+			'invalid UTF-8'           => [ $base . "bad\xC3.jpg", $base . "bad\xC3.jpg" ],
+		];
+	}
+
+	/**
+	 * @dataProvider provide_non_string_image_urls
+	 *
+	 * @param mixed $value Value that isn't a string.
+	 */
+	public function test_encode_image_url_returns_non_strings_unchanged( $value ) {
+		$this->assertSame( $value, ImageUtility::encode_image_url( $value ) );
+	}
+
+	public function provide_non_string_image_urls(): array {
+		return [
+			'false' => [ false ],
+			'null'  => [ null ],
+			'array' => [ [ 'https://shop.test/a™.jpg' ] ],
+		];
+	}
 }

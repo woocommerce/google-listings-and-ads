@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Utility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\DimensionUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
+use Normalizer;
 
 /**
  * A class of utilities for dealing with images.
@@ -12,6 +13,13 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
  * @since 2.4.0
  */
 class ImageUtility implements Service {
+
+	/**
+	 * Characters an image URL path may contain unencoded, besides `/` and `%XX` escapes.
+	 *
+	 * Mirrors the path rule of ImageUrlConstraintValidator::IMAGE_PATTERN.
+	 */
+	private const URL_PATH_CHARS = '\pL\pN\-._~!$&\'()*+,;=:@';
 
 	/**
 	 * The WP Proxy.
@@ -79,5 +87,53 @@ class ImageUtility implements Service {
 		}
 
 		return new DimensionUtility( $x, $y );
+	}
+
+	/**
+	 * Percent-encode the characters in an image URL's path that image URL validation rejects.
+	 *
+	 * Attachment file names can contain characters such as ™, €, ’, × or – that WordPress
+	 * serves without complaint but the validator's path rule rejects. Encoding them yields a URL
+	 * that passes validation and still serves the same file.
+	 *
+	 * - Only the path changes: scheme, host, port, query and fragment are left as they are.
+	 * - A URL whose path already passes validation is returned byte for byte unchanged. Like the
+	 *   validator, the check runs on the NFC-normalized path.
+	 * - A `%` that starts a valid `%XX` escape is kept, so an encoded URL isn't encoded twice.
+	 *   Any other `%` is encoded.
+	 * - Anything that isn't an absolute URL string, or whose path isn't valid UTF-8, is
+	 *   returned unchanged and left to validation.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param mixed $url The image URL, e.g. from wp_get_attachment_image_url(), which may be false.
+	 *
+	 * @return mixed The URL with its path encoded, or the value as given.
+	 */
+	public static function encode_image_url( $url ) {
+		if ( ! is_string( $url ) || ! preg_match( '~^([a-z][a-z0-9+.\-]*://[^/?#]*)([^?#]*)(.*)$~isD', $url, $parts ) ) {
+			return $url;
+		}
+
+		[ , $base, $path, $rest ] = $parts;
+
+		$normalized = Normalizer::normalize( $path );
+		if ( false === $normalized ) {
+			return $url;
+		}
+
+		if ( preg_match( '#^(?:[' . self::URL_PATH_CHARS . '/]|%[0-9A-Fa-f]{2})*$#uD', $normalized ) ) {
+			return $url;
+		}
+
+		$encoded = preg_replace_callback(
+			'#%(?![0-9A-Fa-f]{2})|[^' . self::URL_PATH_CHARS . '/%]#u',
+			function ( array $matches ): string {
+				return rawurlencode( $matches[0] );
+			},
+			$path
+		);
+
+		return null === $encoded ? $url : $base . $encoded . $rest;
 	}
 }

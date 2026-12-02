@@ -12,6 +12,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\Condition;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeSystem;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeType;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AgeGroup;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\GooglePriceConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\ImageUrlConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\Validatable;
@@ -409,13 +410,13 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 		}
 
 		// set main image
-		$image_link = wp_get_attachment_image_url( $image_id, $image_size, false );
+		$image_link = ImageUtility::encode_image_url( wp_get_attachment_image_url( $image_id, $image_size, false ) );
 		$this->setImageLink( $image_link );
 
 		// set additional images
 		$gallery_image_links = array_map(
 			function ( $gallery_image_id ) use ( $image_size ) {
-				return wp_get_attachment_image_url( $gallery_image_id, $image_size, false );
+				return ImageUtility::encode_image_url( wp_get_attachment_image_url( $gallery_image_id, $image_size, false ) );
 			},
 			$gallery_image_ids
 		);
