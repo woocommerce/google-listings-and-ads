@@ -117,15 +117,12 @@ const ChangePriceModal = ( { productId, onRequestClose, onPriceChange } ) => {
 			<AppModal
 				{ ...appModalProps }
 				buttons={ [
-					<AppButton key="close" isPrimary onClick={ onRequestClose }>
+					<AppButton key="close" onClick={ onRequestClose } isPrimary>
 						{ __( 'Close', 'google-listings-and-ads' ) }
 					</AppButton>,
 				] }
 			>
-				<p>
-					{ /* eslint-disable-next-line @wordpress/i18n-no-flanking-whitespace */ }
-					{ __( 'Product not found. ', 'google-listings-and-ads' ) }
-				</p>
+				<p>{ __( 'Product not found.', 'google-listings-and-ads' ) }</p>
 			</AppModal>
 		);
 	}
