@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\Google;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as SearchConsoleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
@@ -33,6 +34,20 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 	use OptionsAwareTrait;
 
 	/**
+	 * The scopes features add to the shared Google connection on top of its base scopes.
+	 *
+	 * An authorization grants only the base scopes plus the additional scopes it asks for, so each
+	 * request must ask again for the ones already granted, or another feature loses its access.
+	 *
+	 * @var string[]
+	 */
+	public const ADDITIONAL_SCOPES = [
+		SearchConsoleConnection::SCOPE_WEBMASTERS,
+		TagManagerConnection::SCOPE_TAG_MANAGER,
+		TagManagerConnection::SCOPE_TAG_MANAGER_EDIT,
+	];
+
+	/**
 	 * Get the connection URL for performing a connection redirect.
 	 *
 	 * @param string $return_url The return URL.
@@ -60,9 +75,15 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 				$post_body['loginHint'] = $login_hint;
 			}
 
+			$additional_scopes = $this->get_granted_additional_scopes();
+
 			// Authorizing again must not drop the access a connected container relies on.
 			if ( ! empty( $tag_manager_data['account_id'] ) ) {
-				$post_body['additionalScopes'] = [ TagManagerConnection::SCOPE_TAG_MANAGER ];
+				$additional_scopes[] = TagManagerConnection::SCOPE_TAG_MANAGER;
+			}
+
+			if ( ! empty( $additional_scopes ) ) {
+				$post_body['additionalScopes'] = array_values( array_unique( $additional_scopes ) );
 			}
 
 			/** @var Client $client */
@@ -115,6 +136,25 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 
 			return $e->getMessage();
 		}
+	}
+
+	/**
+	 * Get the additional scopes the shared Google connection currently carries.
+	 *
+	 * A new authorization must request these again, see {@see self::ADDITIONAL_SCOPES}.
+	 *
+	 * @return string[] The granted scopes from {@see self::ADDITIONAL_SCOPES}, or none when the status can't be read.
+	 */
+	public function get_granted_additional_scopes(): array {
+		try {
+			$scopes = $this->get_status()['scope'] ?? [];
+		} catch ( Exception $e ) {
+			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
+
+			return [];
+		}
+
+		return is_array( $scopes ) ? array_values( array_intersect( self::ADDITIONAL_SCOPES, $scopes ) ) : [];
 	}
 
 	/**

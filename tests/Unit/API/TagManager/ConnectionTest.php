@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\API\TagManager;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection as GoogleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\TagManagerApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\TagManagerApiException;
@@ -93,6 +94,17 @@ class ConnectionTest extends UnitTest {
 		$stack = HandlerStack::create( new MockHandler( $responses ) );
 		$stack->push( Middleware::history( $history ) );
 		$this->container->add( Client::class, new Client( [ 'handler' => $stack ] ) );
+	}
+
+	/**
+	 * Register a Google connection that reports the given additional scopes as already granted.
+	 *
+	 * @param string[] $scopes
+	 */
+	protected function register_granted_additional_scopes( array $scopes ): void {
+		$google = $this->createMock( GoogleConnection::class );
+		$google->method( 'get_granted_additional_scopes' )->willReturn( $scopes );
+		$this->container->add( GoogleConnection::class, $google );
 	}
 
 	/**
@@ -188,6 +200,54 @@ class ConnectionTest extends UnitTest {
 		$this->assertSame( [ Connection::SCOPE_TAG_MANAGER, Connection::SCOPE_TAG_MANAGER_EDIT ], $first['additionalScopes'] );
 		$this->assertSame( [ Connection::SCOPE_TAG_MANAGER ], $second['additionalScopes'] );
 		$this->assertSame( 'merchant@example.com', $second['loginHint'] );
+	}
+
+	public function test_connect_keeps_the_search_console_scope() {
+		$this->register_granted_additional_scopes( [ 'https://www.googleapis.com/auth/webmasters' ] );
+		$history = [];
+		$this->queue_guzzle_response_with_history(
+			new Response( 200, [], wp_json_encode( [ 'oauthUrl' => 'https://accounts.google.com/o/oauth2/auth' ] ) ),
+			$history
+		);
+
+		$this->connection->connect( 'https://example.com/return' );
+
+		$body = json_decode( (string) $history[0]['request']->getBody(), true );
+		$this->assertSame(
+			[ Connection::SCOPE_TAG_MANAGER, Connection::SCOPE_TAG_MANAGER_EDIT, 'https://www.googleapis.com/auth/webmasters' ],
+			$body['additionalScopes']
+		);
+	}
+
+	public function test_connect_does_not_repeat_tag_manager_scopes_already_granted() {
+		$this->register_granted_additional_scopes( [ Connection::SCOPE_TAG_MANAGER, Connection::SCOPE_TAG_MANAGER_EDIT ] );
+		$history = [];
+		$this->queue_guzzle_response_with_history(
+			new Response( 200, [], wp_json_encode( [ 'oauthUrl' => 'https://accounts.google.com/o/oauth2/auth' ] ) ),
+			$history
+		);
+
+		$this->connection->connect( 'https://example.com/return' );
+
+		$body = json_decode( (string) $history[0]['request']->getBody(), true );
+		$this->assertSame( [ Connection::SCOPE_TAG_MANAGER, Connection::SCOPE_TAG_MANAGER_EDIT ], $body['additionalScopes'] );
+	}
+
+	public function test_connect_keeps_the_search_console_scope_when_it_falls_back() {
+		$this->register_granted_additional_scopes( [ 'https://www.googleapis.com/auth/webmasters' ] );
+		$history = [];
+		$this->queue_guzzle_responses_with_history(
+			[
+				new Response( 400, [], wp_json_encode( [ 'message' => 'Unsupported additional scopes' ] ) ),
+				new Response( 200, [], wp_json_encode( [ 'oauthUrl' => 'https://accounts.google.com/o/oauth2/auth' ] ) ),
+			],
+			$history
+		);
+
+		$this->connection->connect( 'https://example.com/return' );
+
+		$second = json_decode( (string) $history[1]['request']->getBody(), true );
+		$this->assertSame( [ Connection::SCOPE_TAG_MANAGER, 'https://www.googleapis.com/auth/webmasters' ], $second['additionalScopes'] );
 	}
 
 	public function test_connect_reports_the_rejected_edit_scope_when_it_falls_back() {

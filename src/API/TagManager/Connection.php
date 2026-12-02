@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection as GoogleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ExceptionTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
@@ -260,8 +261,10 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 	 */
 	public function connect( string $return_url, string $login_hint = '' ): string {
 		try {
+			$granted_scopes = $this->get_granted_additional_scopes();
+
 			try {
-				$result = $this->request_connection_url( $return_url, $login_hint, [ self::SCOPE_TAG_MANAGER, self::SCOPE_TAG_MANAGER_EDIT ] );
+				$result = $this->request_connection_url( $return_url, $login_hint, array_merge( [ self::SCOPE_TAG_MANAGER, self::SCOPE_TAG_MANAGER_EDIT ], $granted_scopes ) );
 			} catch ( RequestException $e ) {
 				if ( ! self::is_unsupported_scope_error( $e ) ) {
 					throw $e;
@@ -271,7 +274,7 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 				// Connecting must still work with the read scope alone, so repeat without it.
 				do_action( 'woocommerce_gla_guzzle_client_exception', $e, __METHOD__ );
 
-				$result = $this->request_connection_url( $return_url, $login_hint, [ self::SCOPE_TAG_MANAGER ] );
+				$result = $this->request_connection_url( $return_url, $login_hint, array_merge( [ self::SCOPE_TAG_MANAGER ], array_diff( $granted_scopes, [ self::SCOPE_TAG_MANAGER_EDIT ] ) ) );
 			}
 
 			$response = json_decode( $result->getBody()->getContents(), true );
@@ -302,7 +305,7 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 	private function request_connection_url( string $return_url, string $login_hint, array $scopes ): ResponseInterface {
 		$body = [
 			'returnUrl'        => $return_url,
-			'additionalScopes' => $scopes,
+			'additionalScopes' => array_values( array_unique( $scopes ) ),
 		];
 
 		if ( ! empty( $login_hint ) ) {
@@ -318,6 +321,21 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 				'body' => wp_json_encode( $body ),
 			]
 		);
+	}
+
+	/**
+	 * Get the additional scopes already granted on the shared Google connection.
+	 *
+	 * Authorizing grants only the scopes requested, so these must be requested again or other features lose access.
+	 *
+	 * @return string[]
+	 */
+	private function get_granted_additional_scopes(): array {
+		if ( ! $this->container->has( GoogleConnection::class ) ) {
+			return [];
+		}
+
+		return $this->container->get( GoogleConnection::class )->get_granted_additional_scopes();
 	}
 
 	/**

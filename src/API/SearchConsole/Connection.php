@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection as GoogleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ExceptionTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\SiteVerification;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
@@ -210,7 +211,7 @@ class Connection implements ContainerAwareInterface, MerchantCenterAwareInterfac
 		try {
 			$body = [
 				'returnUrl'        => $return_url,
-				'additionalScopes' => [ self::SCOPE_WEBMASTERS ],
+				'additionalScopes' => array_values( array_unique( array_merge( [ self::SCOPE_WEBMASTERS ], $this->get_granted_additional_scopes() ) ) ),
 			];
 
 			if ( ! empty( $login_hint ) ) {
@@ -239,6 +240,21 @@ class Connection implements ContainerAwareInterface, MerchantCenterAwareInterfac
 
 			throw new Exception( __( 'Unable to connect Search Console account', 'google-listings-and-ads' ) );
 		}
+	}
+
+	/**
+	 * Get the additional scopes already granted on the shared Google connection.
+	 *
+	 * Authorizing grants only the scopes requested, so these must be requested again or other features lose access.
+	 *
+	 * @return string[]
+	 */
+	private function get_granted_additional_scopes(): array {
+		if ( ! $this->container->has( GoogleConnection::class ) ) {
+			return [];
+		}
+
+		return $this->container->get( GoogleConnection::class )->get_granted_additional_scopes();
 	}
 
 	/**
