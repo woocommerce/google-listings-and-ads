@@ -323,4 +323,27 @@ class ZoneLocationsParserTest extends UnitTest {
 				}
 			);
 	}
+
+	public function test_create_location_for_supported_country() {
+		$this->google_helper->expects( $this->any() )
+			->method( 'is_country_supported' )
+			->with( 'MZ' )
+			->willReturn( true );
+
+		$location = $this->locations_parser->create_location_for_country( 'MZ' );
+
+		$this->assertNotNull( $location );
+		$this->assertEquals( 'MZ', $location->get_country() );
+		$this->assertNull( $location->get_state() );
+		$this->assertNull( $location->get_shipping_region() );
+	}
+
+	public function test_create_location_for_unsupported_country_returns_null() {
+		$this->google_helper->expects( $this->any() )
+			->method( 'is_country_supported' )
+			->with( 'XX' )
+			->willReturn( false );
+
+		$this->assertNull( $this->locations_parser->create_location_for_country( 'XX' ) );
+	}
 }

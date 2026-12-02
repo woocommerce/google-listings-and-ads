@@ -126,6 +126,16 @@ class SyncerHooksTest extends UnitTest {
 		update_option( "woocommerce_{$method_id}_{$instance_id}_settings", [] );
 	}
 
+	public function test_updating_ship_to_countries_option_schedules_update_job() {
+		$this->mock_sync_ready_flags_and_register_hooks( true, true );
+
+		$this->update_shipping_job->expects( $this->once() )
+			->method( 'schedule' );
+
+		update_option( 'woocommerce_ship_to_countries', 'specific' );
+		update_option( 'woocommerce_specific_ship_to_countries', [ 'MU', 'MZ' ] );
+	}
+
 	public function test_adding_shipping_class_schedules_update_job() {
 		$this->mock_sync_ready_flags_and_register_hooks( true, true );
 

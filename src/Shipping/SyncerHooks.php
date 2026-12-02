@@ -24,6 +24,20 @@ defined( 'ABSPATH' ) || exit;
 class SyncerHooks implements Service, Registerable {
 
 	/**
+	 * WooCommerce options that decide which countries the store sells and ships to. They decide which countries use
+	 * the "Rest of the World" shipping zone, so a change to them can change the synced shipping settings.
+	 *
+	 * @since x.x.x
+	 */
+	protected const SHIPPING_LOCATION_OPTIONS = [
+		'woocommerce_allowed_countries',
+		'woocommerce_all_except_countries',
+		'woocommerce_specific_allowed_countries',
+		'woocommerce_ship_to_countries',
+		'woocommerce_specific_ship_to_countries',
+	];
+
+	/**
 	 * This property is used to avoid scheduling duplicate jobs in the same request.
 	 *
 	 * @var bool
@@ -102,7 +116,11 @@ class SyncerHooks implements Service, Registerable {
 			 *
 			 * @see \WC_Shipping_Method::get_instance_option_key for more information about this key.
 			 */
-			if ( preg_match( '/^woocommerce_(flat_rate|free_shipping)_\d+_settings$/', $option ) ) {
+			if ( ! is_string( $option ) ) {
+				return;
+			}
+
+			if ( preg_match( '/^woocommerce_(flat_rate|free_shipping)_\d+_settings$/', $option ) || in_array( $option, self::SHIPPING_LOCATION_OPTIONS, true ) ) {
 				$this->handle_update_shipping_settings();
 			}
 		};

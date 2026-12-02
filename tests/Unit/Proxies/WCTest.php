@@ -50,4 +50,21 @@ class WCTest extends UnitTest {
 
 		$this->assertSame( [], $this->wc->get_customer_details() );
 	}
+
+	public function test_get_shipping_countries_returns_and_caches_woocommerce_shipping_countries() {
+		$countries = [
+			'MU' => 'Mauritius',
+			'MZ' => 'Mozambique',
+		];
+
+		$wc_countries = $this->createMock( WC_Countries::class );
+		$wc_countries->expects( $this->once() )
+			->method( 'get_shipping_countries' )
+			->willReturn( $countries );
+
+		$wc = new WC( $wc_countries );
+
+		$this->assertSame( $countries, $wc->get_shipping_countries() );
+		$this->assertSame( $countries, $wc->get_shipping_countries() );
+	}
 }

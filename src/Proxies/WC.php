@@ -42,6 +42,13 @@ class WC {
 	 */
 	protected $allowed_countries;
 
+	/**
+	 * List of countries the WC store ships to.
+	 *
+	 * @var array|null
+	 */
+	protected $shipping_countries;
+
 	/** @var WC_Countries */
 	protected $wc_countries;
 
@@ -83,6 +90,22 @@ class WC {
 		}
 
 		return $this->allowed_countries;
+	}
+
+	/**
+	 * Get the countries WooCommerce ships to, based on its "Shipping location(s)" setting.
+	 *
+	 * @return array Country names keyed by country code. Empty if shipping is disabled.
+	 *
+	 * @since x.x.x
+	 */
+	public function get_shipping_countries(): array {
+		if ( null === $this->shipping_countries ) {
+			$countries                = $this->wc_countries->get_shipping_countries();
+			$this->shipping_countries = is_array( $countries ) ? $countries : [];
+		}
+
+		return $this->shipping_countries;
 	}
 
 	/**
