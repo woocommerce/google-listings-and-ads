@@ -70,6 +70,10 @@ class ConnectionTest extends UnitTest {
 		$this->connection->set_merchant_center_object( $this->merchant_center );
 	}
 
+	public function test_get_scopes_returns_the_scopes_it_adds_to_the_shared_connection() {
+		$this->assertSame( [ Connection::SCOPE_WEBMASTERS ], $this->connection->get_scopes() );
+	}
+
 	public function test_connect_returns_oauth_url_on_success() {
 		$this->options->method( 'get' )->willReturn( self::default_connection_data() );
 
@@ -118,7 +122,7 @@ class ConnectionTest extends UnitTest {
 			'https://www.googleapis.com/auth/tagmanager.edit.containers',
 		];
 		$google             = $this->createMock( GoogleConnection::class );
-		$google->method( 'get_granted_additional_scopes' )->willReturn( $tag_manager_scopes );
+		$google->method( 'get_granted_feature_scopes' )->willReturn( $tag_manager_scopes );
 		$this->container->add( GoogleConnection::class, $google );
 
 		$history = [];

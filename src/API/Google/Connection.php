@@ -4,7 +4,6 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\Google;
 
-use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as SearchConsoleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
@@ -34,20 +33,6 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 	use OptionsAwareTrait;
 
 	/**
-	 * The scopes features add to the shared Google connection on top of its base scopes.
-	 *
-	 * An authorization grants only the base scopes plus the additional scopes it asks for, so each
-	 * request must ask again for the ones already granted, or another feature loses its access.
-	 *
-	 * @var string[]
-	 */
-	public const ADDITIONAL_SCOPES = [
-		SearchConsoleConnection::SCOPE_WEBMASTERS,
-		TagManagerConnection::SCOPE_TAG_MANAGER,
-		TagManagerConnection::SCOPE_TAG_MANAGER_EDIT,
-	];
-
-	/**
 	 * Get the connection URL for performing a connection redirect.
 	 *
 	 * @param string $return_url The return URL.
@@ -75,7 +60,7 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 				$post_body['loginHint'] = $login_hint;
 			}
 
-			$additional_scopes = $this->get_granted_additional_scopes();
+			$additional_scopes = $this->get_granted_feature_scopes();
 
 			// Authorizing again must not drop the access a connected container relies on.
 			if ( ! empty( $tag_manager_data['account_id'] ) ) {
@@ -139,22 +124,45 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 	}
 
 	/**
-	 * Get the additional scopes the shared Google connection currently carries.
+	 * Get the feature scopes the shared Google connection currently carries.
 	 *
-	 * A new authorization must request these again, see {@see self::ADDITIONAL_SCOPES}.
+	 * A new authorization must request these again, see {@see ScopesInterface}.
 	 *
-	 * @return string[] The granted scopes from {@see self::ADDITIONAL_SCOPES}, or none when the status can't be read.
+	 * @return string[] The granted scopes that a feature adds, or none when there are none or the status can't be read.
 	 */
-	public function get_granted_additional_scopes(): array {
+	public function get_granted_feature_scopes(): array {
+		$feature_scopes = $this->get_feature_scopes();
+		if ( empty( $feature_scopes ) ) {
+			return [];
+		}
+
 		try {
-			$scopes = $this->get_status()['scope'] ?? [];
+			$granted_scopes = $this->get_status()['scope'] ?? [];
 		} catch ( Exception $e ) {
 			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
 
 			return [];
 		}
 
-		return is_array( $scopes ) ? array_values( array_intersect( self::ADDITIONAL_SCOPES, $scopes ) ) : [];
+		return is_array( $granted_scopes ) ? array_values( array_intersect( $feature_scopes, $granted_scopes ) ) : [];
+	}
+
+	/**
+	 * Get the scopes every registered feature adds to the shared Google connection.
+	 *
+	 * @return string[]
+	 */
+	private function get_feature_scopes(): array {
+		if ( ! $this->container->has( ScopesInterface::class ) ) {
+			return [];
+		}
+
+		$scopes = [];
+		foreach ( $this->container->get( ScopesInterface::class ) as $feature ) {
+			$scopes = array_merge( $scopes, $feature->get_scopes() );
+		}
+
+		return array_values( array_unique( $scopes ) );
 	}
 
 	/**

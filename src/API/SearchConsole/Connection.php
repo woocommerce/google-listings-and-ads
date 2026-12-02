@@ -4,8 +4,9 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole;
 
-use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection as GoogleConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ScopesInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ExceptionTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\GrantedScopesTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\SiteVerification;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
@@ -26,10 +27,11 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole
  */
-class Connection implements ContainerAwareInterface, MerchantCenterAwareInterface, OptionsAwareInterface {
+class Connection implements ScopesInterface, ContainerAwareInterface, MerchantCenterAwareInterface, OptionsAwareInterface {
 
 	use ContainerAwareTrait;
 	use ExceptionTrait;
+	use GrantedScopesTrait;
 	use MerchantCenterAwareTrait;
 	use OptionsAwareTrait;
 
@@ -188,6 +190,15 @@ class Connection implements ContainerAwareInterface, MerchantCenterAwareInterfac
 	}
 
 	/**
+	 * Get the scopes this feature adds to the shared Google connection.
+	 *
+	 * @return string[] The `webmasters` scope.
+	 */
+	public function get_scopes(): array {
+		return [ self::SCOPE_WEBMASTERS ];
+	}
+
+	/**
 	 * Get the connection URL for performing a connection redirect.
 	 *
 	 * Search Console has no dedicated OAuth connection of its own — it requests
@@ -211,7 +222,7 @@ class Connection implements ContainerAwareInterface, MerchantCenterAwareInterfac
 		try {
 			$body = [
 				'returnUrl'        => $return_url,
-				'additionalScopes' => array_values( array_unique( array_merge( [ self::SCOPE_WEBMASTERS ], $this->get_granted_additional_scopes() ) ) ),
+				'additionalScopes' => $this->with_granted_feature_scopes( $this->get_scopes() ),
 			];
 
 			if ( ! empty( $login_hint ) ) {
@@ -240,21 +251,6 @@ class Connection implements ContainerAwareInterface, MerchantCenterAwareInterfac
 
 			throw new Exception( __( 'Unable to connect Search Console account', 'google-listings-and-ads' ) );
 		}
-	}
-
-	/**
-	 * Get the additional scopes already granted on the shared Google connection.
-	 *
-	 * Authorizing grants only the scopes requested, so these must be requested again or other features lose access.
-	 *
-	 * @return string[]
-	 */
-	private function get_granted_additional_scopes(): array {
-		if ( ! $this->container->has( GoogleConnection::class ) ) {
-			return [];
-		}
-
-		return $this->container->get( GoogleConnection::class )->get_granted_additional_scopes();
 	}
 
 	/**

@@ -97,13 +97,13 @@ class ConnectionTest extends UnitTest {
 	}
 
 	/**
-	 * Register a Google connection that reports the given additional scopes as already granted.
+	 * Register a Google connection that reports the given feature scopes as already granted.
 	 *
 	 * @param string[] $scopes
 	 */
-	protected function register_granted_additional_scopes( array $scopes ): void {
+	protected function register_granted_feature_scopes( array $scopes ): void {
 		$google = $this->createMock( GoogleConnection::class );
-		$google->method( 'get_granted_additional_scopes' )->willReturn( $scopes );
+		$google->method( 'get_granted_feature_scopes' )->willReturn( $scopes );
 		$this->container->add( GoogleConnection::class, $google );
 	}
 
@@ -115,6 +115,10 @@ class ConnectionTest extends UnitTest {
 			new MockHandler( [ new ConnectException( 'Connection timed out', new Request( 'GET', 'https://wcs.example.com/' ) ) ] )
 		);
 		$this->container->add( Client::class, new Client( [ 'handler' => $stack ] ) );
+	}
+
+	public function test_get_scopes_returns_the_scopes_it_adds_to_the_shared_connection() {
+		$this->assertSame( [ Connection::SCOPE_TAG_MANAGER, Connection::SCOPE_TAG_MANAGER_EDIT ], $this->connection->get_scopes() );
 	}
 
 	public function test_connect_returns_oauth_url_on_success() {
@@ -203,7 +207,7 @@ class ConnectionTest extends UnitTest {
 	}
 
 	public function test_connect_keeps_the_search_console_scope() {
-		$this->register_granted_additional_scopes( [ 'https://www.googleapis.com/auth/webmasters' ] );
+		$this->register_granted_feature_scopes( [ 'https://www.googleapis.com/auth/webmasters' ] );
 		$history = [];
 		$this->queue_guzzle_response_with_history(
 			new Response( 200, [], wp_json_encode( [ 'oauthUrl' => 'https://accounts.google.com/o/oauth2/auth' ] ) ),
@@ -220,7 +224,7 @@ class ConnectionTest extends UnitTest {
 	}
 
 	public function test_connect_does_not_repeat_tag_manager_scopes_already_granted() {
-		$this->register_granted_additional_scopes( [ Connection::SCOPE_TAG_MANAGER, Connection::SCOPE_TAG_MANAGER_EDIT ] );
+		$this->register_granted_feature_scopes( [ Connection::SCOPE_TAG_MANAGER, Connection::SCOPE_TAG_MANAGER_EDIT ] );
 		$history = [];
 		$this->queue_guzzle_response_with_history(
 			new Response( 200, [], wp_json_encode( [ 'oauthUrl' => 'https://accounts.google.com/o/oauth2/auth' ] ) ),
@@ -234,7 +238,7 @@ class ConnectionTest extends UnitTest {
 	}
 
 	public function test_connect_keeps_the_search_console_scope_when_it_falls_back() {
-		$this->register_granted_additional_scopes( [ 'https://www.googleapis.com/auth/webmasters' ] );
+		$this->register_granted_feature_scopes( [ 'https://www.googleapis.com/auth/webmasters' ] );
 		$history = [];
 		$this->queue_guzzle_responses_with_history(
 			[
