@@ -144,6 +144,19 @@ export const FOCUS_ACCOUNT_CARD_PARAM = 'focus-account-card';
 
 export const GOOGLE_SERVICE = {
 	TAG_MANAGER: 'tag-manager',
+	SEARCH_CONSOLE: 'search-console',
+};
+
+export const GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS = {
+	CONNECTED: 'connected',
+	DISCONNECTED: 'disconnected',
+	INCOMPLETE: 'incomplete',
+	ACTION_NEEDED: 'action-needed',
+	RECONNECT: 'reconnect',
+	CONNECTION_FAILED: 'connection-failed',
+	// A transient 5xx/network failure checking status; deliberately not persisted as a real
+	// state backend-side, so it can resolve on its own on the next check.
+	TRANSIENT_ERROR: 'transient-error',
 };
 
 // Attribute Mapping

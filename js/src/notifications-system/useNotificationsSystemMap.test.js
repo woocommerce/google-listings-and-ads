@@ -239,6 +239,31 @@ describe( 'useNotificationsSystemMap', () => {
 		} );
 	} );
 
+	it( 'defines the Search Console notification content and Accounts CTA', () => {
+		const { result } = renderHook( () => useNotificationsSystemMap() );
+		expect( Object.keys( result.current ) ).toContain(
+			'search-console-not-connected'
+		);
+
+		const config = result.current[ 'search-console-not-connected' ];
+
+		expect( config.title ).toBe(
+			'Discover how shoppers find you on Google'
+		);
+		expect( config.description ).toBe(
+			'Connect your Search Console profile to see how shoppers find your store in organic Google Search, including clicks, impressions, and top queries.'
+		);
+		expect( config.actions ).toEqual( [
+			{
+				id: 'connect-search-console',
+				href: getAccountsSettingsUrl( {
+					'focus-account-card': 'search-console',
+				} ),
+				children: 'Connect now',
+			},
+		] );
+	} );
+
 	describe( 'enhanced-conversions-off', () => {
 		const getAction = ( result ) =>
 			result.current[ 'enhanced-conversions-off' ].actions[ 0 ];
