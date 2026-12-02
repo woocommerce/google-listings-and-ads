@@ -139,9 +139,24 @@
       "count": 3
     }
   },
+  "js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js": {
+    "wpds/use-recommended-components": {
+      "count": 3
+    }
+  },
   "js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/index.js": {
     "wpds/use-recommended-components": {
       "count": 4
+    }
+  },
+  "js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-prompt-control/index.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/generate-with-prompt-modal.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
     }
   },
   "js/src/components/paid-ads/asset-group/asset-group-editor/youtube-video-selector/youtube-video-input-control.js": {
@@ -542,6 +557,11 @@
   "js/src/pages/settings/reconnect-google-account/disconnect-google-account-card.js": {
     "wpds/use-recommended-components": {
       "count": 2
+    }
+  },
+  "js/src/product-attributes/backorder-availability-date-notice/backorder-availability-date-notice.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
     }
   }
 }
