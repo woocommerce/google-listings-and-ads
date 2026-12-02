@@ -578,7 +578,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			$item_info [] = sprintf(
 				'{
 				id: "gla_%s",
-				price: %f,
+				price: %F,
 				google_business_vertical: "retail",
 				name: %s,
 				quantity: %d,
@@ -595,7 +595,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 				'{
 				item_id: "gla_%s",
 				item_name: %s,
-				price: %f,
+				price: %F,
 				item_category: %s,
 				quantity: %d,
 				}',
@@ -625,10 +625,10 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 				transaction_id: "%s",
 				currency: "%s",
 				country: "%s",
-				value: %f,
+				value: %F,
 				new_customer: %s,
-				tax: %f,
-				shipping: %f,
+				tax: %F,
+				shipping: %F,
 				delivery_postal_code: "%s",
 				aw_feed_country: "%s",
 				aw_feed_language: "%s",
@@ -640,7 +640,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 				esc_js( $this->wc->get_base_country() ),
 				$order->get_total(),
 				$is_new_customer ? 'true' : 'false',
-				esc_js( $order->get_cart_tax() ),
+				(float) $order->get_cart_tax(),
 				$order->get_total_shipping(),
 				esc_js( $order->get_billing_postcode() ),
 				esc_js( $this->wc->get_base_country() ),
@@ -659,15 +659,15 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 				ecommerce: {
 					transaction_id: "%s",
 					currency: "%s",
-					value: %f,
-					tax: %f,
-					shipping: %f,
+					value: %F,
+					tax: %F,
+					shipping: %F,
 					items: [%s]
 				}});',
 				esc_js( $order->get_id() ),
 				esc_js( $order->get_currency() ),
 				$order->get_total(),
-				esc_js( $order->get_cart_tax() ),
+				(float) $order->get_cart_tax(),
 				$order->get_total_shipping(),
 				join( ',', $ga4_item_info ),
 			);
@@ -700,10 +700,10 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 				send_to: "GLA",
 				"developer_id.%s": true,
 				ecomm_pagetype: "product",
-				value: %f,
+				value: %F,
 				items:[{
 					id: "gla_%s",
-					price: %f,
+					price: %F,
 					google_business_vertical: "retail",
 					name: %s,
 					category: %s,
@@ -729,11 +729,11 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			event: "view_item",
 			ecommerce: {
 				currency: "%s",
-				value: %f,
+				value: %F,
 				items: [{
 					item_id: "gla_%s",
 					item_name: %s,
-					price: %f,
+					price: %F,
 					item_category: %s,
 					quantity: 1,
 				}]
@@ -778,7 +778,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			$item_info[] = sprintf(
 				'{
 				id: "gla_%s",
-				price: %f,
+				price: %F,
 				google_business_vertical: "retail",
 				name:"%s",
 				quantity: %d,
@@ -795,7 +795,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			send_to: "GLA",
 			"developer_id.%s": true,
 			ecomm_pagetype: "cart",
-			value: %f,
+			value: %F,
 			items: [%s]});',
 			esc_js( self::DEVELOPER_ID ),
 			$value,
