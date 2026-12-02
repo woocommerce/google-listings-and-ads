@@ -21,6 +21,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAcc
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiProductInputsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Merchant;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantMetrics;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ScopesInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Settings as GoogleSettings;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\SiteVerification;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAssetGroupAsset;
@@ -168,6 +169,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		GlobalSiteTag::class                   => true,
 		TagManagerSiteTag::class               => true,
 		TagManagerConnection::class            => true,
+		ScopesInterface::class                 => true,
 		EstimatedDeliveryTimeResolver::class   => true,
 		ReviewsOptIn::class                    => true,
 		BadgeWidget::class                     => true,

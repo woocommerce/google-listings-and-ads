@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\API\SearchConsole;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection as GoogleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\SiteVerification;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\SearchConsoleApiException;
@@ -69,6 +70,10 @@ class ConnectionTest extends UnitTest {
 		$this->connection->set_merchant_center_object( $this->merchant_center );
 	}
 
+	public function test_get_scopes_returns_the_scopes_it_adds_to_the_shared_connection() {
+		$this->assertSame( [ Connection::SCOPE_WEBMASTERS ], $this->connection->get_scopes() );
+	}
+
 	public function test_connect_returns_oauth_url_on_success() {
 		$this->options->method( 'get' )->willReturn( self::default_connection_data() );
 
@@ -109,6 +114,26 @@ class ConnectionTest extends UnitTest {
 		$body = json_decode( (string) $request->getBody(), true );
 		$this->assertEquals( 'https://example.com/return', $body['returnUrl'] );
 		$this->assertEquals( [ Connection::SCOPE_WEBMASTERS ], $body['additionalScopes'] );
+	}
+
+	public function test_connect_keeps_the_tag_manager_scopes() {
+		$tag_manager_scopes = [
+			'https://www.googleapis.com/auth/tagmanager.readonly',
+			'https://www.googleapis.com/auth/tagmanager.edit.containers',
+		];
+		$google             = $this->createMock( GoogleConnection::class );
+		$google->method( 'get_granted_feature_scopes' )->willReturn( $tag_manager_scopes );
+		$this->container->add( GoogleConnection::class, $google );
+
+		$history = [];
+		$stack   = HandlerStack::create( new MockHandler( [ new Response( 200, [], wp_json_encode( [ 'oauthUrl' => 'https://accounts.google.com/oauth' ] ) ) ] ) );
+		$stack->push( Middleware::history( $history ) );
+		$this->container->add( Client::class, new Client( [ 'handler' => $stack ] ) );
+
+		$this->connection->connect( 'https://example.com/return' );
+
+		$body = json_decode( (string) $history[0]['request']->getBody(), true );
+		$this->assertSame( array_merge( [ Connection::SCOPE_WEBMASTERS ], $tag_manager_scopes ), $body['additionalScopes'] );
 	}
 
 	public function test_connect_includes_login_hint_when_provided() {
