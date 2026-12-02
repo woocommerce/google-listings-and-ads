@@ -134,6 +134,11 @@ class SyncerHooks implements Service, Registerable {
 			$on_option_change,
 			90
 		);
+		add_action(
+			'deleted_option',
+			$on_option_change,
+			90
+		);
 	}
 
 	/**

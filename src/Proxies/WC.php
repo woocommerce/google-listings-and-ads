@@ -95,14 +95,19 @@ class WC {
 	/**
 	 * Get the countries WooCommerce ships to, based on its "Shipping location(s)" setting.
 	 *
-	 * @return array Country names keyed by country code. Empty if shipping is disabled.
+	 * @return array Country names keyed by country code. Empty if shipping is disabled, including when the
+	 *               `wc_shipping_enabled` filter disables it.
 	 *
 	 * @since x.x.x
 	 */
 	public function get_shipping_countries(): array {
 		if ( null === $this->shipping_countries ) {
-			$countries                = $this->wc_countries->get_shipping_countries();
-			$this->shipping_countries = is_array( $countries ) ? $countries : [];
+			if ( function_exists( 'wc_shipping_enabled' ) && ! wc_shipping_enabled() ) {
+				$this->shipping_countries = [];
+			} else {
+				$countries                = $this->wc_countries->get_shipping_countries();
+				$this->shipping_countries = is_array( $countries ) ? $countries : [];
+			}
 		}
 
 		return $this->shipping_countries;

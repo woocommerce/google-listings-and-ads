@@ -67,4 +67,13 @@ class WCTest extends UnitTest {
 		$this->assertSame( $countries, $wc->get_shipping_countries() );
 		$this->assertSame( $countries, $wc->get_shipping_countries() );
 	}
+
+	public function test_get_shipping_countries_is_empty_when_shipping_is_disabled_by_filter() {
+		$wc_countries = $this->createMock( WC_Countries::class );
+		$wc_countries->method( 'get_shipping_countries' )->willReturn( [ 'MU' => 'Mauritius' ] );
+
+		add_filter( 'wc_shipping_enabled', '__return_false' );
+
+		$this->assertSame( [], ( new WC( $wc_countries ) )->get_shipping_countries() );
+	}
 }

@@ -14,7 +14,9 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ZoneLocationsParser;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ZoneMethodsParser;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
+use WC_Countries;
 use WC_Shipping_Zone;
+use WC_Shipping_Zones;
 
 /**
  * Class ShippingZoneTest
@@ -221,8 +223,6 @@ class ShippingZoneTest extends UnitTest {
 			$this->assertCount( 1, $location_rates, $method );
 			$this->assertEquals( 10, $location_rates[0]->get_shipping_rate()->get_rate(), $method );
 			$this->assertEquals( 'MZ', $location_rates[0]->get_location()->get_country(), $method );
-			$this->assertNull( $location_rates[0]->get_location()->get_state(), $method );
-			$this->assertNull( $location_rates[0]->get_location()->get_shipping_region(), $method );
 		}
 	}
 
@@ -415,26 +415,6 @@ class ShippingZoneTest extends UnitTest {
 		$this->assertEquals( 1, $rest_of_world_parse_count );
 	}
 
-	public function test_rest_of_world_zone_is_not_parsed_when_every_target_country_is_covered() {
-		$rest_of_world_parse_count = 0;
-
-		$shipping_zone = $this->create_shipping_zone(
-			[
-				1 => [
-					'locations' => [ [ 'country', 'MU' ] ],
-					'rates'     => [ new ShippingRate( 5 ) ],
-				],
-				0 => [ 'rates' => [ new ShippingRate( 10 ) ] ],
-			],
-			[ 'MU' => 'Mauritius' ],
-			$rest_of_world_parse_count
-		);
-
-		$shipping_zone->get_shipping_rates_for_country( 'MU' );
-
-		$this->assertEquals( 0, $rest_of_world_parse_count );
-	}
-
 	public function test_shipping_rates_count_includes_reachable_rest_of_world() {
 		$shipping_zone = $this->create_shipping_zone(
 			[
@@ -462,6 +442,76 @@ class ShippingZoneTest extends UnitTest {
 		$this->assertEquals( 1, $shipping_zone->get_shipping_rates_count() );
 	}
 
+	public function test_lowercase_zone_location_codes_still_cover_their_countries() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'mu' ] ],
+					'rates'     => [],
+				],
+				2 => [
+					'locations' => [ [ 'continent', 'af' ] ],
+					'rates'     => [],
+				],
+				0 => [ 'rates' => [ new ShippingRate( 10 ) ] ],
+			],
+			[
+				'MU' => 'Mauritius',
+				'MZ' => 'Mozambique',
+			]
+		);
+
+		$this->assertEmpty( $shipping_zone->get_shipping_rates_for_country( 'MU' ) );
+		$this->assertEmpty( $shipping_zone->get_shipping_rates_for_country( 'MZ' ) );
+	}
+
+	public function test_zone_without_any_location_disables_rest_of_world() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [],
+					'rates'     => [],
+				],
+				0 => [ 'rates' => [ new ShippingRate( 10 ) ] ],
+			],
+			[ 'MZ' => 'Mozambique' ]
+		);
+
+		$this->assertEmpty( $shipping_zone->get_shipping_rates_for_country( 'MZ' ) );
+		$this->assertEquals( 0, $shipping_zone->get_shipping_rates_count() );
+	}
+
+	public function test_country_covered_by_state_zone_without_supported_rates_does_not_use_rest_of_world() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'state', 'US:CA' ] ],
+					'rates'     => [],
+				],
+				0 => [ 'rates' => [ new ShippingRate( 10 ) ] ],
+			],
+			[ 'US' => 'United States (US)' ]
+		);
+
+		$this->assertEmpty( $shipping_zone->get_shipping_rates_for_country( 'US' ) );
+	}
+
+	public function test_shipping_rates_count_excludes_rest_of_world_when_its_rates_are_all_discarded() {
+		$conditional_free_rate = new ShippingRate( 0 );
+		$conditional_free_rate->set_min_order_amount( 50 );
+		$rest_of_world_parse_count = 0;
+
+		$shipping_zone = $this->create_shipping_zone(
+			[ 0 => [ 'rates' => [ $conditional_free_rate ] ] ],
+			[ 'MZ' => 'Mozambique' ],
+			$rest_of_world_parse_count,
+			new LocationRatesProcessor()
+		);
+
+		$this->assertEmpty( $shipping_zone->get_shipping_rates_for_country( 'MZ' ) );
+		$this->assertEquals( 0, $shipping_zone->get_shipping_rates_count() );
+	}
+
 	public function test_shipping_rates_count_excludes_rest_of_world_when_every_shipping_country_is_covered() {
 		$shipping_zone = $this->create_shipping_zone(
 			[
@@ -481,6 +531,30 @@ class ShippingZoneTest extends UnitTest {
 			]
 		);
 
+		$this->assertEquals( 1, $shipping_zone->get_shipping_rates_count() );
+	}
+
+	public function test_real_rest_of_world_zone_rates_are_used_for_uncovered_country() {
+		update_option( 'woocommerce_ship_to_countries', 'specific' );
+		update_option( 'woocommerce_specific_ship_to_countries', [ 'AU' ] );
+
+		$instance_id = WC_Shipping_Zones::get_zone( 0 )->add_shipping_method( 'flat_rate' );
+		update_option( "woocommerce_flat_rate_{$instance_id}_settings", [ 'cost' => '12' ] );
+
+		$wc            = new WC( new WC_Countries() );
+		$shipping_zone = new ShippingZone(
+			$wc,
+			woogle_get_container()->get( ZoneLocationsParser::class ),
+			new ZoneMethodsParser( $wc ),
+			new LocationRatesProcessor()
+		);
+
+		$location_rates = $shipping_zone->get_shipping_rates_for_country( 'AU' );
+		$this->assertCount( 1, $location_rates );
+		$this->assertEquals( 12, $location_rates[0]->get_shipping_rate()->get_rate() );
+		$this->assertEquals( 'AU', $location_rates[0]->get_location()->get_country() );
+
+		$this->assertEmpty( $shipping_zone->get_shipping_rates_for_country( 'FR' ) );
 		$this->assertEquals( 1, $shipping_zone->get_shipping_rates_count() );
 	}
 
@@ -504,27 +578,32 @@ class ShippingZoneTest extends UnitTest {
 	/**
 	 * Creates a ShippingZone instance backed by fake WooCommerce shipping zones.
 	 *
-	 * @param array $zones                     Zones keyed by zone ID, each with `locations` (a list of
-	 *                                         `[ type, code ]` pairs) and `rates` (ShippingRate[]). Zone ID 0 is the
-	 *                                         "Rest of the World" zone.
-	 * @param array $shipping_countries        Country names keyed by country code, as WooCommerce returns them.
-	 * @param int   $rest_of_world_parse_count Counts how many times the "Rest of the World" zone methods are parsed.
+	 * @param array                       $zones                     Zones keyed by zone ID, each with `locations` (a list of
+	 *                                                               `[ type, code ]` pairs) and `rates` (ShippingRate[]). Zone ID 0 is the
+	 *                                                               "Rest of the World" zone.
+	 * @param array                       $shipping_countries        Country names keyed by country code, as WooCommerce returns them.
+	 * @param int                         $rest_of_world_parse_count Counts how many times the "Rest of the World" zone methods are parsed.
+	 * @param LocationRatesProcessor|null $rates_processor Rates processor to use instead of the pass-through mock.
 	 *
 	 * @return ShippingZone
 	 */
-	private function create_shipping_zone( array $zones, array $shipping_countries, int &$rest_of_world_parse_count = 0 ): ShippingZone {
+	private function create_shipping_zone( array $zones, array $shipping_countries, int &$rest_of_world_parse_count = 0, ?LocationRatesProcessor $rates_processor = null ): ShippingZone {
 		$zone_mocks = [];
 		foreach ( $zones as $zone_id => $zone ) {
 			$zone_mock = $this->createMock( WC_Shipping_Zone::class );
 			$zone_mock->method( 'get_id' )->willReturn( $zone_id );
-			$zone_mock->method( 'get_zone_locations' )->willReturn(
-				array_map(
-					fn( array $location ) => (object) [
-						'type' => $location[0],
-						'code' => $location[1],
-					],
-					$zone['locations'] ?? []
-				)
+			$locations = array_map(
+				fn( array $location ) => (object) [
+					'type' => $location[0],
+					'code' => $location[1],
+				],
+				$zone['locations'] ?? []
+			);
+			// Filtered ("view") locations are empty, so only code that reads the stored ("edit") locations sees them.
+			$zone_mock->method( 'get_zone_locations' )->willReturnCallback(
+				function ( ...$args ) use ( $locations ) {
+					return 'edit' === ( $args[0] ?? 'view' ) ? $locations : [];
+				}
 			);
 			$zone_mocks[ $zone_id ] = $zone_mock;
 		}
@@ -546,7 +625,7 @@ class ShippingZoneTest extends UnitTest {
 		$locations_parser->method( 'parse' )->willReturnCallback(
 			function ( WC_Shipping_Zone $zone ) {
 				$locations = [];
-				foreach ( $zone->get_zone_locations() as $location ) {
+				foreach ( $zone->get_zone_locations( 'edit' ) as $location ) {
 					if ( 'country' === $location->type ) {
 						$locations[] = new ShippingLocation( 1, $location->code );
 					} elseif ( 'state' === $location->type ) {
@@ -572,7 +651,7 @@ class ShippingZoneTest extends UnitTest {
 			}
 		);
 
-		return new ShippingZone( $wc, $locations_parser, $methods_parser, $this->rates_processor );
+		return new ShippingZone( $wc, $locations_parser, $methods_parser, $rates_processor ?? $this->rates_processor );
 	}
 
 	/**

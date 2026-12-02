@@ -215,8 +215,9 @@ class ShippingZone implements Service {
 	 * Returns the countries a WooCommerce shipping zone can match, regardless of its shipping methods.
 	 *
 	 * This mirrors how WooCommerce matches a zone to a destination: by country, by continent (using WooCommerce's
-	 * own continent list), or by state. A country is included even when the zone only covers some of its states or
-	 * postcodes, so that the "Rest of the World" zone is never used where a real zone may match.
+	 * own continent list), or by state, comparing codes case-insensitively and using the stored (unfiltered) zone
+	 * locations. A country is included even when the zone only covers some of its states or postcodes, so that the
+	 * "Rest of the World" zone is never used where a real zone may match.
 	 *
 	 * @param WC_Shipping_Zone $zone
 	 *
@@ -229,9 +230,9 @@ class ShippingZone implements Service {
 		$countries         = [];
 		$has_area_location = false;
 
-		foreach ( (array) $zone->get_zone_locations() as $location ) {
+		foreach ( (array) $zone->get_zone_locations( 'edit' ) as $location ) {
 			$type = $location->type ?? '';
-			$code = (string) ( $location->code ?? '' );
+			$code = strtoupper( (string) ( $location->code ?? '' ) );
 
 			switch ( $type ) {
 				case 'country':
@@ -313,8 +314,8 @@ class ShippingZone implements Service {
 	}
 
 	/**
-	 * Checks whether the "Rest of the World" zone has shipping rates and is used for at least one Merchant Center
-	 * supported country that WooCommerce ships to.
+	 * Checks whether the "Rest of the World" zone is used for at least one Merchant Center supported country that
+	 * WooCommerce ships to, and has shipping rates that remain after processing.
 	 *
 	 * @return bool
 	 */
@@ -330,7 +331,8 @@ class ShippingZone implements Service {
 		foreach ( array_keys( $this->wc->get_shipping_countries() ) as $country_code ) {
 			$country_code = (string) $country_code;
 			if ( $this->can_use_rest_of_world( $country_code ) && null !== $this->locations_parser->create_location_for_country( $country_code ) ) {
-				return true;
+				// The rates are the same for every country that uses the zone, so the first one decides.
+				return ! empty( $this->get_shipping_rates_for_country( $country_code ) );
 			}
 		}
 
