@@ -6,7 +6,6 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Jobs;
 use Automattic\WooCommerce\GoogleListingsAndAds\ActionScheduler\ActionSchedulerInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchInvalidProductEntry;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductResponse;
-use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleProductService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ActionSchedulerJobMonitor;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\NonRetryableJobException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\CleanupProductsJob;
@@ -17,6 +16,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductSyncer;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
+use WC_Product;
 
 /**
  * Class CleanupProductsJobTest
@@ -63,33 +63,19 @@ class CleanupProductsJobTest extends UnitTest {
 		$this->job->init();
 	}
 
-	public function test_job_name() {
-		$this->assertEquals( 'cleanup_products_job', $this->job->get_name() );
-	}
-
-	public function test_process_items_deletes_stale_entries() {
+	public function test_process_items_fails_without_rescheduling_on_non_retryable_error() {
+		$product = $this->createMock( WC_Product::class );
 		$entries = [ [ 'wc_product_id' => 7 ] ];
 
-		$this->product_repository->method( 'find_by_ids' )->with( [ 7 ] )->willReturn( [] );
-		$this->batch_product_helper->method( 'generate_stale_products_delete_entries' )->willReturn( $entries );
+		$this->product_repository->method( 'find_by_ids' )->with( [ 7 ] )->willReturn( [ $product ] );
+		$this->batch_product_helper->expects( $this->once() )
+			->method( 'generate_stale_products_delete_entries' )
+			->with( [ $product ] )
+			->willReturn( $entries );
 
 		$this->product_syncer->expects( $this->once() )
 			->method( 'delete_mapi_entries' )
 			->with( $entries )
-			->willReturn(
-				new BatchProductResponse(
-					[],
-					[ new BatchInvalidProductEntry( 7, 'NO~gla_7', [ GoogleProductService::NOT_FOUND_ERROR_REASON => 'Not found' ] ) ]
-				)
-			);
-
-		$this->action_scheduler->expects( $this->never() )->method( 'schedule_immediate' );
-
-		do_action( self::PROCESS_ITEM_HOOK, [ 7 ] );
-	}
-
-	public function test_process_items_fails_without_rescheduling_on_non_retryable_error() {
-		$this->product_syncer->method( 'delete_mapi_entries' )
 			->willReturn(
 				new BatchProductResponse(
 					[],

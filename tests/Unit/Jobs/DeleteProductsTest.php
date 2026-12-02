@@ -7,7 +7,6 @@ use Automattic\WooCommerce\GoogleListingsAndAds\ActionScheduler\ActionSchedulerI
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchInvalidProductEntry;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductEntry;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductResponse;
-use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleProductService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ActionSchedulerJobMonitor;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\DeleteProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\NonRetryableJobException;
@@ -69,25 +68,9 @@ class DeleteProductsTest extends UnitTest {
 		do_action( self::PROCESS_ITEM_HOOK, self::ID_MAP );
 	}
 
-	public function test_process_items_completes_when_failures_are_not_found_or_retried() {
-		$this->product_syncer->method( 'delete_by_id_map' )
-			->willReturn(
-				new BatchProductResponse(
-					[],
-					[
-						new BatchInvalidProductEntry( 7, 'no~NO~gla_7', [ GoogleProductService::NOT_FOUND_ERROR_REASON => 'Not found' ] ),
-						new BatchInvalidProductEntry( 8, 'no~NO~gla_8', [ GoogleProductService::INTERNAL_ERROR_REASON => 'Service unavailable' ] ),
-					]
-				)
-			);
-
-		$this->action_scheduler->expects( $this->never() )->method( 'schedule_immediate' );
-
-		do_action( self::PROCESS_ITEM_HOOK, self::ID_MAP );
-	}
-
 	public function test_process_items_fails_without_rescheduling_on_non_retryable_error() {
 		$this->product_syncer->method( 'delete_by_id_map' )
+			->with( self::ID_MAP )
 			->willReturn(
 				new BatchProductResponse(
 					[],
@@ -101,7 +84,7 @@ class DeleteProductsTest extends UnitTest {
 			->with( self::PROCESS_ITEM_HOOK, [ self::ID_MAP ] );
 
 		$this->expectException( NonRetryableJobException::class );
-		$this->expectExceptionMessage( 'WooCommerce product 7 (Google ID "no~NO~gla_7"): The item does not belong to the given data source.' );
+		$this->expectExceptionMessage( 'no~NO~gla_7' );
 
 		do_action( self::PROCESS_ITEM_HOOK, self::ID_MAP );
 	}

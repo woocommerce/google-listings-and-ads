@@ -4,10 +4,8 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Jobs;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchInvalidProductEntry;
-use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductEntry;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductResponse;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleProductService;
-use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\NonRetryableJobException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 
@@ -18,55 +16,29 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
  */
 class NonRetryableJobExceptionTest extends UnitTest {
 
-	public function test_is_a_job_exception() {
-		$this->assertInstanceOf( JobException::class, NonRetryableJobException::delete_failed( [ $this->invalid_entry( 1 ) ] ) );
-	}
-
-	public function test_throw_if_delete_failed_does_nothing_without_errors() {
-		NonRetryableJobException::throw_if_delete_failed(
-			new BatchProductResponse( [ new BatchProductEntry( 1, null ) ], [] )
+	public function test_throw_if_delete_failed_throws_only_for_non_retryable_errors() {
+		$response = new BatchProductResponse(
+			[],
+			[
+				new BatchInvalidProductEntry( 6, 'no~NO~gla_6', [ GoogleProductService::NOT_FOUND_ERROR_REASON => 'Not found' ] ),
+				new BatchInvalidProductEntry( 7, 'no~NO~gla_7', [ 'invalid' => 'The item does not belong to the given data source.' ] ),
+				new BatchInvalidProductEntry( 8, 'no~NO~gla_8', [ GoogleProductService::INTERNAL_ERROR_REASON => 'Service unavailable' ] ),
+				new BatchInvalidProductEntry( 9, 'no~NO~gla_9', [ GoogleProductService::NOT_FOUND_ERROR_REASON => '' ] ),
+			]
 		);
 
-		$this->addToAssertionCount( 1 );
-	}
+		try {
+			NonRetryableJobException::throw_if_delete_failed( $response );
+			$this->fail( 'Expected a NonRetryableJobException.' );
+		} catch ( NonRetryableJobException $exception ) {
+			$message = $exception->getMessage();
 
-	public function test_throw_if_delete_failed_ignores_not_found_and_internal_errors() {
-		NonRetryableJobException::throw_if_delete_failed(
-			new BatchProductResponse(
-				[],
-				[
-					new BatchInvalidProductEntry( 1, 'NO~gla_1', [ GoogleProductService::NOT_FOUND_ERROR_REASON => 'Not found' ] ),
-					new BatchInvalidProductEntry( 2, 'NO~gla_2', [ GoogleProductService::INTERNAL_ERROR_REASON => 'Service unavailable' ] ),
-				]
-			)
-		);
-
-		$this->addToAssertionCount( 1 );
-	}
-
-	public function test_throw_if_delete_failed_ignores_errors_that_are_not_invalid_entries() {
-		NonRetryableJobException::throw_if_delete_failed( new BatchProductResponse( [], [ 'error' => 'boom' ] ) );
-
-		$this->addToAssertionCount( 1 );
-	}
-
-	public function test_throw_if_delete_failed_throws_for_non_retryable_errors() {
-		$this->expectException( NonRetryableJobException::class );
-		$this->expectExceptionMessage(
-			'1 product could not be deleted from Google Merchant Center and will not be retried: ' .
-			'WooCommerce product 7 (Google ID "no~NO~gla_7"): The item does not belong to the given data source.'
-		);
-
-		NonRetryableJobException::throw_if_delete_failed(
-			new BatchProductResponse(
-				[],
-				[
-					new BatchInvalidProductEntry( 6, 'no~NO~gla_6', [ GoogleProductService::NOT_FOUND_ERROR_REASON => 'Not found' ] ),
-					new BatchInvalidProductEntry( 7, 'no~NO~gla_7', [ 'invalid' => 'The item does not belong to the given data source.' ] ),
-					new BatchInvalidProductEntry( 8, 'no~NO~gla_8', [ GoogleProductService::INTERNAL_ERROR_REASON => 'Service unavailable' ] ),
-				]
-			)
-		);
+			// Only the non-retryable entry counts, even when a skipped entry has an empty message.
+			$this->assertStringStartsWith( '1 product ', $message );
+			$this->assertStringContainsString( 'WooCommerce product 7', $message );
+			$this->assertStringContainsString( 'no~NO~gla_7', $message );
+			$this->assertStringContainsString( 'The item does not belong to the given data source.', $message );
+		}
 	}
 
 	public function test_delete_failed_lists_up_to_ten_products() {

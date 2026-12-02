@@ -353,6 +353,9 @@ class CleanupOrphanedMarketProductsJobTest extends UnitTest {
 			);
 
 		$this->action_scheduler->expects( $this->never() )->method( 'schedule_immediate' );
+		$this->monitor->expects( $this->once() )
+			->method( 'detach_timeout_monitor' )
+			->with( self::PROCESS_ITEM_HOOK, [ [ $product->get_id() ], [ 'feed_labels' => [ 'GB' ] ] ] );
 
 		$this->expectException( NonRetryableJobException::class );
 

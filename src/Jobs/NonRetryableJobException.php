@@ -42,9 +42,15 @@ class NonRetryableJobException extends JobException {
 			array_filter(
 				$response->get_errors(),
 				static function ( $entry ): bool {
-					return $entry instanceof BatchInvalidProductEntry
-						&& ! $entry->has_error( GoogleProductService::NOT_FOUND_ERROR_REASON )
-						&& ! $entry->has_error( GoogleProductService::INTERNAL_ERROR_REASON );
+					if ( ! $entry instanceof BatchInvalidProductEntry ) {
+						return false;
+					}
+
+					// Match on the error reason itself, not its message, which Google may leave empty.
+					$reasons = $entry->get_errors();
+
+					return ! array_key_exists( GoogleProductService::NOT_FOUND_ERROR_REASON, $reasons )
+						&& ! array_key_exists( GoogleProductService::INTERNAL_ERROR_REASON, $reasons );
 				}
 			)
 		);
