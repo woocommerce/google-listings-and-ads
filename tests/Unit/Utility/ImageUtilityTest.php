@@ -142,6 +142,8 @@ class ImageUtilityTest extends UnitTest {
 			'lone percent'            => [ $base . '50%-off.jpg', $base . '50%25-off.jpg' ],
 			'mixed percent'           => [ $base . '50%-off%E2%84%A2™.jpg', $base . '50%25-off%E2%84%A2%E2%84%A2.jpg' ],
 			'combining mark, no NFC'  => [ $base . "x\u{0301}™.jpg", $base . 'x%CC%81%E2%84%A2.jpg' ],
+			'NFC-decomposing letter'  => [ $base . "\u{0958}-™.jpg", $base . '%E0%A5%98-%E2%84%A2.jpg' ],
+			'Hebrew presentation'     => [ $base . "\u{FB2A}.jpg", $base . '%EF%AC%AA.jpg' ],
 			'composed letters'        => [ $base . 'ïmágê.jpg', $base . 'ïmágê.jpg' ],
 			'decomposed letters'      => [ $base . "i\u{0308}ma\u{0301}ge\u{0302}.jpg", $base . "i\u{0308}ma\u{0301}ge\u{0302}.jpg" ],
 			'plain'                   => [ $base . 'plain-name.jpg', $base . 'plain-name.jpg' ],

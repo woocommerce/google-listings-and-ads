@@ -22,6 +22,11 @@ class ImageUtility implements Service {
 	private const URL_PATH_CHARS = '\pL\pN\-._~!$&\'()*+,;=:@';
 
 	/**
+	 * The ASCII subset of URL_PATH_CHARS.
+	 */
+	private const URL_PATH_ASCII_CHARS = 'A-Za-z0-9\-._~!$&\'()*+,;=:@';
+
+	/**
 	 * The WP Proxy.
 	 *
 	 * @var WP
@@ -122,18 +127,38 @@ class ImageUtility implements Service {
 			return $url;
 		}
 
-		if ( preg_match( '#^(?:[' . self::URL_PATH_CHARS . '/]|%[0-9A-Fa-f]{2})*$#uD', $normalized ) ) {
+		$path_rule = '#^(?:[' . self::URL_PATH_CHARS . '/]|%[0-9A-Fa-f]{2})*$#uD';
+		if ( preg_match( $path_rule, $normalized ) ) {
 			return $url;
 		}
 
-		$encoded = preg_replace_callback(
-			'#%(?![0-9A-Fa-f]{2})|[^' . self::URL_PATH_CHARS . '/%]#u',
+		$encoded = self::encode_path_chars( $path, self::URL_PATH_CHARS );
+
+		// A few letters (e.g. U+0958) decompose under NFC into a letter and a combining mark, which
+		// the rule rejects. If the result still fails, keep only ASCII characters unencoded.
+		if ( null !== $encoded && ! preg_match( $path_rule, (string) Normalizer::normalize( $encoded ) ) ) {
+			$encoded = self::encode_path_chars( $path, self::URL_PATH_ASCII_CHARS );
+		}
+
+		return null === $encoded ? $url : $base . $encoded . $rest;
+	}
+
+	/**
+	 * Percent-encode the characters of a URL path that aren't `/`, a valid `%XX` escape, or in
+	 * the given character class.
+	 *
+	 * @param string $path    URL path, valid UTF-8.
+	 * @param string $allowed Character class contents for the characters kept unencoded.
+	 *
+	 * @return string|null The encoded path, or null if the path couldn't be processed.
+	 */
+	private static function encode_path_chars( string $path, string $allowed ): ?string {
+		return preg_replace_callback(
+			'#%(?![0-9A-Fa-f]{2})|[^' . $allowed . '/%]#u',
 			function ( array $matches ): string {
 				return rawurlencode( $matches[0] );
 			},
 			$path
 		);
-
-		return null === $encoded ? $url : $base . $encoded . $rest;
 	}
 }

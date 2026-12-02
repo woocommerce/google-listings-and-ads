@@ -1791,6 +1791,23 @@ class WCProductAdapterTest extends UnitTest {
 		$this->assertNull( $this->validate_product_property( $adapted_product, 'additionalImageLinks' ) );
 	}
 
+	public function test_missing_gallery_attachment_does_not_break_image_mapping() {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $this->generate_mock_image_attachment( $product->get_id(), 'Sample™.jpg' ) );
+		$product->set_gallery_image_ids( [ PHP_INT_MAX ] );
+		$product->save();
+
+		$adapted_product = new WCProductAdapter(
+			[
+				'wc_product'    => $product,
+				'targetCountry' => 'US',
+			]
+		);
+
+		$this->assertStringEndsWith( '/Sample%E2%84%A2.jpg', $adapted_product->getImageLink() );
+		$this->assertNull( $this->validate_product_property( $adapted_product, 'imageLink' ) );
+	}
+
 	public function test_image_link_from_attribute_values_filter_is_used_as_given() {
 		$product = WC_Helper_Product::create_simple_product();
 		$product->set_image_id( $this->generate_mock_image_attachment( $product->get_id(), 'plain-name.jpg' ) );
