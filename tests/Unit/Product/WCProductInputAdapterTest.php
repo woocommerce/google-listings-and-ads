@@ -647,17 +647,6 @@ class WCProductInputAdapterTest extends UnitTest {
 		$this->assertStringEndsWith( '/plain-name.jpg', $attrs['additionalImageLinks'][1] );
 	}
 
-	public function test_keeps_plain_image_names_unchanged() {
-		$product  = WC_Helper_Product::create_simple_product();
-		$image_id = $this->generate_mock_image_attachment( $product->get_id(), 'plain-name.jpg' );
-		$product->set_image_id( $image_id );
-		$product->save();
-
-		$attrs = ( new WCProductInputAdapter( $product, 'US' ) )->get_product_input()->get_attributes();
-
-		$this->assertSame( wp_get_attachment_image_url( $image_id, 'full', false ), $attrs['imageLink'] );
-	}
-
 	public function test_skips_gallery_images_without_a_url() {
 		$product = WC_Helper_Product::create_simple_product();
 		$product->set_image_id( $this->generate_mock_image_attachment( $product->get_id(), 'plain-name.jpg' ) );

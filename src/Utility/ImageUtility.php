@@ -105,9 +105,11 @@ class ImageUtility implements Service {
 	 * - A URL whose path already passes validation is returned byte for byte unchanged. Like the
 	 *   validator, the check runs on the NFC-normalized path.
 	 * - A `%` that starts a valid `%XX` escape is kept, so an encoded URL isn't encoded twice.
-	 *   Any other `%` is encoded.
-	 * - Anything that isn't an absolute URL string, or whose path isn't valid UTF-8, is
-	 *   returned unchanged and left to validation.
+	 *   Any other `%` is encoded. A file name that itself contains `?`, `#` or `%XX` is read as
+	 *   URL syntax, so its URL can't point at that file. WordPress strips these characters
+	 *   from uploaded file names.
+	 * - Anything that isn't an absolute URL string, has leading or trailing whitespace, or
+	 *   whose path isn't valid UTF-8, is returned unchanged and left to validation.
 	 *
 	 * @since x.x.x
 	 *
@@ -116,7 +118,11 @@ class ImageUtility implements Service {
 	 * @return mixed The URL with its path encoded, or the value as given.
 	 */
 	public static function encode_image_url( $url ) {
-		if ( ! is_string( $url ) || ! preg_match( '~^([a-z][a-z0-9+.\-]*://[^/?#]*)([^?#]*)(.*)$~isD', $url, $parts ) ) {
+		if (
+			! is_string( $url ) ||
+			trim( $url ) !== $url ||
+			! preg_match( '~^([a-z][a-z0-9+.\-]*://[^/?#]*)([^?#]*)(.*)$~isD', $url, $parts )
+		) {
 			return $url;
 		}
 

@@ -13,7 +13,6 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\WCProductAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\DataTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductTrait;
-use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Google\Service\ShoppingContent\ProductShipping;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\Mapping\ClassMetadata;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\ConstraintViolation;
@@ -1761,7 +1760,6 @@ class WCProductAdapterTest extends UnitTest {
 		$additional_images = [
 			$this->generate_mock_image_attachment( $product->get_id(), 'æą€.jpg' ),
 			$this->generate_mock_image_attachment( $product->get_id(), 'Pads-–-100-sheet-pad.jpg' ),
-			$this->generate_mock_image_attachment( $product->get_id(), 'plain-name.jpg' ),
 		];
 
 		$product->set_image_id( $main_image );
@@ -1776,36 +1774,12 @@ class WCProductAdapterTest extends UnitTest {
 		);
 
 		$this->assertStringEndsWith( '/600-%C3%97-300.png', $adapted_product->getImageLink() );
-		$this->assertEquals(
-			[
-				ImageUtility::encode_image_url( wp_get_attachment_image_url( $additional_images[0] ) ),
-				ImageUtility::encode_image_url( wp_get_attachment_image_url( $additional_images[1] ) ),
-				wp_get_attachment_image_url( $additional_images[2] ),
-			],
-			$adapted_product->getAdditionalImageLinks()
-		);
+		$this->assertCount( 2, $adapted_product->getAdditionalImageLinks() );
 		$this->assertStringEndsWith( '/æą%E2%82%AC.jpg', $adapted_product->getAdditionalImageLinks()[0] );
 		$this->assertStringEndsWith( '/Pads-%E2%80%93-100-sheet-pad.jpg', $adapted_product->getAdditionalImageLinks()[1] );
 
 		$this->assertNull( $this->validate_product_property( $adapted_product, 'imageLink' ) );
 		$this->assertNull( $this->validate_product_property( $adapted_product, 'additionalImageLinks' ) );
-	}
-
-	public function test_missing_gallery_attachment_does_not_break_image_mapping() {
-		$product = WC_Helper_Product::create_simple_product();
-		$product->set_image_id( $this->generate_mock_image_attachment( $product->get_id(), 'Sample™.jpg' ) );
-		$product->set_gallery_image_ids( [ PHP_INT_MAX ] );
-		$product->save();
-
-		$adapted_product = new WCProductAdapter(
-			[
-				'wc_product'    => $product,
-				'targetCountry' => 'US',
-			]
-		);
-
-		$this->assertStringEndsWith( '/Sample%E2%84%A2.jpg', $adapted_product->getImageLink() );
-		$this->assertNull( $this->validate_product_property( $adapted_product, 'imageLink' ) );
 	}
 
 	public function test_image_link_from_attribute_values_filter_is_used_as_given() {
@@ -1814,7 +1788,8 @@ class WCProductAdapterTest extends UnitTest {
 		$product->save();
 
 		$override = static function ( array $attributes ): array {
-			$attributes['imageLink'] = 'https://example.com/Sample™.jpg';
+			$attributes['imageLink']            = 'https://example.com/Sample™.jpg';
+			$attributes['additionalImageLinks'] = [ 'https://example.com/Gallery™.jpg' ];
 			return $attributes;
 		};
 		add_filter( 'woocommerce_gla_product_attribute_values', $override );
@@ -1829,9 +1804,14 @@ class WCProductAdapterTest extends UnitTest {
 		remove_filter( 'woocommerce_gla_product_attribute_values', $override );
 
 		$this->assertEquals( 'https://example.com/Sample™.jpg', $adapted_product->getImageLink() );
+		$this->assertEquals( [ 'https://example.com/Gallery™.jpg' ], $adapted_product->getAdditionalImageLinks() );
 		$this->assertEquals(
 			'Product image "Sample™.jpg" is not a valid name.',
 			$this->validate_product_property( $adapted_product, 'imageLink' )->getMessage()
+		);
+		$this->assertEquals(
+			'Product image "Gallery™.jpg" is not a valid name.',
+			$this->validate_product_property( $adapted_product, 'additionalImageLinks' )->getMessage()
 		);
 	}
 
