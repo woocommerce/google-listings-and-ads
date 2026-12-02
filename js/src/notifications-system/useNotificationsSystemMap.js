@@ -465,7 +465,13 @@ const useNotificationsSystemMap = () => {
 								"The Google account connected to this store, <email />, doesn't have access to the store's Google Merchant Center and/or Google Ads account. Product sync and campaign management won't work until you connect a Google account that has access, or disconnect your accounts.",
 								'google-listings-and-ads'
 							),
-					{ email: <strong>{ googleAccountEmail }</strong> }
+					{
+						email: (
+							<strong className="gla-notification__email">
+								{ googleAccountEmail }
+							</strong>
+						),
+					}
 				),
 				actions: [
 					{
