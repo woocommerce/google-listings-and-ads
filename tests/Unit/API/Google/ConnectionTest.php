@@ -43,6 +43,9 @@ class ConnectionTest extends UnitTest {
 	/** @var string[] Scopes the shared connection reports as granted. */
 	protected $granted_scopes = [];
 
+	/** @var array|null Status response to report instead of a connected status with the granted scopes. */
+	protected $status_body = null;
+
 	public function setUp(): void {
 		parent::setUp();
 
@@ -53,10 +56,10 @@ class ConnectionTest extends UnitTest {
 		$stack = HandlerStack::create(
 			function ( $request ) {
 				$body = 'GET' === $request->getMethod()
-					? [
+					? ( $this->status_body ?? [
 						'status' => 'connected',
 						'scope'  => $this->granted_scopes,
-					]
+					] )
 					: [ 'oauthUrl' => 'https://accounts.example.com/auth' ];
 
 				return Create::promiseFor( new Response( 200, [], wp_json_encode( $body ) ) );
@@ -175,6 +178,15 @@ class ConnectionTest extends UnitTest {
 	public function test_connect_requests_no_extra_scope_when_no_feature_scope_is_granted() {
 		$this->register_feature_scopes( [ self::SCOPE_FEATURE_A ] );
 		$this->granted_scopes = [ self::SCOPE_BASE ];
+
+		$this->connection->connect( 'https://example.com/return' );
+
+		$this->assertArrayNotHasKey( 'additionalScopes', $this->get_sent_body() );
+	}
+
+	public function test_connect_requests_no_extra_scope_after_google_was_disconnected() {
+		$this->register_feature_scopes( [ self::SCOPE_FEATURE_A ] );
+		$this->status_body = [ 'status' => 'disconnected' ];
 
 		$this->connection->connect( 'https://example.com/return' );
 
