@@ -440,6 +440,24 @@ class NotificationServiceTest extends UnitTest {
 		$this->assertTrue( $evaluator->needs_refresh() );
 	}
 
+	public function test_clear_cached_results_during_a_refresh_keeps_the_result_stale() {
+		$evaluator = $this->getMockBuilder( PaidOrdersEvaluator::class )
+			->onlyMethods( [ 'evaluate_condition' ] )
+			->getMock();
+		$evaluator->method( 'evaluate_condition' )->willReturnCallback(
+			function (): bool {
+				// The account is disconnected while the evaluation is still running.
+				$this->service->clear_cached_results();
+				return true;
+			}
+		);
+		$this->set_evaluators( [ $evaluator ] );
+
+		$evaluator->refresh();
+
+		$this->assertTrue( $evaluator->needs_refresh() );
+	}
+
 	public function test_clear_cached_results_leaves_non_cached_evaluators_alone() {
 		$this->set_evaluators( [ $this->create_mocked_evaluator( 'notification-a', 10, true ) ] );
 		set_transient( NotificationCacheKeys::for_site( 'notification-a' ), 1, HOUR_IN_SECONDS );
