@@ -609,6 +609,56 @@ test.describe( 'Add paid campaign', () => {
 				).toBeVisible();
 			} );
 
+			test.describe( '"Add text, images, and videos" card', () => {
+				const getOptInCheckbox = () => {
+					return page.getByRole( 'checkbox', {
+						name: 'Add text, images, and videos',
+					} );
+				};
+
+				// `Notice` also announces its text in a hidden screen reader region, so match the notice element itself.
+				const getOptInNotice = () => {
+					return page.locator( '.components-notice', {
+						hasText:
+							'If you also sell services, your ads in this campaign will mainly show your products rather than your services. Google recommends promoting your services in a separate campaign.',
+					} );
+				};
+
+				test( 'Shows unticked with no notice', async () => {
+					await expect( getOptInCheckbox() ).not.toBeChecked();
+					await expect( getOptInNotice() ).toBeHidden();
+				} );
+
+				test( 'Ticking the box shows the notice', async () => {
+					await getOptInCheckbox().check();
+
+					await expect( getOptInNotice() ).toBeVisible();
+				} );
+
+				test( 'Hides for "Another page on my store" and keeps the box ticked after switching back', async () => {
+					await page
+						.getByRole( 'radio', {
+							name: 'Another page on my store',
+						} )
+						.check();
+
+					await expect( getOptInCheckbox() ).toHaveCount( 0 );
+
+					await page
+						.getByRole( 'radio', { name: 'My products' } )
+						.check();
+
+					await expect( getOptInCheckbox() ).toBeChecked();
+					await expect( getOptInNotice() ).toBeVisible();
+				} );
+
+				test( 'Unticking the box hides the notice', async () => {
+					await getOptInCheckbox().uncheck();
+
+					await expect( getOptInNotice() ).toBeHidden();
+				} );
+			} );
+
 			test( '"What do you want to advertise?" card shows with "My products" selected', async () => {
 				await expect(
 					page.getByRole( 'group', {
