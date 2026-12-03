@@ -17,11 +17,15 @@ import useGoogleAccount from '~/hooks/useGoogleAccount';
 import { useAppDispatch } from '~/data';
 import useGoogleMCAccount from '~/hooks/useGoogleMCAccount';
 import useSettings from '~/hooks/useSettings';
-import { FOCUS_ACCOUNT_CARD_PARAM, GOOGLE_SERVICE } from '~/constants';
+import {
+	API_RESPONSE_CODES,
+	FOCUS_ACCOUNT_CARD_PARAM,
+	GOOGLE_SERVICE,
+	glaData,
+} from '~/constants';
 import AppDocumentationLink from '~/components/app-documentation-link';
 import { handleApiError } from '~/utils/handleError';
 import { CONTEXT_MARKETING_OVERVIEW } from '~/utils/tracks';
-import { API_RESPONSE_CODES, glaData } from '~/constants';
 import {
 	getDashboardUrl,
 	getAccountsSettingsUrl,
