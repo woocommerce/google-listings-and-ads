@@ -83,9 +83,12 @@ class PluginUpdate implements Service, Registerable, InstallableInterface, Optio
 			UpdateAllProducts::class,
 		],
 		// Image names with symbols such as ™ or € failed image URL validation; re-sync the
-		// products that failed, now that image URLs are encoded.
+		// products that failed, now that image URLs are encoded. Countries covered only by the
+		// "Rest of the World" shipping zone had no shipping synced; sync the shipping settings
+		// once for stores where that zone now adds rates.
 		'3.12.0' => [
 			ResyncImageNameErrorProducts::class,
+			SyncRestOfWorldShipping::class,
 		],
 	];
 

@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ResyncImageNameErrorProduct
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update\CleanupProductTargetCountriesJob;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update\DeleteYouTubeConversionReports;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update\PluginUpdate;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update\SyncRestOfWorldShipping;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\UpdateAllProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
@@ -141,7 +142,7 @@ class PluginUpdateTest extends UnitTest {
 		$this->plugin_update->install( $old_version, '3.11.0' );
 
 		// The first two jobs come from the 3.11.0 entry, the last one from the 3.12.0 entry.
-		$this->assertSame( [ DeleteYouTubeConversionReports::class, UpdateAllProducts::class, ResyncImageNameErrorProducts::class ], $this->fetched );
+		$this->assertSame( [ DeleteYouTubeConversionReports::class, UpdateAllProducts::class, ResyncImageNameErrorProducts::class, SyncRestOfWorldShipping::class ], $this->fetched );
 		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
 	}
 
@@ -172,7 +173,21 @@ class PluginUpdateTest extends UnitTest {
 
 		$this->plugin_update->install( '3.11.0', '3.12.0' );
 
-		$this->assertSame( [ ResyncImageNameErrorProducts::class ], $this->fetched );
+		$this->assertSame( [ ResyncImageNameErrorProducts::class, SyncRestOfWorldShipping::class ], $this->fetched );
+		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
+	}
+
+	public function test_upgrading_to_rest_of_world_shipping_release_schedules_shipping_sync_check() {
+		$shipping = $this->create_job( SyncRestOfWorldShipping::class, [ true ] );
+		$shipping->expects( $this->once() )->method( 'schedule' );
+
+		// Countries covered only by the "Rest of the World" zone had no shipping synced, and
+		// shipping only syncs when its settings change, so the release syncs it once.
+		$this->stub_jobs( [ SyncRestOfWorldShipping::class => $shipping ] );
+
+		$this->plugin_update->install( '3.11.0', '3.12.0' );
+
+		$this->assertSame( [ ResyncImageNameErrorProducts::class, SyncRestOfWorldShipping::class ], $this->fetched );
 		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
 	}
 
@@ -207,6 +222,7 @@ class PluginUpdateTest extends UnitTest {
 				UpdateAllProducts::class                => 1,
 				DeleteYouTubeConversionReports::class   => 1,
 				ResyncImageNameErrorProducts::class     => 1,
+				SyncRestOfWorldShipping::class          => 1,
 			],
 			array_count_values( $this->fetched )
 		);
@@ -320,6 +336,7 @@ class PluginUpdateTest extends UnitTest {
 				UpdateAllProducts::class                => 2,
 				DeleteYouTubeConversionReports::class   => 1,
 				ResyncImageNameErrorProducts::class     => 1,
+				SyncRestOfWorldShipping::class          => 1,
 			],
 			array_count_values( $this->fetched ),
 			'The retry must only attempt the job that was still pending.'
