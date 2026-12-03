@@ -140,7 +140,7 @@ class PluginUpdateTest extends UnitTest {
 
 		$this->plugin_update->install( $old_version, '3.11.0' );
 
-		// The first two jobs come from the 3.11.0 entry, the last one from the 3.11.1 entry.
+		// The first two jobs come from the 3.11.0 entry, the last one from the 3.12.0 entry.
 		$this->assertSame( [ DeleteYouTubeConversionReports::class, UpdateAllProducts::class, ResyncImageNameErrorProducts::class ], $this->fetched );
 		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
 	}
@@ -157,7 +157,7 @@ class PluginUpdateTest extends UnitTest {
 		$this->stub_jobs( [] );
 
 		// Past the 3.11.0 cleanup and re-sync.
-		$this->plugin_update->install( '3.11.0', '3.11.1' );
+		$this->plugin_update->install( '3.11.0', '3.12.0' );
 
 		$this->assertNotContains( DeleteYouTubeConversionReports::class, $this->fetched );
 	}
@@ -170,7 +170,7 @@ class PluginUpdateTest extends UnitTest {
 		// resync, so the release that encodes image URLs re-syncs only those products once.
 		$this->stub_jobs( [ ResyncImageNameErrorProducts::class => $resync ] );
 
-		$this->plugin_update->install( '3.11.0', '3.11.1' );
+		$this->plugin_update->install( '3.11.0', '3.12.0' );
 
 		$this->assertSame( [ ResyncImageNameErrorProducts::class ], $this->fetched );
 		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
