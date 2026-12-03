@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Jobs\Update;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ResyncImageNameErrorProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update\CleanupProductTargetCountriesJob;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update\DeleteYouTubeConversionReports;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update\PluginUpdate;
@@ -139,8 +140,8 @@ class PluginUpdateTest extends UnitTest {
 
 		$this->plugin_update->install( $old_version, '3.11.0' );
 
-		// Both jobs come from the 3.11.0 entry.
-		$this->assertSame( [ DeleteYouTubeConversionReports::class, UpdateAllProducts::class ], $this->fetched );
+		// The first two jobs come from the 3.11.0 entry, the last one from the 3.11.1 entry.
+		$this->assertSame( [ DeleteYouTubeConversionReports::class, UpdateAllProducts::class, ResyncImageNameErrorProducts::class ], $this->fetched );
 		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
 	}
 
@@ -155,8 +156,31 @@ class PluginUpdateTest extends UnitTest {
 	public function test_upgrading_from_cleanup_release_does_not_reschedule_conversion_report_cleanup() {
 		$this->stub_jobs( [] );
 
-		// Past every entry (3.11.0 cleanup and re-sync), so nothing is scheduled.
+		// Past the 3.11.0 cleanup and re-sync, so only the 3.11.1 entry is scheduled.
 		$this->plugin_update->install( '3.11.0', '3.11.1' );
+
+		$this->assertSame( [ ResyncImageNameErrorProducts::class ], $this->fetched );
+	}
+
+	public function test_upgrading_to_image_name_fix_release_schedules_targeted_resync() {
+		$resync = $this->create_job( ResyncImageNameErrorProducts::class, [ true ] );
+		$resync->expects( $this->once() )->method( 'schedule' );
+
+		// Products that failed image URL validation are excluded from the expiring-products
+		// resync, so the release that encodes image URLs re-syncs only those products once.
+		$this->stub_jobs( [ ResyncImageNameErrorProducts::class => $resync ] );
+
+		$this->plugin_update->install( '3.11.0', '3.11.1' );
+
+		$this->assertNotContains( UpdateAllProducts::class, $this->fetched );
+		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
+	}
+
+	public function test_upgrading_from_image_name_fix_release_schedules_nothing() {
+		$this->stub_jobs( [] );
+
+		// Past every entry, so nothing is scheduled.
+		$this->plugin_update->install( '3.11.1', '3.12.0' );
 
 		$this->assertSame( [], $this->fetched );
 	}
@@ -191,6 +215,7 @@ class PluginUpdateTest extends UnitTest {
 				CleanupProductTargetCountriesJob::class => 1,
 				UpdateAllProducts::class                => 1,
 				DeleteYouTubeConversionReports::class   => 1,
+				ResyncImageNameErrorProducts::class     => 1,
 			],
 			array_count_values( $this->fetched )
 		);
@@ -303,6 +328,7 @@ class PluginUpdateTest extends UnitTest {
 				CleanupProductTargetCountriesJob::class => 1,
 				UpdateAllProducts::class                => 2,
 				DeleteYouTubeConversionReports::class   => 1,
+				ResyncImageNameErrorProducts::class     => 1,
 			],
 			array_count_values( $this->fetched ),
 			'The retry must only attempt the job that was still pending.'

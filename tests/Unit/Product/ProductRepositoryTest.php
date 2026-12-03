@@ -12,8 +12,10 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductSyncer;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\ContainerAwareUnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\Validator\ImageUrlConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\ChannelVisibility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\SyncStatus;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\Validation;
 use WC_Helper_Product;
 use WC_Product;
 
@@ -396,6 +398,54 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 		$this->assertCount( 2, $ids );
 	}
 
+	public function test_find_image_name_error_product_ids() {
+		$main_image_error = WC_Helper_Product::create_simple_product();
+		$this->product_helper->mark_as_invalid( $main_image_error, [ 'imageLink' => $this->get_image_name_error( 'Sample™.jpg' ) ] );
+
+		$gallery_image_error = WC_Helper_Product::create_simple_product();
+		$this->product_helper->mark_as_invalid(
+			$gallery_image_error,
+			[
+				'title'                   => 'Error 1',
+				'additionalImageLinks[0]' => $this->get_image_name_error( '600-×-300.png' ),
+			]
+		);
+
+		// A failing variation stores the error, and so does its variable parent.
+		$variable_product = WC_Helper_Product::create_variation_product();
+		$variation        = wc_get_product( $variable_product->get_children()[0] );
+		$this->product_helper->mark_as_invalid( $variation, [ 'imageLink' => $this->get_image_name_error( 'Pads-–-100.jpg' ) ] );
+
+		$other_error = WC_Helper_Product::create_simple_product();
+		$this->product_helper->mark_as_invalid( $other_error, [ 'Error 1' ] );
+
+		$synced = WC_Helper_Product::create_simple_product();
+		$this->product_helper->mark_as_synced( $synced, $this->generate_google_product_mock() );
+
+		$this->assertSame(
+			[
+				$main_image_error->get_id(),
+				$gallery_image_error->get_id(),
+				$variable_product->get_id(),
+				$variation->get_id(),
+			],
+			$this->product_repository->find_image_name_error_product_ids()
+		);
+	}
+
+	public function test_find_image_name_error_product_ids_respects_from_id_and_limit() {
+		$ids = [];
+		for ( $i = 0; $i < 3; $i++ ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$this->product_helper->mark_as_invalid( $product, [ 'imageLink' => $this->get_image_name_error( "image-{$i}™.jpg" ) ] );
+			$ids[] = $product->get_id();
+		}
+
+		$this->assertSame( [ $ids[0], $ids[1] ], $this->product_repository->find_image_name_error_product_ids( 1, 2 ) );
+		$this->assertSame( [ $ids[1], $ids[2] ], $this->product_repository->find_image_name_error_product_ids( $ids[1] ) );
+		$this->assertSame( [], $this->product_repository->find_image_name_error_product_ids( $ids[2] + 1 ) );
+	}
+
 	public function test_find_expiring_product_ids_excludes_dont_sync_visibility() {
 		$product = WC_Helper_Product::create_simple_product();
 		$this->product_helper->mark_as_synced( $product, $this->generate_google_product_mock() );
@@ -754,5 +804,21 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 		$this->product_meta       = $this->container->get( ProductMetaHandler::class );
 		$this->product_helper     = $this->container->get( ProductHelper::class );
 		$this->product_repository = $this->container->get( ProductRepository::class );
+	}
+
+	/**
+	 * Get the error image URL validation reports for an image with the given name.
+	 *
+	 * Runs the real validator, so the repository query is tested against the message as stored.
+	 *
+	 * @param string $image_name Image file name the validator rejects.
+	 *
+	 * @return string
+	 */
+	protected function get_image_name_error( string $image_name ): string {
+		$violations = Validation::createValidator()->validate( 'https://example.com/' . $image_name, new ImageUrlConstraint() );
+		$this->assertCount( 1, $violations );
+
+		return $violations[0]->getMessage();
 	}
 }
