@@ -21,7 +21,7 @@ class NonRetryableJobExceptionTest extends UnitTest {
 			[],
 			[
 				new BatchInvalidProductEntry( 6, 'no~NO~gla_6', [ GoogleProductService::NOT_FOUND_ERROR_REASON => 'Not found' ] ),
-				new BatchInvalidProductEntry( 7, 'no~NO~gla_7', [ 'invalid' => 'The item does not belong to the given data source.' ] ),
+				new BatchInvalidProductEntry( 107, 'no~NO~gla_7', [ 'invalid' => 'The item does not belong to the given data source.' ] ),
 				new BatchInvalidProductEntry( 8, 'no~NO~gla_8', [ GoogleProductService::INTERNAL_ERROR_REASON => 'Service unavailable' ] ),
 				new BatchInvalidProductEntry( 9, 'no~NO~gla_9', [ GoogleProductService::NOT_FOUND_ERROR_REASON => '' ] ),
 			]
@@ -34,9 +34,10 @@ class NonRetryableJobExceptionTest extends UnitTest {
 			$message = $exception->getMessage();
 
 			// Only the non-retryable entry counts, even when a skipped entry has an empty message.
-			$this->assertStringStartsWith( '1 product ', $message );
-			$this->assertStringContainsString( 'WooCommerce product 7', $message );
-			$this->assertStringContainsString( 'no~NO~gla_7', $message );
+			$this->assertMatchesRegularExpression( '/^1\b/', $message );
+			$this->assertMatchesRegularExpression( '/\b107\b/', $message );
+			$this->assertMatchesRegularExpression( '/\bno~NO~gla_7\b/', $message );
+			$this->assertDoesNotMatchRegularExpression( '/\bno~NO~gla_[689]\b/', $message );
 			$this->assertStringContainsString( 'The item does not belong to the given data source.', $message );
 		}
 	}
@@ -46,10 +47,14 @@ class NonRetryableJobExceptionTest extends UnitTest {
 
 		$message = NonRetryableJobException::delete_failed( $entries )->getMessage();
 
-		$this->assertStringStartsWith( '12 products could not be deleted', $message );
-		$this->assertStringContainsString( 'WooCommerce product 10 (Google ID "no~NO~gla_10")', $message );
-		$this->assertStringNotContainsString( 'WooCommerce product 11 ', $message );
-		$this->assertStringEndsWith( '; and 2 more', $message );
+		// The total leads the message, the first ten products are listed, and the unlisted count ends it.
+		$this->assertMatchesRegularExpression( '/^12\b/', $message );
+		foreach ( range( 1, 10 ) as $wc_product_id ) {
+			$this->assertMatchesRegularExpression( "/\\bno~NO~gla_{$wc_product_id}\\b/", $message );
+		}
+		$this->assertDoesNotMatchRegularExpression( '/\bno~NO~gla_1[12]\b/', $message );
+		$this->assertSame( 10, substr_count( $message, 'Bad request' ) );
+		$this->assertMatchesRegularExpression( '/\b2\D*$/', $message );
 	}
 
 	/**

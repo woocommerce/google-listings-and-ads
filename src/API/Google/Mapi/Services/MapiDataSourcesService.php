@@ -184,17 +184,16 @@ class MapiDataSourcesService implements OptionsAwareInterface, TransientsAwareIn
 	 */
 	private function ensure_data_source( array $type, string $content_language, string $match_value ): string {
 		$cache_key = $type['cache_prefix'] . $content_language . '|' . $match_value;
-		$cache     = (array) $this->options->get( OptionsInterface::MAPI_DATA_SOURCES, [] );
+		$name      = $this->get_cached_source( $cache_key );
 
-		if ( isset( $cache[ $cache_key ] ) && '' !== $cache[ $cache_key ] ) {
-			$name = (string) $cache[ $cache_key ];
-
+		if ( null !== $name ) {
 			if ( $this->is_recently_verified( $name ) || $this->verify_cached_source( $type, $name ) ) {
 				return $name;
 			}
 
 			// The cached data source is gone, or it turns out to be unusable (non-API input type,
 			// or local-only): drop it and re-resolve below.
+			$cache = (array) $this->options->get( OptionsInterface::MAPI_DATA_SOURCES, [] );
 			unset( $cache[ $cache_key ] );
 			$this->options->update( OptionsInterface::MAPI_DATA_SOURCES, $cache );
 		}
@@ -662,8 +661,18 @@ class MapiDataSourcesService implements OptionsAwareInterface, TransientsAwareIn
 	 * @return string|null Data source resource name, or null when the pair has none cached.
 	 */
 	public function get_cached_data_source_for( string $content_language, string $feed_label ): ?string {
-		$cache_key = self::PRODUCT_SOURCE['cache_prefix'] . $content_language . '|' . $feed_label;
-		$cache     = (array) $this->options->get( OptionsInterface::MAPI_DATA_SOURCES, [] );
+		return $this->get_cached_source( self::PRODUCT_SOURCE['cache_prefix'] . $content_language . '|' . $feed_label );
+	}
+
+	/**
+	 * Read a data source from the option cache.
+	 *
+	 * @param string $cache_key Cache key, e.g. "product|en|US".
+	 *
+	 * @return string|null Data source resource name, or null when none is cached under the key.
+	 */
+	private function get_cached_source( string $cache_key ): ?string {
+		$cache = (array) $this->options->get( OptionsInterface::MAPI_DATA_SOURCES, [] );
 
 		return isset( $cache[ $cache_key ] ) && '' !== $cache[ $cache_key ] ? (string) $cache[ $cache_key ] : null;
 	}

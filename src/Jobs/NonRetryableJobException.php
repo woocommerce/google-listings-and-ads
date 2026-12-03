@@ -30,8 +30,11 @@ class NonRetryableJobException extends JobException {
 	/**
 	 * Throw if a delete response contains failures that will not be retried.
 	 *
-	 * Not-found failures are skipped because the product is already gone from Google Merchant Center,
-	 * and internal-error failures are skipped because the product syncer schedules a retry for them.
+	 * Not-found failures are skipped because the product is already gone from Google Merchant Center.
+	 * Internal-error failures are skipped because the product syncer handles them: it schedules a
+	 * retry only while the product is under the delete failure threshold, is still found as ready to
+	 * delete, and the `woocommerce_gla_products_delete_retry_on_failure` filter allows it. Otherwise
+	 * the failure is only logged.
 	 *
 	 * @param BatchProductResponse $response The response of a product delete request.
 	 *
@@ -47,6 +50,9 @@ class NonRetryableJobException extends JobException {
 					}
 
 					// Match on the error reason itself, not its message, which Google may leave empty.
+					// ProductSyncer's has_error() needs a non-empty message, so it neither clears nor
+					// retries a not-found or internal-error entry with an empty one. Skipping such an
+					// entry here too keeps the action's outcome as it was before this check existed.
 					$reasons = $entry->get_errors();
 
 					return ! array_key_exists( GoogleProductService::NOT_FOUND_ERROR_REASON, $reasons )
