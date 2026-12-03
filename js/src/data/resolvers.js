@@ -12,6 +12,7 @@ import {
 	REPORT_SOURCE_PAID,
 	REPORT_SOURCE_FREE,
 	ISSUE_TYPE_ACCOUNT,
+	ISSUE_TYPES,
 } from '~/constants';
 import TYPES from './action-types';
 import { API_NAMESPACE } from './constants';
@@ -321,13 +322,17 @@ export function* getMCReviewRequest() {
 
 export function* getMCIssues( query ) {
 	try {
-		const { issue_type: issueType, ...args } = query;
+		const { issue_type: queryIssueType, ...args } = query;
+		const issueType = queryIssueType || ISSUE_TYPE_ACCOUNT;
+
+		// The issue type is used as a REST path segment, so only allow known values.
+		if ( ! ISSUE_TYPES.includes( issueType ) ) {
+			return;
+		}
 
 		const response = yield apiFetch( {
 			path: addQueryArgs(
-				`${ API_NAMESPACE }/mc/issues/${
-					issueType || ISSUE_TYPE_ACCOUNT
-				}`,
+				`${ API_NAMESPACE }/mc/issues/${ issueType }`,
 				args
 			),
 		} );

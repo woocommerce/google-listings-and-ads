@@ -46,6 +46,14 @@ describe( 'ConnectYouTubeAccountCard', () => {
 		useGoogleMCAccount.mockReturnValue( { hasGoogleMCConnection: true } );
 	} );
 
+	it( 'requests the YouTube connect URL with POST', () => {
+		render( <ConnectYouTubeAccountCard /> );
+
+		const [ options ] = useApiFetchCallback.mock.calls[ 0 ];
+		expect( options.method ).toBe( 'POST' );
+		expect( options.path ).toContain( '/wc/gla/youtube/connect' );
+	} );
+
 	it( 'tracks the connect button click and starts the OAuth flow', async () => {
 		const user = userEvent.setup();
 

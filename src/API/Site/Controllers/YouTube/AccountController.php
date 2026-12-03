@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\YouTube;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\BaseController;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\InteractiveSessionTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TransportMethods;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\YouTube\Connection;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
@@ -26,6 +27,7 @@ defined( 'ABSPATH' ) || exit;
 class AccountController extends BaseController implements ContainerAwareInterface, OptionsAwareInterface {
 
 	use ContainerAwareTrait;
+	use InteractiveSessionTrait;
 	use OptionsAwareTrait;
 
 	/** @var Connection */
@@ -51,9 +53,9 @@ class AccountController extends BaseController implements ContainerAwareInterfac
 			'youtube/connect',
 			[
 				[
-					'methods'             => TransportMethods::READABLE,
+					'methods'             => TransportMethods::CREATABLE,
 					'callback'            => $this->get_connect_callback(),
-					'permission_callback' => $this->get_permission_callback(),
+					'permission_callback' => $this->get_interactive_permission_callback(),
 				],
 				'schema' => $this->get_api_response_schema_callback(),
 			]

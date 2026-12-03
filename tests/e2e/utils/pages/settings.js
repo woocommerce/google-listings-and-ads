@@ -177,7 +177,7 @@ export default class SettingsPage extends MockRequests {
 		return this.page.waitForRequest(
 			( request ) =>
 				/\/wc\/gla\/youtube\/connect(?:\?|$)/.test( request.url() ) &&
-				request.method() === 'GET'
+				request.method() === 'POST'
 		);
 	}
 

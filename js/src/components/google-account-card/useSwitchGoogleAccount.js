@@ -20,7 +20,7 @@ import useApiFetchCallback from '~/hooks/useApiFetchCallback';
  * 1. Display an info notice that the process is running and request the users to wait.
  * 2. Call `DELETE /mc/connection` API to disconnect the existing connected Google Merchant Center account.
  * 3. Call `DELETE /google/connect` API to disconnect the existing connected Google account.
- * 4. Call `GET /google/connect` API to get the Google OAuth URL.
+ * 4. Call `POST /google/connect` API to get the Google OAuth URL.
  * 5. Redirect the browser to the URL.
  * 6. If there is an error in the above process, it will display an error notice.
  *
