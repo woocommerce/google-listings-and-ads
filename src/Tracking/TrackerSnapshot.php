@@ -5,12 +5,14 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tracking;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Ads\AdsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantMetrics;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as SearchConsoleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Registerable;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
+use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantStatuses;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\TargetAudience;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
@@ -28,6 +30,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductImageSizeAudit;
  * - MerchantMetrics
  * - ProductImageSizeAudit
  * - TargetAudience
+ * - SearchConsoleConnection
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Tracking
  */
@@ -85,13 +88,15 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 		$mc_service = $this->container->get( MerchantCenterService::class );
 		/** @var MerchantMetrics $merchant_metrics */
 		$merchant_metrics = $this->container->get( MerchantMetrics::class );
+		/** @var SearchConsoleConnection $search_console_connection */
+		$search_console_connection = $this->container->get( SearchConsoleConnection::class );
 		/** @var MarketService $market_service */
 		$market_service = $this->container->get( MarketService::class );
 		$market_counts  = $market_service->get_non_default_locale_market_counts();
 		/** @var ProductImageSizeAudit $image_size_audit */
 		$image_size_audit = $this->container->get( ProductImageSizeAudit::class );
 
-		return [
+		$settings = [
 			'version'                         => $this->get_version(),
 			'db_version'                      => $this->options->get( OptionsInterface::DB_VERSION ),
 			'tos_accepted'                    => $this->get_boolean_value( OptionsInterface::WP_TOS_ACCEPTED ),
@@ -109,11 +114,48 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 			'ads_customer_id'                 => $this->options->get_ads_id(),
 			'ads_campaign_count'              => $merchant_metrics->get_campaign_count(),
 			'youtube_connected'               => $this->get_boolean_value( OptionsInterface::YOUTUBE_THIRD_PARTY_LINK ),
+			'search_console_connected'        => $this->get_search_console_connected_value( $search_console_connection ),
 			'reviews_collection'              => ! empty( $gcr_settings['gcr_collect_reviews_after_purchase'] ) ? 'yes' : 'no',
 			'reviews_badge_widget'            => ! empty( $gcr_settings['gcr_badge_widget_enabled'] ) ? 'yes' : 'no',
 			'multilingual_markets'            => $market_counts['multilingual'],
 			'multicurrency_markets'           => $market_counts['multicurrency'],
 		];
+
+		return array_merge( $settings, $this->get_feed_issue_counts( $mc_service->is_connected() ) );
+	}
+
+	/**
+	 * Get the feed-blocking issue counts saved by the last completed Merchant Center status check.
+	 *
+	 * @since 3.11.0
+	 *
+	 * @param bool $is_connected Whether Merchant Center is connected.
+	 *
+	 * @return array Counts keyed by snapshot field name, each an int or null.
+	 */
+	protected function get_feed_issue_counts( bool $is_connected ): array {
+		$fields  = MerchantStatuses::FEED_ISSUE_SUMMARY_FIELDS;
+		$unknown = array_fill_keys( $fields, null );
+
+		if ( ! $is_connected ) {
+			return $unknown;
+		}
+
+		$summary = $this->options->get( OptionsInterface::FEED_ISSUE_SUMMARY );
+		if ( ! is_array( $summary ) ) {
+			return $unknown;
+		}
+
+		$counts = [];
+		foreach ( $fields as $field ) {
+			if ( ! isset( $summary[ $field ] ) || ! is_int( $summary[ $field ] ) || $summary[ $field ] < 0 ) {
+				return $unknown;
+			}
+
+			$counts[ $field ] = $summary[ $field ];
+		}
+
+		return $counts;
 	}
 
 	/**
@@ -125,5 +167,19 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	 */
 	protected function get_boolean_value( string $key ): string {
 		return (bool) $this->options->get( $key ) ? 'yes' : 'no';
+	}
+
+	/**
+	 * Whether a Search Console property is connected, read from the connection's
+	 * own stored state rather than a live status check.
+	 *
+	 * @param SearchConsoleConnection $search_console_connection
+	 *
+	 * @return string
+	 */
+	protected function get_search_console_connected_value( SearchConsoleConnection $search_console_connection ): string {
+		$state = $search_console_connection->get_connection_data()['state'] ?? null;
+
+		return SearchConsoleConnection::STATE_CONNECTED === $state ? 'yes' : 'no';
 	}
 }

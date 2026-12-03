@@ -45,12 +45,14 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantPriceBenchmar
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Middleware;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Settings;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\SiteVerification;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\SearchConsoleApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\AccountReconnect;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\WPError;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\WPErrorTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\Ads\GoogleAdsClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notes\ReconnectWordPress;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\MerchantAccountState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\Options;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\TransientsInterface;
@@ -117,6 +119,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		'connect_server_root'                     => true,
 		Connection::class                         => true,
 		MerchantApiClient::class                  => true,
+		SearchConsoleApiClient::class             => true,
 		MapiProductsService::class                => true,
 		MapiDataSourcesService::class             => true,
 		MapiProductInputsService::class           => true,
@@ -150,7 +153,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		$this->add( Settings::class );
 
 		$this->share( Ads::class, GoogleAdsClient::class );
-		$this->share( AdsIncentives::class, GoogleAdsClient::class, WC::class );
+		$this->share( AdsIncentives::class, GoogleAdsClient::class, WC::class, TransientsInterface::class );
 		$this->share( AdsAssetGroup::class, GoogleAdsClient::class, AdsAssetGroupAsset::class, AdsCampaign::class );
 		$this->share( AdsCampaign::class, GoogleAdsClient::class, AdsCampaignBudget::class, AdsCampaignCriterion::class, GoogleHelper::class, AdsCampaignLabel::class, AdsCampaignAsset::class );
 		$this->share( AdsCampaignAsset::class, GoogleAdsClient::class );
@@ -162,7 +165,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		$this->share( AdsConversionAction::class, GoogleAdsClient::class );
 		$this->share( AdsReport::class, GoogleAdsClient::class );
 		$this->share( AdsRecommendationsService::class, GoogleAdsClient::class );
-		$this->share( AdsAssetGenerationService::class, GoogleAdsClient::class );
+		$this->share( AdsAssetGenerationService::class, GoogleAdsClient::class, AdsAsset::class );
 		$this->share( BudgetMetrics::class, GoogleAdsClient::class, MerchantMetrics::class );
 		$this->share( BudgetRecommendations::class, GoogleAdsClient::class, MerchantMetrics::class );
 
@@ -172,7 +175,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 
 		$this->share( MerchantPriceBenchmarks::class, MerchantApiClient::class );
 
-		$this->share( SiteVerification::class );
+		$this->share( SiteVerification::class, MerchantAccountState::class );
 
 		$this->getContainer()->add( 'connect_server_root', $this->get_connect_server_url_root() );
 	}
@@ -347,6 +350,11 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 			MerchantApiClient::class,
 			ClientInterface::class,
 			$this->get_connect_server_url_root( 'google/google-merchant' )
+		);
+		$this->share(
+			SearchConsoleApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/webmasters/v3' )
 		);
 		$this->share( MapiProductsService::class, MerchantApiClient::class );
 		$this->share( MapiDataSourcesService::class, MerchantApiClient::class );

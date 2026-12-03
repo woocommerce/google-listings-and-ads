@@ -7,6 +7,7 @@ import { setWith, clone, keyBy } from 'lodash';
  * Internal dependencies
  */
 import { generateKeyFromObject } from '~/utils/generateKeyFromObject';
+import { GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS } from '~/constants';
 import TYPES from './action-types';
 
 const DEFAULT_STATE = {
@@ -14,6 +15,12 @@ const DEFAULT_STATE = {
 		version: null,
 		mcId: null,
 		adsId: null,
+	},
+	accounts: {
+		google_search_console: null,
+	},
+	google_search_console: {
+		properties: null,
 	},
 	mc: {
 		target_audience: null,
@@ -682,6 +689,14 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 			return setIn( state, [ 'ads', 'cyo_incentives' ], cyoIncentives );
 		}
 
+		case TYPES.APPLY_CYO_INCENTIVE: {
+			return setIn(
+				state,
+				[ 'ads', 'cyo_incentives', 'has_applied_incentive' ],
+				true
+			);
+		}
+
 		case TYPES.RECEIVE_GEN_AI_MEDIA_ASSETS: {
 			const { url, data, assetType } = action;
 			const existingMedia = state.gen_ai_assets?.[ url ]?.media ?? {};
@@ -705,6 +720,27 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 				state,
 				[ 'gen_ai_assets', url, 'media' ],
 				updatedMedia
+			);
+		}
+
+		case TYPES.REPLACE_GEN_AI_MEDIA_ASSET: {
+			const { url, assetType, sourceUrl, newUrl } = action;
+			const existingAssets =
+				state.gen_ai_assets?.[ url ]?.media?.[ assetType ] ?? [];
+			const sourceIndex = existingAssets.indexOf( sourceUrl );
+
+			// Source URL isn't in the store for this url/assetType — nothing to swap.
+			if ( sourceIndex === -1 ) {
+				return state;
+			}
+
+			const updatedAssets = [ ...existingAssets ];
+			updatedAssets[ sourceIndex ] = newUrl;
+
+			return setIn(
+				state,
+				[ 'gen_ai_assets', url, 'media', assetType ],
+				updatedAssets
 			);
 		}
 
@@ -732,13 +768,34 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 			);
 		}
 
-		// Page will be reloaded after all accounts have been disconnected, so no need to mutate state.
 		case TYPES.RECEIVE_ACCOUNTS_YOUTUBE: {
 			return setIn( state, 'mc.accounts.youtube', action.account );
 		}
 
 		case TYPES.DISCONNECT_ACCOUNTS_YOUTUBE: {
 			return setIn( state, 'mc.accounts.youtube', null );
+		}
+
+		case TYPES.RECEIVE_ACCOUNTS_GOOGLE_SEARCH_CONSOLE: {
+			return setIn(
+				state,
+				'accounts.google_search_console',
+				action.account
+			);
+		}
+
+		case TYPES.DISCONNECT_ACCOUNTS_GOOGLE_SEARCH_CONSOLE: {
+			return setIn( state, 'accounts.google_search_console', {
+				status: GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS.DISCONNECTED,
+			} );
+		}
+
+		case TYPES.RECEIVE_GOOGLE_SEARCH_CONSOLE_PROPERTIES: {
+			return setIn(
+				state,
+				'google_search_console.properties',
+				action.properties
+			);
 		}
 
 		case TYPES.RECEIVE_MARKETS: {
@@ -766,6 +823,7 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 			return setIn( state, 'notifications', notifications );
 		}
 
+		// Page will be reloaded after all accounts have been disconnected, so no need to mutate state.
 		case TYPES.DISCONNECT_ACCOUNTS_ALL:
 		default:
 			return state;

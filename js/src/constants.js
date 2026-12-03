@@ -26,6 +26,12 @@ export const GUIDE_NAMES = {
 	CAMPAIGN_CREATION_SUCCESS: 'campaign-creation-success',
 };
 
+/**
+ * The one-time query arg added to a redirect URL after an Ads credit offer was applied.
+ * Flows that end with a full page reload use it, since a notice created before the reload is lost.
+ */
+export const INCENTIVE_APPLIED_QUERY = { incentive: 'applied' };
+
 export const LOCAL_STORAGE_KEYS = {
 	CAN_ONBOARDING_SETUP_CES_PROMPT_OPEN:
 		'gla-can-onboarding-setup-ces-prompt-open',
@@ -105,6 +111,41 @@ export const YOUTUBE_ACCOUNT_STATUS = {
 	CONNECTED: 'connected',
 	DISCONNECTED: 'disconnected',
 	INCOMPLETE: 'incomplete',
+};
+
+/**
+ * Query arg and value the connect server adds to the return URL once the shared Google
+ * connection's OAuth flow succeeds.
+ */
+export const GOOGLE_CONNECTION_OAUTH_PARAM = 'google-mc';
+export const GOOGLE_CONNECTION_OAUTH_CONNECTED = 'connected';
+
+/**
+ * Query arg the backend tags an OAuth return URL with to identify which service's connect flow
+ * a return belongs to.
+ */
+export const GOOGLE_SERVICE_OAUTH_PARAM = 'google-service';
+
+/**
+ * Query arg naming the account card to scroll into view on Settings > Accounts, matched against
+ * `FocusableAccountCard`'s `id`. Removed from the URL once handled.
+ */
+export const FOCUS_ACCOUNT_CARD_PARAM = 'focus-account-card';
+
+export const GOOGLE_SERVICE = {
+	SEARCH_CONSOLE: 'search-console',
+};
+
+export const GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS = {
+	CONNECTED: 'connected',
+	DISCONNECTED: 'disconnected',
+	INCOMPLETE: 'incomplete',
+	ACTION_NEEDED: 'action-needed',
+	RECONNECT: 'reconnect',
+	CONNECTION_FAILED: 'connection-failed',
+	// A transient 5xx/network failure checking status; deliberately not persisted as a real
+	// state backend-side, so it can resolve on its own on the next check.
+	TRANSIENT_ERROR: 'transient-error',
 };
 
 // Attribute Mapping

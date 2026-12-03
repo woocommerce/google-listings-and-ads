@@ -22,6 +22,12 @@ import {
  * @typedef {import('~/data/actions').CountryCode} CountryCode
  * @typedef {import('~/data/types.js').GeneralState} GeneralState
  * @typedef {import('~/data/types.js').AssetEntityGroup} AssetEntityGroup
+ * @typedef {import('~/data/types.js').GoogleSearchConsoleAccount} GoogleSearchConsoleAccount
+ * @typedef {import('~/data/types.js').GoogleSearchConsolePropertyCandidate} GoogleSearchConsolePropertyCandidate
+ * @typedef {import('~/data/types.js').GoogleSearchConsoleQueriesReport} GoogleSearchConsoleQueriesReport
+ * @typedef {import('~/data/types.js').GoogleSearchConsoleOverviewReport} GoogleSearchConsoleOverviewReport
+ * @typedef {import('~/data/types.js').GoogleSearchConsoleTopProductPagesReport} GoogleSearchConsoleTopProductPagesReport
+ * @typedef {import('~/data/types.js').GoogleSearchConsoleTopStorePagesReport} GoogleSearchConsoleTopStorePagesReport
  */
 
 // A stable empty array for selectors to return when there is no data, so that
@@ -124,6 +130,27 @@ export const getExistingGoogleAdsAccounts = ( state ) => {
 
 export const getYouTubeAccount = ( state ) => {
 	return state.mc.accounts.youtube;
+};
+
+/**
+ * Select the connection state of the Google Search Console account.
+ *
+ * @param {Object} state The current store state will be injected by `wp.data`.
+ * @return {GoogleSearchConsoleAccount|null} The Google Search Console connection state. It would return `null` before the data is fetched.
+ */
+export const getGoogleSearchConsoleAccount = ( state ) => {
+	return state.accounts.google_search_console;
+};
+
+/**
+ * Select the candidate Google Search Console properties the merchant can choose between to
+ * complete the connection.
+ *
+ * @param {Object} state The current store state will be injected by `wp.data`.
+ * @return {GoogleSearchConsolePropertyCandidate[]|null} The candidate properties. It would return `null` before the data is fetched.
+ */
+export const getGoogleSearchConsoleProperties = ( state ) => {
+	return state.google_search_console.properties;
 };
 
 /**
@@ -345,6 +372,87 @@ export const getWCReportStats = ( state, reportType, query ) => {
 };
 
 /**
+ * Select the Search Console top search queries report for a date range.
+ *
+ * Results are cached in the shared `report` slice, keyed via
+ * `getReportKey( 'search-console', 'queries', query )`.
+ *
+ * @param  {Object} state The store state.
+ * @param  {Object} query Date range params of the report API.
+ * @param  {string} query.after First day of the period, as `YYYY-MM-DD`.
+ * @param  {string} query.before Last day of the period, as `YYYY-MM-DD`.
+ *
+ * @return {GoogleSearchConsoleQueriesReport|null} The report of the specified date range. It would return `null` before the data is fetched.
+ */
+export const getSearchConsoleQueriesReport = ( state, query ) => {
+	const reportKey = getReportKey( 'search-console', 'queries', query );
+	return state.report[ reportKey ] || null;
+};
+
+/**
+ * Select the Search Console organic overview report for a date range and interval.
+ *
+ * Results are cached in the shared `report` slice, keyed via
+ * `getReportKey( 'search-console', 'overview', query )`.
+ *
+ * @param  {Object} state The store state.
+ * @param  {Object} query Params of the report API.
+ * @param  {string} query.after First day of the period, as `YYYY-MM-DD`.
+ * @param  {string} query.before Last day of the period, as `YYYY-MM-DD`.
+ * @param  {string} query.interval Interval to break the period down by, e.g. `day`.
+ *
+ * @return {GoogleSearchConsoleOverviewReport|null} The report, or `null` before it is fetched.
+ */
+export const getSearchConsoleOverviewReport = ( state, query ) => {
+	const reportKey = getReportKey( 'search-console', 'overview', query );
+	return state.report[ reportKey ] || null;
+};
+
+/**
+ * Select the Search Console top product pages report for a date range.
+ *
+ * Results are cached in the shared `report` slice, keyed via
+ * `getReportKey( 'search-console', 'top-product-pages', query )`.
+ *
+ * @param  {Object} state The store state.
+ * @param  {Object} query Date range params of the report API.
+ * @param  {string} query.after First day of the period, as `YYYY-MM-DD`.
+ * @param  {string} query.before Last day of the period, as `YYYY-MM-DD`.
+ *
+ * @return {GoogleSearchConsoleTopProductPagesReport|null} The report of the specified date range. It would return `null` before the data is fetched.
+ */
+export const getSearchConsoleTopProductPages = ( state, query ) => {
+	const reportKey = getReportKey(
+		'search-console',
+		'top-product-pages',
+		query
+	);
+	return state.report[ reportKey ] || null;
+};
+
+/**
+ * Select the Search Console top store pages report for a date range.
+ *
+ * Results are cached in the shared `report` slice, keyed via
+ * `getReportKey( 'search-console', 'top-store-pages', query )`.
+ *
+ * @param  {Object} state The store state.
+ * @param  {Object} query Date range params of the report API.
+ * @param  {string} query.after First day of the period, as `YYYY-MM-DD`.
+ * @param  {string} query.before Last day of the period, as `YYYY-MM-DD`.
+ *
+ * @return {GoogleSearchConsoleTopStorePagesReport|null} The report of the specified date range. It would return `null` before the data is fetched.
+ */
+export const getSearchConsoleTopStorePages = ( state, query ) => {
+	const reportKey = getReportKey(
+		'search-console',
+		'top-store-pages',
+		query
+	);
+	return state.report[ reportKey ] || null;
+};
+
+/**
  * @typedef {Object} ReportSchema
  * @property {boolean} loaded Whether the data have been loaded.
  * @property {ReportData} data Fetched report data.
@@ -495,6 +603,17 @@ export const getAdsBudgetMetrics = ( state, countryCodes, budget ) => {
  */
 export const getCYOIncentives = ( state ) => {
 	return state.ads.cyo_incentives?.incentives ?? null;
+};
+
+/**
+ * Retrieves whether an offer was already applied to the connected Google Ads account.
+ * It's returned by the same request as `getCYOIncentives`, so it's only available once that resolves.
+ *
+ * @param {Object} state The state
+ * @return {boolean} Whether an offer was already applied.
+ */
+export const hasAppliedCYOIncentive = ( state ) => {
+	return state.ads.cyo_incentives.has_applied_incentive ?? false;
 };
 
 /**
@@ -662,6 +781,8 @@ export const getMarket = ( state, id ) => {
  * @typedef {Object} MCLanguage
  * @property {string} code BCP 47 language code (e.g. `"en"`).
  * @property {string} label Human-readable language name (e.g. `"English"`).
+ * @property {boolean} supported Whether Google Merchant Center supports the language.
+ * @property {string|null} content_language Merchant Center content language the code resolves to (e.g. `"pt"` for `"pt-pt"`), or null when unsupported.
  */
 
 /**

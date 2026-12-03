@@ -9,6 +9,8 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\BadgeWid
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CampaignNoSalesEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CollectReviewsEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CouponsNotSyncedEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CyoSurveyNoSpendEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CyoSurveySpendEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\EnhancedConversionsOffEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\NotOnboardedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\PausedCampaignEvaluator;
@@ -16,6 +18,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\ProductI
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\ReadyButNoSalesEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\RecommendationsAvailableEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\SalesNotGrowingEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\SearchConsoleNotConnectedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\SkippedCampaignCreationEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\SmallProductImagesEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\PaidOrdersEvaluator;
@@ -49,6 +52,8 @@ class CoreServiceProviderTest extends ContainerAwareUnitTest {
 		CampaignNoSalesEvaluator::class,
 		CollectReviewsEvaluator::class,
 		CouponsNotSyncedEvaluator::class,
+		CyoSurveyNoSpendEvaluator::class,
+		CyoSurveySpendEvaluator::class,
 		EnhancedConversionsOffEvaluator::class,
 		NotOnboardedEvaluator::class,
 		PausedCampaignEvaluator::class,
@@ -56,6 +61,7 @@ class CoreServiceProviderTest extends ContainerAwareUnitTest {
 		ReadyButNoSalesEvaluator::class,
 		RecommendationsAvailableEvaluator::class,
 		SalesNotGrowingEvaluator::class,
+		SearchConsoleNotConnectedEvaluator::class,
 		SkippedCampaignCreationEvaluator::class,
 		SmallProductImagesEvaluator::class,
 		PaidOrdersEvaluator::class,
