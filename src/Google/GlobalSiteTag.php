@@ -157,6 +157,12 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 		add_action(
 			'woocommerce_before_thankyou',
 			function ( $order_id ) use ( $ads_conversion_id, $ads_conversion_label ) {
+				// Themes and other plugins can fire this hook with a string order ID.
+				$order_id = is_numeric( $order_id ) ? (int) $order_id : 0;
+				if ( $order_id <= 0 ) {
+					return;
+				}
+
 				$this->maybe_display_purchase_event_snippet( $ads_conversion_id, $ads_conversion_label, $order_id );
 			},
 		);
@@ -454,7 +460,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			$item_info [] = sprintf(
 				'{
 				id: "gla_%s",
-				price: %f,
+				price: %F,
 				google_business_vertical: "retail",
 				name: "%s",
 				quantity: %d,
@@ -483,10 +489,10 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			transaction_id: "%s",
 			currency: "%s",
 			country: "%s",
-			value: %f,
+			value: %F,
 			new_customer: %s,
-			tax: %f,
-			shipping: %f,
+			tax: %F,
+			shipping: %F,
 			delivery_postal_code: "%s",
 			aw_feed_country: "%s",
 			aw_feed_language: "%s",
@@ -498,7 +504,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			esc_js( $this->wc->get_base_country() ),
 			$order->get_total(),
 			$is_new_customer ? 'true' : 'false',
-			esc_js( $order->get_cart_tax() ),
+			(float) $order->get_cart_tax(),
 			$order->get_total_shipping(),
 			esc_js( $order->get_billing_postcode() ),
 			esc_js( $this->wc->get_base_country() ),
@@ -528,10 +534,10 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			send_to: "GLA",
 			"developer_id.%s": true,
 			ecomm_pagetype: "product",
-			value: %f,
+			value: %F,
 			items:[{
 				id: "gla_%s",
-				price: %f,
+				price: %F,
 				google_business_vertical: "retail",
 				name: "%s",
 				category: "%s",
@@ -576,7 +582,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			$item_info[] = sprintf(
 				'{
 				id: "gla_%s",
-				price: %f,
+				price: %F,
 				google_business_vertical: "retail",
 				name:"%s",
 				quantity: %d,
@@ -593,7 +599,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			send_to: "GLA",
 			"developer_id.%s": true,
 			ecomm_pagetype: "cart",
-			value: %f,
+			value: %F,
 			items: [%s]});',
 			esc_js( self::DEVELOPER_ID ),
 			$value,

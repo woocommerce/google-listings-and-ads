@@ -355,6 +355,34 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->assertSame( 1, (int) $order->get_meta( '_gla_tracked', true ) );
 	}
 
+	public function test_purchase_event_uses_period_decimal_separator_with_comma_locale() {
+		$original_locale = setlocale( LC_NUMERIC, 0 );
+		if ( false === setlocale( LC_NUMERIC, 'ro_RO.UTF-8', 'ro_RO', 'de_DE.UTF-8', 'de_DE', 'fr_FR.UTF-8', 'fr_FR' ) ) {
+			$this->markTestSkipped( 'No comma decimal separator locale is available.' );
+		}
+
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		$order = WC_Helper_Order::create_order();
+
+		$this->wp->expects( $this->once() )
+			->method( 'wp_print_inline_script_tag' )
+			->willReturnCallback(
+				function ( string $script ) {
+					$this->assertStringContainsString( 'value: 50.000000,', $script );
+					$this->assertStringContainsString( 'shipping: 10.000000,', $script );
+					$this->assertStringContainsString( 'price: 10.000000,', $script );
+					$this->assertDoesNotMatchRegularExpression( '/\d,\d/', $script );
+				}
+			);
+
+		try {
+			$this->tag->maybe_display_purchase_event_snippet( self::TEST_CONVERSION_ID, self::TEST_CONVERSION_LABEL, $order->get_id() );
+		} finally {
+			setlocale( LC_NUMERIC, $original_locale );
+		}
+	}
+
 	/**
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
@@ -699,6 +727,63 @@ class GlobalSiteTagTest extends UnitTest {
 
 		$order = wc_get_order( $order->get_id() );
 		$this->assertEmpty( $order->get_meta( '_gla_tracked', true ) );
+	}
+
+	/**
+	 * Themes and plugins can fire woocommerce_before_thankyou with a string order ID (GOOWOO-686).
+	 */
+	public function test_thankyou_hook_passes_numeric_string_order_id_as_int() {
+		$this->register_tag_with_mocked_purchase_event();
+
+		$this->tag->expects( $this->once() )
+			->method( 'maybe_display_purchase_event_snippet' )
+			->with( self::TEST_CONVERSION_ID, self::TEST_CONVERSION_LABEL, $this->identicalTo( 123 ) );
+
+		do_action( 'woocommerce_before_thankyou', '123' );
+	}
+
+	/**
+	 * @dataProvider invalid_thankyou_order_id_provider
+	 *
+	 * @param mixed $order_id The value the hook is fired with.
+	 */
+	public function test_thankyou_hook_skips_invalid_order_id( $order_id ) {
+		$this->register_tag_with_mocked_purchase_event();
+
+		$this->tag->expects( $this->never() )->method( 'maybe_display_purchase_event_snippet' );
+
+		do_action( 'woocommerce_before_thankyou', $order_id );
+	}
+
+	public function invalid_thankyou_order_id_provider(): array {
+		return [
+			'non-numeric string' => [ 'abc' ],
+			'zero'               => [ 0 ],
+		];
+	}
+
+	/**
+	 * Register the tag's hooks with the purchase event method mocked.
+	 */
+	protected function register_tag_with_mocked_purchase_event(): void {
+		$this->tag = $this->getMockBuilder( GlobalSiteTag::class )
+			->setConstructorArgs( [ $this->assets_handler, $this->gtag_js, $this->product_helper, $this->wc, $this->wp ] )
+			->onlyMethods( [ 'register_assets', 'maybe_display_purchase_event_snippet' ] )
+			->getMock();
+		$this->tag->set_options_object( $this->options );
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[
+					OptionsInterface::ADS_CONVERSION_ACTION,
+					null,
+					[
+						'conversion_id'    => self::TEST_CONVERSION_ID,
+						'conversion_label' => self::TEST_CONVERSION_LABEL,
+					],
+				],
+			]
+		);
+		$this->tag->register();
 	}
 
 	public function test_view_item_event() {
