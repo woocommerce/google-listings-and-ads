@@ -1753,12 +1753,14 @@ class WCProductAdapterTest extends UnitTest {
 		$this->assertNull( $violation );
 	}
 
-	public function test_invalid_image_names() {
+	public function test_image_names_with_symbols_are_encoded_and_pass_validation() {
 		$product = WC_Helper_Product::create_simple_product();
 
-		$main_image = $this->generate_mock_image_attachment( $product->get_id(), '600-×-300.png' );
-
-		$additional_images = [ $this->generate_mock_image_attachment( $product->get_id(), 'æą€.jpg' ) ];
+		$main_image        = $this->generate_mock_image_attachment( $product->get_id(), '600-×-300.png' );
+		$additional_images = [
+			$this->generate_mock_image_attachment( $product->get_id(), 'æą€.jpg' ),
+			$this->generate_mock_image_attachment( $product->get_id(), 'Pads-–-100-sheet-pad.jpg' ),
+		];
 
 		$product->set_image_id( $main_image );
 		$product->set_gallery_image_ids( $additional_images );
@@ -1771,14 +1773,74 @@ class WCProductAdapterTest extends UnitTest {
 			]
 		);
 
-		$violation = $this->validate_product_property( $adapted_product, 'imageLink' );
+		$this->assertStringEndsWith( '/600-%C3%97-300.png', $adapted_product->getImageLink() );
+		$this->assertCount( 2, $adapted_product->getAdditionalImageLinks() );
+		$this->assertStringEndsWith( '/æą%E2%82%AC.jpg', $adapted_product->getAdditionalImageLinks()[0] );
+		$this->assertStringEndsWith( '/Pads-%E2%80%93-100-sheet-pad.jpg', $adapted_product->getAdditionalImageLinks()[1] );
+
+		$this->assertNull( $this->validate_product_property( $adapted_product, 'imageLink' ) );
+		$this->assertNull( $this->validate_product_property( $adapted_product, 'additionalImageLinks' ) );
+	}
+
+	public function test_image_link_from_attribute_values_filter_is_used_as_given() {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $this->generate_mock_image_attachment( $product->get_id(), 'plain-name.jpg' ) );
+		$product->save();
+
+		$override = static function ( array $attributes ): array {
+			$attributes['imageLink']            = 'https://example.com/Sample™.jpg';
+			$attributes['additionalImageLinks'] = [ 'https://example.com/Gallery™.jpg' ];
+			return $attributes;
+		};
+		add_filter( 'woocommerce_gla_product_attribute_values', $override );
+
+		$adapted_product = new WCProductAdapter(
+			[
+				'wc_product'    => $product,
+				'targetCountry' => 'US',
+			]
+		);
+
+		remove_filter( 'woocommerce_gla_product_attribute_values', $override );
+
+		$this->assertEquals( 'https://example.com/Sample™.jpg', $adapted_product->getImageLink() );
+		$this->assertEquals( [ 'https://example.com/Gallery™.jpg' ], $adapted_product->getAdditionalImageLinks() );
 		$this->assertEquals(
-			'Product image "600-×-300.png" is not a valid name.',
+			'Product image "Sample™.jpg" is not a valid name.',
 			$this->validate_product_property( $adapted_product, 'imageLink' )->getMessage()
 		);
 		$this->assertEquals(
-			'Product image "æą€.jpg" is not a valid name.',
+			'Product image "Gallery™.jpg" is not a valid name.',
 			$this->validate_product_property( $adapted_product, 'additionalImageLinks' )->getMessage()
+		);
+	}
+
+	public function test_malformed_image_url_still_fails_validation() {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $this->generate_mock_image_attachment( $product->get_id(), 'plain-name.jpg' ) );
+		$product->save();
+
+		$malformed = static function ( $image ) {
+			if ( is_array( $image ) ) {
+				$image[0] = 'not-a-url™.jpg';
+			}
+			return $image;
+		};
+		add_filter( 'wp_get_attachment_image_src', $malformed );
+
+		$adapted_product = new WCProductAdapter(
+			[
+				'wc_product'    => $product,
+				'targetCountry' => 'US',
+			]
+		);
+
+		remove_filter( 'wp_get_attachment_image_src', $malformed );
+
+		$this->assertEquals( 'not-a-url™.jpg', $adapted_product->getImageLink() );
+		$this->assertEquals(
+			'Product image "not-a-url™.jpg" is not a valid name.',
+			$this->validate_product_property( $adapted_product, 'imageLink' )->getMessage()
 		);
 	}
 
