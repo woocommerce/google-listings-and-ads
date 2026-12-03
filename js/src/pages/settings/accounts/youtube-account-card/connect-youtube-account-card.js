@@ -46,6 +46,7 @@ const ConnectYouTubeAccountCard = () => {
 	const path = addQueryArgs( `${ API_NAMESPACE }/youtube/connect`, query );
 	const [ fetchYouTubeConnect, { loading, data } ] = useApiFetchCallback( {
 		path,
+		method: 'POST',
 	} );
 
 	const handleConnectClick = async () => {

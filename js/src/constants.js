@@ -84,6 +84,8 @@ export const CAMPAIGN_STEP_NUMBER_MAP = campaignStepEntries.reduce(
 // MC Issues Related
 export const ISSUE_TYPE_PRODUCT = 'product';
 export const ISSUE_TYPE_ACCOUNT = 'account';
+// The only issue types accepted from the URL and used as a REST path segment.
+export const ISSUE_TYPES = [ ISSUE_TYPE_ACCOUNT, ISSUE_TYPE_PRODUCT ];
 export const REQUEST_REVIEW = 'request-review';
 export const ISSUE_TABLE_PER_PAGE = 5;
 

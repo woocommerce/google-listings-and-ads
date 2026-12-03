@@ -195,6 +195,12 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 		add_action(
 			'woocommerce_before_thankyou',
 			function ( $order_id ) use ( $ads_conversion_id, $ads_conversion_label ) {
+				// Themes and other plugins can fire this hook with a string order ID.
+				$order_id = is_numeric( $order_id ) ? (int) $order_id : 0;
+				if ( $order_id <= 0 ) {
+					return;
+				}
+
 				$this->maybe_display_purchase_event_snippet( $ads_conversion_id, $ads_conversion_label, $order_id );
 			},
 		);
