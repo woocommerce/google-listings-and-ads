@@ -27,7 +27,7 @@ import AdvertisingSourceSelector from '~/components/paid-ads/advertising-source-
 import CampaignNameCard from '~/components/paid-ads/campaign-name-card';
 import AssetsOptInCard from '~/components/paid-ads/assets-opt-in-card/assets-opt-in-card';
 import BudgetSection from '~/components/paid-ads/budget-section';
-import EuRegulationsSection from '~/components/paid-ads/eu-regulations-section';
+import EuRegulationsCard from '~/components/paid-ads/eu-regulations-section/eu-regulations-card';
 import AssetGroup, {
 	ACTION_SUBMIT_CAMPAIGN_AND_ASSETS,
 } from '~/components/paid-ads/asset-group';
@@ -247,7 +247,7 @@ const CreatePaidAdsCampaign = () => {
 									) }
 									<AssetsOptInCard />
 									<BudgetSection />
-									<EuRegulationsSection
+									<EuRegulationsCard
 										context={ eventContext }
 									/>
 								</CampaignSetup>
