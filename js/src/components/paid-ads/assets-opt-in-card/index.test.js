@@ -9,7 +9,7 @@ import { useState } from '@wordpress/element';
 /**
  * Internal dependencies
  */
-import AssetsOptInCard from './assets-opt-in-card';
+import AssetsOptInCard from '.';
 import { useAdaptiveFormContext } from '~/components/adaptive-form';
 import { ADVERTISING_SOURCE } from '~/constants';
 

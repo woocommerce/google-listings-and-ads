@@ -11,7 +11,7 @@ import { useAdaptiveFormContext } from '~/components/adaptive-form';
 import Section from '~/components/section';
 import VerticalGapLayout from '~/components/vertical-gap-layout';
 import { ADVERTISING_SOURCE } from '~/constants';
-import './assets-opt-in-card.scss';
+import './index.scss';
 
 const LABEL = (
 	<>
