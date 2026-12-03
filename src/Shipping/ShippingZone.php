@@ -265,8 +265,10 @@ class ShippingZone implements Service {
 	 * @param string $country_code
 	 *
 	 * @return LocationRate[][] Array of location rates keyed by a location key.
+	 *
+	 * @since x.x.x
 	 */
-	private function get_country_location_rates( string $country_code ): array {
+	protected function get_country_location_rates( string $country_code ): array {
 		if ( ! empty( $this->location_rates[ $country_code ] ) ) {
 			return $this->location_rates[ $country_code ];
 		}
@@ -300,9 +302,11 @@ class ShippingZone implements Service {
 	 * @param string $country_code
 	 *
 	 * @return bool
+	 *
+	 * @since x.x.x
 	 */
-	private function can_use_rest_of_world( string $country_code ): bool {
-		if ( null === $this->covered_countries || $this->has_catch_all_zone ) {
+	protected function can_use_rest_of_world( string $country_code ): bool {
+		if ( ! $this->is_rest_of_world_predictable() ) {
 			return false;
 		}
 
@@ -318,9 +322,11 @@ class ShippingZone implements Service {
 	 * WooCommerce ships to, and has shipping rates that remain after processing.
 	 *
 	 * @return bool
+	 *
+	 * @since x.x.x
 	 */
-	private function is_rest_of_world_reachable(): bool {
-		if ( null === $this->covered_countries || $this->has_catch_all_zone ) {
+	protected function is_rest_of_world_reachable(): bool {
+		if ( ! $this->is_rest_of_world_predictable() ) {
 			return false;
 		}
 
@@ -337,6 +343,23 @@ class ShippingZone implements Service {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Checks whether the countries that use the "Rest of the World" zone can be worked out from the shipping zones.
+	 *
+	 * They can't when the zones have not been parsed for coverage, when a catch-all zone exists, or when the
+	 * `woocommerce_get_zone_criteria` filter is hooked, since that filter can change which zone WooCommerce matches
+	 * to a destination. WooCommerce's own shipping destinations mapping bails out on that filter too.
+	 *
+	 * @return bool
+	 *
+	 * @since x.x.x
+	 */
+	protected function is_rest_of_world_predictable(): bool {
+		return null !== $this->covered_countries
+			&& ! $this->has_catch_all_zone
+			&& ! has_filter( 'woocommerce_get_zone_criteria' );
 	}
 
 	/**

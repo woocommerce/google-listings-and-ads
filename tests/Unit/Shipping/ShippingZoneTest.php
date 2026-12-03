@@ -442,6 +442,29 @@ class ShippingZoneTest extends UnitTest {
 		$this->assertEquals( 1, $shipping_zone->get_shipping_rates_count() );
 	}
 
+	public function test_zone_criteria_filter_disables_rest_of_world() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'MU' ] ],
+					'rates'     => [ new ShippingRate( 5 ) ],
+				],
+				0 => [ 'rates' => [ new ShippingRate( 10 ) ] ],
+			],
+			[
+				'MU' => 'Mauritius',
+				'MZ' => 'Mozambique',
+			]
+		);
+
+		add_filter( 'woocommerce_get_zone_criteria', '__return_empty_array' );
+
+		$this->assertEmpty( $shipping_zone->get_shipping_rates_for_country( 'MZ' ) );
+		$this->assertEmpty( $shipping_zone->get_shipping_rates_grouped_by_country( 'MZ' ) );
+		$this->assertEquals( 1, $shipping_zone->get_shipping_rates_count() );
+		$this->assertCount( 1, $shipping_zone->get_shipping_rates_for_country( 'MU' ) );
+	}
+
 	public function test_lowercase_zone_location_codes_still_cover_their_countries() {
 		$shipping_zone = $this->create_shipping_zone(
 			[
