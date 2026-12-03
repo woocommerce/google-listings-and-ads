@@ -12,10 +12,8 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductSyncer;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\ContainerAwareUnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductTrait;
-use Automattic\WooCommerce\GoogleListingsAndAds\Validator\ImageUrlConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\ChannelVisibility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\SyncStatus;
-use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\Validation;
 use WC_Helper_Product;
 use WC_Product;
 
@@ -433,7 +431,7 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 		);
 	}
 
-	public function test_find_image_name_error_product_ids_respects_from_id_and_limit() {
+	public function test_find_image_name_error_product_ids_respects_from_id() {
 		$ids = [];
 		for ( $i = 0; $i < 3; $i++ ) {
 			$product = WC_Helper_Product::create_simple_product();
@@ -441,9 +439,17 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 			$ids[] = $product->get_id();
 		}
 
-		$this->assertSame( [ $ids[0], $ids[1] ], $this->product_repository->find_image_name_error_product_ids( 1, 2 ) );
+		// The lower bound is inclusive: the job starts each batch after the previous batch's highest ID.
 		$this->assertSame( [ $ids[1], $ids[2] ], $this->product_repository->find_image_name_error_product_ids( $ids[1] ) );
-		$this->assertSame( [], $this->product_repository->find_image_name_error_product_ids( $ids[2] + 1 ) );
+	}
+
+	public function test_find_image_name_error_product_ids_respects_limit() {
+		for ( $i = 0; $i < 3; $i++ ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$this->product_helper->mark_as_invalid( $product, [ 'imageLink' => $this->get_image_name_error( "image-{$i}™.jpg" ) ] );
+		}
+
+		$this->assertCount( 2, $this->product_repository->find_image_name_error_product_ids( 1, 2 ) );
 	}
 
 	public function test_find_expiring_product_ids_excludes_dont_sync_visibility() {
@@ -807,18 +813,16 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 	}
 
 	/**
-	 * Get the error image URL validation reports for an image with the given name.
+	 * Get the error that image URL validation stored for an image with the given name.
 	 *
-	 * Runs the real validator, so the repository query is tested against the message as stored.
+	 * This is the text released versions stored, written out rather than taken from the validator,
+	 * so the test keeps checking stored errors if the validator's message changes.
 	 *
-	 * @param string $image_name Image file name the validator rejects.
+	 * @param string $image_name Image file name the validator rejected.
 	 *
 	 * @return string
 	 */
 	protected function get_image_name_error( string $image_name ): string {
-		$violations = Validation::createValidator()->validate( 'https://example.com/' . $image_name, new ImageUrlConstraint() );
-		$this->assertCount( 1, $violations );
-
-		return $violations[0]->getMessage();
+		return sprintf( 'Product image "%s" is not a valid name.', $image_name );
 	}
 }

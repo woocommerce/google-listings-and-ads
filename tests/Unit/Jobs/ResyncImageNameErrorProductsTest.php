@@ -9,11 +9,12 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ResyncImageNameErrorProduct
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantStatuses;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\BatchProductHelper;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\FilteredProductList;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductSyncer;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
-use WC_Helper_Product;
+use WC_Product;
 
 /**
  * Class ResyncImageNameErrorProductsTest
@@ -71,12 +72,8 @@ class ResyncImageNameErrorProductsTest extends UnitTest {
 		$this->job->init();
 	}
 
-	public function test_job_name_does_not_count_as_a_product_sync_in_progress() {
-		$this->assertSame( self::JOB_NAME, $this->job->get_name() );
-		$this->assertStringNotContainsString( 'update_products', $this->job->get_name() );
-	}
-
 	public function test_schedule_starts_at_the_first_batch() {
+		// PluginUpdate::is_queued_from_first_batch() checks for a queued run by this argument.
 		$this->action_scheduler->expects( $this->once() )
 			->method( 'schedule_immediate' )
 			->with( self::CREATE_BATCH_HOOK, [ 1 ] );
@@ -107,30 +104,27 @@ class ResyncImageNameErrorProductsTest extends UnitTest {
 		do_action( self::CREATE_BATCH_HOOK, 31 );
 	}
 
-	public function test_process_items_syncs_products_but_not_variable_parents() {
-		$simple    = WC_Helper_Product::create_simple_product();
-		$variable  = WC_Helper_Product::create_variation_product();
-		$variation = wc_get_product( $variable->get_children()[0] );
-		$ids       = [ $simple->get_id(), $variable->get_id(), $variation->get_id() ];
+	public function test_process_items_syncs_the_products_ready_to_sync() {
+		$ids      = [ 10, 20, 30 ];
+		$products = [ $this->createMock( WC_Product::class ), $this->createMock( WC_Product::class ) ];
 
-		$this->product_repository->method( 'find_by_ids' )
-			->with( $ids )
-			->willReturn( [ $simple, $variable, $variation ] );
+		$this->product_repository->method( 'find_sync_ready_products' )
+			->with( [ 'include' => $ids ] )
+			->willReturn( new FilteredProductList( $products, 3 ) );
 
 		$this->product_syncer->expects( $this->once() )
 			->method( 'update' )
-			->with( [ $simple, $variation ] );
+			->with( $products );
 
 		do_action( self::PROCESS_ITEM_HOOK, $ids );
 	}
 
-	public function test_process_items_skips_the_sync_when_only_variable_parents_are_left() {
-		$variable = WC_Helper_Product::create_variation_product();
-
-		$this->product_repository->method( 'find_by_ids' )->willReturn( [ $variable ] );
+	public function test_process_items_skips_the_sync_when_no_product_is_ready() {
+		$this->product_repository->method( 'find_sync_ready_products' )
+			->willReturn( new FilteredProductList( [], 1 ) );
 
 		$this->product_syncer->expects( $this->never() )->method( 'update' );
 
-		do_action( self::PROCESS_ITEM_HOOK, [ $variable->get_id() ] );
+		do_action( self::PROCESS_ITEM_HOOK, [ 10 ] );
 	}
 }

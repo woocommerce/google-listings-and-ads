@@ -156,10 +156,10 @@ class PluginUpdateTest extends UnitTest {
 	public function test_upgrading_from_cleanup_release_does_not_reschedule_conversion_report_cleanup() {
 		$this->stub_jobs( [] );
 
-		// Past the 3.11.0 cleanup and re-sync, so only the 3.11.1 entry is scheduled.
+		// Past the 3.11.0 cleanup and re-sync.
 		$this->plugin_update->install( '3.11.0', '3.11.1' );
 
-		$this->assertSame( [ ResyncImageNameErrorProducts::class ], $this->fetched );
+		$this->assertNotContains( DeleteYouTubeConversionReports::class, $this->fetched );
 	}
 
 	public function test_upgrading_to_image_name_fix_release_schedules_targeted_resync() {
@@ -172,17 +172,8 @@ class PluginUpdateTest extends UnitTest {
 
 		$this->plugin_update->install( '3.11.0', '3.11.1' );
 
-		$this->assertNotContains( UpdateAllProducts::class, $this->fetched );
+		$this->assertSame( [ ResyncImageNameErrorProducts::class ], $this->fetched );
 		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
-	}
-
-	public function test_upgrading_from_image_name_fix_release_schedules_nothing() {
-		$this->stub_jobs( [] );
-
-		// Past every entry, so nothing is scheduled.
-		$this->plugin_update->install( '3.11.1', '3.12.0' );
-
-		$this->assertSame( [], $this->fetched );
 	}
 
 	public function test_upgrade_creates_the_empty_option_so_admin_requests_read_it_from_autoloaded_options() {

@@ -4,8 +4,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Jobs;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductSyncerException;
-use WC_Product;
-use WC_Product_Variable;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -77,27 +75,23 @@ class ResyncImageNameErrorProducts extends AbstractProductSyncerBatchedJob {
 	}
 
 	/**
-	 * Sync a batch of products.
+	 * Sync the products in a batch that are ready to sync.
 	 *
-	 * Variable parents are left out: their failing variations are in the batches too, and syncing
-	 * a parent would sync its variations again.
+	 * Uses the same lookup as product updates, so the sync-ready filters, channel visibility and
+	 * publish status apply as on any other sync. Variable parents are left out: their failing
+	 * variations are matched directly, and syncing a parent would sync its variations again.
 	 *
 	 * @param int[] $items A batch of WooCommerce product IDs from get_batch().
 	 *
 	 * @throws ProductSyncerException If an error occurs. The exception will be logged by ActionScheduler.
 	 */
 	protected function process_items( array $items ) {
-		$products = array_filter(
-			$this->product_repository->find_by_ids( $items ),
-			function ( WC_Product $product ) {
-				return ! $product instanceof WC_Product_Variable;
-			}
-		);
+		$products = $this->product_repository->find_sync_ready_products( [ 'include' => $items ] )->get();
 
 		if ( empty( $products ) ) {
 			return;
 		}
 
-		$this->product_syncer->update( array_values( $products ) );
+		$this->product_syncer->update( $products );
 	}
 }

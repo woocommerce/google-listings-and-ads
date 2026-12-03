@@ -6,7 +6,6 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Product;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
-use Automattic\WooCommerce\GoogleListingsAndAds\Validator\ImageUrlConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\ChannelVisibility;
 use WC_Product;
 
@@ -447,10 +446,11 @@ class ProductRepository implements Service {
 	/**
 	 * Find the IDs of products whose stored sync errors include an invalid image name error.
 	 *
-	 * Matches the `ImageUrlConstraint` message in the errors meta, so it finds every product that
-	 * image URL validation rejected, whatever the image name. Includes variations and their
-	 * variable parents (a parent stores its variations' errors too), and doesn't check whether
-	 * the products are ready to sync.
+	 * Matches the error that image URL validation stored before image URLs were encoded,
+	 * `Product image "<name>" is not a valid name.`, whatever the image name. The text is the one
+	 * released versions stored, so it stays fixed even if the validator's message changes.
+	 * Includes variations and their variable parents (a parent stores its variations' errors
+	 * too), and doesn't check whether the products are ready to sync.
 	 *
 	 * Uses keyset pagination, like find_expiring_product_ids(): a product drops out of the
 	 * results once it syncs and its errors are cleared, so an offset would skip products.
@@ -465,14 +465,8 @@ class ProductRepository implements Service {
 	public function find_image_name_error_product_ids( int $from_id = 1, int $limit = -1 ): array {
 		global $wpdb;
 
-		$message = get_class_vars( ImageUrlConstraint::class )['message'] ?? '';
-		$parts   = explode( '{{ name }}', (string) $message, 2 );
-		if ( 2 !== count( $parts ) ) {
-			return [];
-		}
-
-		// The message sits inside a serialized array, so match it anywhere in the meta value.
-		$pattern = '%' . $wpdb->esc_like( $parts[0] ) . '%' . $wpdb->esc_like( $parts[1] ) . '%';
+		// The error sits inside a serialized array, so match it anywhere in the meta value.
+		$pattern = '%' . $wpdb->esc_like( 'Product image "' ) . '%' . $wpdb->esc_like( '" is not a valid name.' ) . '%';
 		$limit   = $limit > 0 ? $wpdb->prepare( 'LIMIT %d', $limit ) : '';
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
