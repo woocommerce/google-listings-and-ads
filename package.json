@@ -71,6 +71,7 @@
 		"@wordpress/jest-preset-default": "^14.2.0",
 		"@wordpress/prettier-config": "^4.57.0",
 		"@wordpress/scripts": "^37.3.0",
+		"@wordpress/stylelint-config": "^26.1.0",
 		"axios": "^1.20.0",
 		"babel-jest": "^30.5.2",
 		"bundlewatch": "^0.4.2",
