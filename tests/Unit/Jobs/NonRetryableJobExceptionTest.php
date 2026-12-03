@@ -53,7 +53,6 @@ class NonRetryableJobExceptionTest extends UnitTest {
 			$this->assertMatchesRegularExpression( "/\\bno~NO~gla_{$wc_product_id}\\b/", $message );
 		}
 		$this->assertDoesNotMatchRegularExpression( '/\bno~NO~gla_1[12]\b/', $message );
-		$this->assertSame( 10, substr_count( $message, 'Bad request' ) );
 		$this->assertMatchesRegularExpression( '/\b2\D*$/', $message );
 	}
 

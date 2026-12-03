@@ -34,7 +34,7 @@ class NonRetryableJobException extends JobException {
 	 * Internal-error failures are skipped because the product syncer handles them: it schedules a
 	 * retry only while the product is under the delete failure threshold, is still found as ready to
 	 * delete, and the `woocommerce_gla_products_delete_retry_on_failure` filter allows it. Otherwise
-	 * the failure is only logged.
+	 * nothing retries it, and the action still completes.
 	 *
 	 * @param BatchProductResponse $response The response of a product delete request.
 	 *

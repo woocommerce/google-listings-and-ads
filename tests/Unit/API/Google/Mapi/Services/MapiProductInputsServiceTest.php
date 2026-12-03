@@ -11,7 +11,9 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiDat
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiProductInputsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Exception\ConnectException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Promise\Create;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Psr7\Request;
 use PHPUnit\Framework\MockObject\MockObject;
 
 defined( 'ABSPATH' ) || exit;
@@ -1191,13 +1193,14 @@ class MapiProductInputsServiceTest extends UnitTest {
 		);
 		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
 
-		$this->record_single_deletes( [ 404, 404 ] );
+		$this->record_single_deletes( [ [ 404, 'Not in nb' ], [ 404, 'Not in no' ] ] );
 
 		try {
 			$service->delete( $input );
 			$this->fail( 'Expected a MerchantApiException.' );
 		} catch ( MerchantApiException $exception ) {
 			$this->assertSame( 404, $exception->get_http_status() );
+			$this->assertSame( 'Not in no', $exception->getMessage() );
 		}
 
 		$this->assertCount( 2, $this->delete_paths );
@@ -1263,6 +1266,22 @@ class MapiProductInputsServiceTest extends UnitTest {
 		$this->assertCount( 1, $this->delete_paths );
 	}
 
+	public function test_delete_reports_a_not_found_resolution_as_retryable() {
+		$service = $this->service_with_unresolvable_own_sources( [ 'nb|NO' => self::DS_NB_NO ], 404 );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_single_deletes( [ 404 ] );
+
+		try {
+			$service->delete( $input );
+			$this->fail( 'Expected a MerchantApiException.' );
+		} catch ( MerchantApiException $exception ) {
+			// A 404 would read as "product not found" and the product would be forgotten.
+			$this->assertSame( 500, $exception->get_http_status() );
+			$this->assertSame( 404, $exception->getPrevious()->get_http_status() );
+		}
+	}
+
 	public function test_delete_many_retries_not_found_no_ids_in_the_no_source() {
 		$service = $this->service_with_cached_sources(
 			[
@@ -1276,8 +1295,8 @@ class MapiProductInputsServiceTest extends UnitTest {
 			$this->make_input( 'gla_2', 'no', 'NO' ),
 		];
 
-		// gla_1 is in the `no` source, gla_2 in the `nb` source.
-		$this->record_deletes( [ 404, 200, 200 ] );
+		// gla_1 is in the `nb` source, gla_2 in the `no` source.
+		$this->record_deletes( [ 200, 404, 200 ] );
 
 		$result = $service->delete_many( $inputs );
 
@@ -1285,7 +1304,7 @@ class MapiProductInputsServiceTest extends UnitTest {
 			[
 				$this->expected_delete_path( $inputs[0], self::DS_NB_NO ),
 				$this->expected_delete_path( $inputs[1], self::DS_NB_NO ),
-				$this->expected_delete_path( $inputs[0], self::DS_NO_NO ),
+				$this->expected_delete_path( $inputs[1], self::DS_NO_NO ),
 			],
 			$this->delete_paths
 		);
@@ -1303,13 +1322,14 @@ class MapiProductInputsServiceTest extends UnitTest {
 		);
 		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
 
-		$this->record_deletes( [ 404, 404 ] );
+		$this->record_deletes( [ [ 404, 'Not in nb' ], [ 404, 'Not in no' ] ] );
 
 		$result = $service->delete_many( [ $input ] );
 
 		$this->assertCount( 2, $this->delete_paths );
 		$this->assertSame( [], $result['successes'] );
 		$this->assertSame( 404, $result['failures'][0]->get_http_status() );
+		$this->assertSame( 'Not in no', $result['failures'][0]->getMessage() );
 	}
 
 	public function test_delete_many_does_not_retry_when_the_no_source_is_the_nb_source() {
@@ -1379,15 +1399,90 @@ class MapiProductInputsServiceTest extends UnitTest {
 		$this->assertSame( 503, $result['failures'][0]->get_http_status() );
 	}
 
+	public function test_delete_many_reports_a_not_found_resolution_as_retryable() {
+		$service = $this->service_with_unresolvable_own_sources( [ 'nb|NO' => self::DS_NB_NO ], 404 );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_deletes( [ 404 ] );
+
+		$result = $service->delete_many( [ $input ] );
+
+		$this->assertSame( 500, $result['failures'][0]->get_http_status() );
+		$this->assertSame( 404, $result['failures'][0]->getPrevious()->get_http_status() );
+	}
+
+	public function test_delete_many_keeps_successes_when_the_no_source_lookup_cannot_connect() {
+		$data_sources = $this->createMock( MapiDataSourcesService::class );
+		$data_sources->method( 'get_cached_data_source_for' )->willReturn( self::DS_NB_NO );
+		$data_sources->method( 'ensure_data_source_for' )
+			->willThrowException( new ConnectException( 'Connection timed out', new Request( 'GET', 'https://example.test' ) ) );
+
+		$service = new MapiProductInputsService( $this->client, $data_sources );
+		$service->set_options_object( $this->options );
+
+		$inputs = [
+			$this->make_input( 'gla_1', 'no', 'NO' ),
+			$this->make_input( 'gla_2', 'no', 'NO' ),
+		];
+
+		$this->record_deletes( [ 200, 404 ] );
+
+		$result = $service->delete_many( $inputs );
+
+		$this->assertSame( [ 0 ], array_keys( $result['successes'] ) );
+		$this->assertInstanceOf( ConnectException::class, $result['failures'][1] );
+	}
+
+	public function test_delete_many_retries_when_another_pair_refreshes_the_nb_source() {
+		// The `nb` input re-resolves `nb|NO` to a new source after the `no` input was routed to the old one.
+		$cached       = [
+			'nb|NO' => self::DS_NB_NO,
+			'no|NO' => self::DS_NO_NO,
+		];
+		$data_sources = $this->createMock( MapiDataSourcesService::class );
+		$data_sources->method( 'get_cached_data_source_for' )
+			->willReturnCallback(
+				function ( string $language, string $feed ) use ( &$cached ) {
+					return $cached[ $language . '|' . $feed ] ?? null;
+				}
+			);
+		$data_sources->method( 'ensure_data_source_for' )
+			->willReturnCallback(
+				function ( string $language, string $feed ) use ( &$cached ) {
+					if ( 'nb' === $language ) {
+						$cached['nb|NO'] = 'accounts/12345/dataSources/603';
+					}
+					return $cached[ $language . '|' . $feed ];
+				}
+			);
+
+		$service = new MapiProductInputsService( $this->client, $data_sources );
+		$service->set_options_object( $this->options );
+
+		$inputs = [
+			$this->make_input( 'gla_1', 'no', 'NO' ),
+			$this->make_input( 'gla_2', 'nb', 'NO' ),
+		];
+
+		$this->record_deletes( [ 404, 200, 200 ] );
+
+		$result = $service->delete_many( $inputs );
+
+		$this->assertSame( $this->expected_delete_path( $inputs[0], self::DS_NO_NO ), $this->delete_paths[2] );
+		$this->assertEqualsCanonicalizing( [ 0, 1 ], array_keys( $result['successes'] ) );
+		$this->assertSame( [], $result['failures'] );
+	}
+
 	/**
 	 * A service whose data source cache holds the given sources, keyed "language|feed", and whose
-	 * ensure_data_source_for() always fails with a 503.
+	 * ensure_data_source_for() always fails with the given status.
 	 *
 	 * @param array<string, string> $cached Cached data sources.
+	 * @param int                   $status HTTP status of the resolution failure.
 	 *
 	 * @return MapiProductInputsService
 	 */
-	protected function service_with_unresolvable_own_sources( array $cached ): MapiProductInputsService {
+	protected function service_with_unresolvable_own_sources( array $cached, int $status = 503 ): MapiProductInputsService {
 		$data_sources = $this->createMock( MapiDataSourcesService::class );
 		$data_sources->method( 'get_cached_data_source_for' )
 			->willReturnCallback(
@@ -1397,7 +1492,7 @@ class MapiProductInputsServiceTest extends UnitTest {
 			);
 		$data_sources->expects( $this->once() )
 			->method( 'ensure_data_source_for' )
-			->willThrowException( new MerchantApiException( 503, [ 'error' => [ 'message' => 'Unavailable' ] ], 'get' ) );
+			->willThrowException( new MerchantApiException( $status, [ 'error' => [ 'message' => 'Resolution failed' ] ], 'get' ) );
 
 		$service = new MapiProductInputsService( $this->client, $data_sources );
 		$service->set_options_object( $this->options );
@@ -1407,9 +1502,10 @@ class MapiProductInputsServiceTest extends UnitTest {
 
 	/**
 	 * Answer each single delete with the next status in turn, throwing for a non-2xx status and
-	 * recording the requested paths in $this->delete_paths.
+	 * recording the requested paths in $this->delete_paths. A delete beyond the given statuses
+	 * fails the test.
 	 *
-	 * @param int[] $statuses
+	 * @param array<int|array{0: int, 1: string}> $statuses Status, or [status, error message].
 	 */
 	protected function record_single_deletes( array $statuses ): void {
 		$this->delete_paths = [];
@@ -1418,14 +1514,35 @@ class MapiProductInputsServiceTest extends UnitTest {
 				function ( string $path ) use ( &$statuses ) {
 					$this->delete_paths[] = $path;
 
-					$status = array_shift( $statuses );
+					[ $status, $body ] = $this->next_response( $statuses );
 					if ( $status >= 300 ) {
-						throw new MerchantApiException( $status, [ 'error' => [ 'message' => 'Failed' ] ], 'delete' );
+						throw new MerchantApiException( $status, $body, 'delete' );
 					}
 
 					return [];
 				}
 			);
+	}
+
+	/**
+	 * Take the next status (and optional error message) for a recorded delete, failing the test
+	 * when none is left.
+	 *
+	 * @param array $statuses Remaining statuses, shifted in place.
+	 *
+	 * @return array{0: int, 1: array} Status and response body.
+	 */
+	protected function next_response( array &$statuses ): array {
+		if ( empty( $statuses ) ) {
+			$this->fail( 'Unexpected delete request.' );
+		}
+
+		$next = array_shift( $statuses );
+		if ( is_array( $next ) ) {
+			return [ $next[0], [ 'error' => [ 'message' => $next[1] ] ] ];
+		}
+
+		return [ $next, $next >= 300 ? [ 'error' => [ 'message' => 'Failed' ] ] : [] ];
 	}
 
 	/**
@@ -1461,9 +1578,9 @@ class MapiProductInputsServiceTest extends UnitTest {
 
 	/**
 	 * Answer each batched delete with the next status in turn, recording the requested paths
-	 * in $this->delete_paths.
+	 * in $this->delete_paths. A delete beyond the given statuses fails the test.
 	 *
-	 * @param int[] $statuses
+	 * @param array<int|array{0: int, 1: string}> $statuses Status, or [status, error message].
 	 */
 	protected function record_deletes( array $statuses ): void {
 		$this->delete_paths = [];
@@ -1473,9 +1590,11 @@ class MapiProductInputsServiceTest extends UnitTest {
 					$results = [];
 					foreach ( $requests as $index => $sub ) {
 						$this->delete_paths[] = $sub['path'];
-						$results[ $index ]    = [
-							'status' => array_shift( $statuses ),
-							'body'   => [],
+
+						[ $status, $body ] = $this->next_response( $statuses );
+						$results[ $index ] = [
+							'status' => $status,
+							'body'   => $body,
 						];
 					}
 					return Create::promiseFor( $results );

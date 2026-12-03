@@ -11,6 +11,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Models\ProductIn
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Promise\EachPromise;
+use Exception;
 use InvalidArgumentException;
 
 defined( 'ABSPATH' ) || exit;
@@ -374,7 +375,13 @@ class MapiProductInputsService implements OptionsAwareInterface {
 				throw $exception;
 			}
 
-			$own_source = $this->resolve_own_data_source( $input );
+			try {
+				$own_source = $this->resolve_own_data_source( $input );
+			} catch ( MerchantApiException $resolution_exception ) {
+				$failure = $this->as_retry_resolution_failure( $resolution_exception, __METHOD__ );
+				throw $failure;
+			}
+
 			if ( $own_source === $preferred_source ) {
 				throw $exception;
 			}
@@ -396,19 +403,29 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	 * @param ProductInput[] $inputs
 	 * @param int            $concurrency
 	 *
-	 * @return array{successes: array<int, ProductInput>, failures: array<int, MerchantApiException>}
+	 * @return array{successes: array<int, ProductInput>, failures: array<int, Exception>}
 	 */
 	public function delete_many( array $inputs, int $concurrency = 10 ): array {
-		$resolved = $this->resolve_data_sources(
+		// The pairs whose deletes went to a preferred language's source, recorded when resolved,
+		// as resolving another pair can change the cache before the retry check reads it.
+		$preferred_pairs = [];
+		$resolved        = $this->resolve_data_sources(
 			$inputs,
-			function ( ProductInput $input ): string {
-				return $this->get_preferred_delete_data_source( $input ) ?? $this->resolve_own_data_source( $input );
+			function ( ProductInput $input ) use ( &$preferred_pairs ): string {
+				$preferred_source = $this->get_preferred_delete_data_source( $input );
+				if ( null === $preferred_source ) {
+					return $this->resolve_own_data_source( $input );
+				}
+
+				$preferred_pairs[ $this->get_pair_key( $input ) ] = true;
+
+				return $preferred_source;
 			}
 		);
 
-		$result              = $this->delete_from_data_sources( $inputs, $resolved['data_sources'], $concurrency );
+		$result              = $this->delete_from_data_sources( $inputs, $resolved['data_sources'], $concurrency, __METHOD__ );
 		$result['failures'] += $resolved['failures'];
-		$result              = $this->retry_not_found_deletes_in_own_data_sources( $inputs, $resolved['data_sources'], $result, $concurrency );
+		$result              = $this->retry_not_found_deletes_in_own_data_sources( $inputs, $resolved['data_sources'], $preferred_pairs, $result, $concurrency, __METHOD__ );
 
 		$this->log( sprintf( 'productInputs.delete batch of %d: %d succeeded, %d failed', count( $inputs ), count( $result['successes'] ), count( $result['failures'] ) ), __METHOD__ );
 
@@ -421,21 +438,22 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	 * @param ProductInput[]     $inputs
 	 * @param array<int, string> $data_sources Data source resource names, keyed like $inputs.
 	 * @param int                $concurrency
+	 * @param string             $method       Public method label for debug logs and sub-request failures.
 	 *
 	 * @return array{successes: array<int, ProductInput>, failures: array<int, MerchantApiException>}
 	 */
-	private function delete_from_data_sources( array $inputs, array $data_sources, int $concurrency ): array {
+	private function delete_from_data_sources( array $inputs, array $data_sources, int $concurrency, string $method ): array {
 		$paths_by_index = [];
 		foreach ( $data_sources as $index => $data_source ) {
 			$paths_by_index[ $index ] = $this->build_delete_path( $inputs[ $index ], $data_source );
 
-			$this->log( sprintf( 'productInputs.delete %s', $inputs[ $index ]->get_offer_id() ), __METHOD__ );
+			$this->log( sprintf( 'productInputs.delete %s', $inputs[ $index ]->get_offer_id() ), $method );
 		}
 
 		return $this->run_in_batches(
 			array_intersect_key( $inputs, $paths_by_index ),
 			$concurrency,
-			__METHOD__,
+			$method,
 			function ( int $index ) use ( $paths_by_index ): array {
 				return [
 					'method' => 'DELETE',
@@ -451,43 +469,44 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	/**
 	 * Retry the deletes that went to a preferred language's source and got a 404 in the stored
 	 * language's own source, when that is a different one. A retried input's outcome replaces
-	 * its 404. When its own source can't be resolved, the resolution error replaces the 404, so
-	 * a product that may still be live is never reported as already deleted.
+	 * its 404. When its own source can't be resolved, the resolution error replaces the 404 (see
+	 * as_retry_resolution_failure()), so a product that may still be live is never reported as
+	 * already deleted, and the deletes that already succeeded are still returned.
 	 *
-	 * @param ProductInput[]     $inputs
-	 * @param array<int, string> $data_sources Data sources the first deletes went to, keyed like $inputs.
-	 * @param array              $result       The first deletes' result.
-	 * @param int                $concurrency
+	 * @param ProductInput[]      $inputs
+	 * @param array<int, string>  $data_sources    Data sources the first deletes went to, keyed like $inputs.
+	 * @param array<string, bool> $preferred_pairs Pair keys whose first deletes went to a preferred language's source.
+	 * @param array               $result          The first deletes' result.
+	 * @param int                 $concurrency
+	 * @param string              $method          Public method label for debug logs and failures.
 	 *
-	 * @return array{successes: array<int, ProductInput>, failures: array<int, MerchantApiException>}
+	 * @return array{successes: array<int, ProductInput>, failures: array<int, Exception>}
 	 */
-	private function retry_not_found_deletes_in_own_data_sources( array $inputs, array $data_sources, array $result, int $concurrency ): array {
-		$retry_inputs = [];
-		foreach ( $result['failures'] as $index => $failure ) {
-			if (
-				isset( $data_sources[ $index ] )
-				&& $this->is_not_found( $failure )
-				&& $this->get_preferred_delete_data_source( $inputs[ $index ] ) === $data_sources[ $index ]
-			) {
-				$retry_inputs[ $index ] = $inputs[ $index ];
-			}
-		}
-
-		if ( empty( $retry_inputs ) ) {
-			return $result;
-		}
-
-		$own = $this->resolve_data_sources( $retry_inputs );
-		foreach ( $own['failures'] as $index => $exception ) {
-			$result['failures'][ $index ] = $exception;
-		}
-
+	private function retry_not_found_deletes_in_own_data_sources( array $inputs, array $data_sources, array $preferred_pairs, array $result, int $concurrency, string $method ): array {
+		$own_by_pair   = [];
+		$retry_inputs  = [];
 		$retry_sources = [];
-		foreach ( $own['data_sources'] as $index => $own_source ) {
-			if ( $own_source !== $data_sources[ $index ] ) {
-				$retry_sources[ $index ] = $own_source;
+		foreach ( $result['failures'] as $index => $failure ) {
+			$pair = $this->get_pair_key( $inputs[ $index ] );
+			if ( ! isset( $data_sources[ $index ], $preferred_pairs[ $pair ] ) || ! $this->is_not_found( $failure ) ) {
+				continue;
+			}
 
-				$this->log( sprintf( 'productInputs.delete %s not found in %s, retrying in %s', $inputs[ $index ]->get_offer_id(), $data_sources[ $index ], $own_source ), __METHOD__ );
+			if ( ! array_key_exists( $pair, $own_by_pair ) ) {
+				try {
+					$own_by_pair[ $pair ] = $this->resolve_own_data_source( $inputs[ $index ] );
+				} catch ( Exception $exception ) {
+					$own_by_pair[ $pair ] = $this->as_retry_resolution_failure( $exception, $method );
+				}
+			}
+
+			if ( $own_by_pair[ $pair ] instanceof Exception ) {
+				$result['failures'][ $index ] = $own_by_pair[ $pair ];
+			} elseif ( $own_by_pair[ $pair ] !== $data_sources[ $index ] ) {
+				$retry_inputs[ $index ]  = $inputs[ $index ];
+				$retry_sources[ $index ] = $own_by_pair[ $pair ];
+
+				$this->log( sprintf( 'productInputs.delete %s not found in %s, retrying in %s', $inputs[ $index ]->get_offer_id(), $data_sources[ $index ], $own_by_pair[ $pair ] ), $method );
 			}
 		}
 
@@ -495,7 +514,7 @@ class MapiProductInputsService implements OptionsAwareInterface {
 			return $result;
 		}
 
-		$retried = $this->delete_from_data_sources( $retry_inputs, $retry_sources, $concurrency );
+		$retried = $this->delete_from_data_sources( $retry_inputs, $retry_sources, $concurrency, $method );
 		foreach ( $retried['successes'] as $index => $input ) {
 			unset( $result['failures'][ $index ] );
 			$result['successes'][ $index ] = $input;
@@ -505,6 +524,45 @@ class MapiProductInputsService implements OptionsAwareInterface {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * The failure to report when the source to retry a not-found delete in can't be resolved. A
+	 * 404 from resolving would read as "product not found" to the caller, which then forgets the
+	 * product while it may still be live, so it is reported as a retryable server error instead.
+	 * Any other failure is reported as it is.
+	 *
+	 * @param Exception $exception The resolution failure.
+	 * @param string    $method    Calling method label.
+	 *
+	 * @return Exception
+	 */
+	private function as_retry_resolution_failure( Exception $exception, string $method ): Exception {
+		if ( ! $this->is_not_found( $exception ) ) {
+			return $exception;
+		}
+
+		return new MerchantApiException(
+			500,
+			[
+				'error' => [
+					'message' => sprintf( 'Could not resolve the data source to retry the delete in: %s', $exception->getMessage() ),
+				],
+			],
+			$method,
+			$exception
+		);
+	}
+
+	/**
+	 * The (contentLanguage, feedLabel) pair key of an input.
+	 *
+	 * @param ProductInput $input
+	 *
+	 * @return string
+	 */
+	private function get_pair_key( ProductInput $input ): string {
+		return $input->get_content_language() . '|' . $input->get_feed_label();
 	}
 
 	/**
@@ -527,7 +585,7 @@ class MapiProductInputsService implements OptionsAwareInterface {
 		$failures     = [];
 
 		foreach ( $inputs as $index => $input ) {
-			$pair = $input->get_content_language() . '|' . $input->get_feed_label();
+			$pair = $this->get_pair_key( $input );
 
 			if ( ! array_key_exists( $pair, $by_pair ) ) {
 				try {
