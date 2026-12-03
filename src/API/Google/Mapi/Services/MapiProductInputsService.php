@@ -34,7 +34,9 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	 * `nb` source when there is one. An empty `no` source may also be cached, created by earlier
 	 * deletes that resolved one for the stored language, so the `nb` source is preferred over it.
 	 * Stores that only insert as `no` (e.g. WPML's Bokmal code) have no `nb` source and keep
-	 * deleting from their `no` source.
+	 * deleting from their `no` source. A store can also hold products inserted as `no` in a `no`
+	 * source while an `nb` source is cached, so when the preferred source answers 404 the delete
+	 * is retried in the stored language's own source.
 	 */
 	private const DELETE_PREFERRED_LANGUAGES = [
 		'no' => 'nb',
@@ -351,25 +353,45 @@ class MapiProductInputsService implements OptionsAwareInterface {
 
 	/**
 	 * Delete a single product. The target data source is resolved from the input's
-	 * contentLanguage + feedLabel.
+	 * contentLanguage + feedLabel (see DELETE_PREFERRED_LANGUAGES). When the delete went to
+	 * a preferred language's source and Google answers 404, it is retried in the stored
+	 * language's own source if that is a different one.
 	 *
 	 * @param ProductInput $input Product to delete.
 	 *
 	 * @throws MerchantApiException On a non-2xx MAPI response.
 	 */
 	public function delete( ProductInput $input ): void {
-		$data_source = $this->resolve_delete_data_source( $input );
+		$preferred_source = $this->get_preferred_delete_data_source( $input );
+		$data_source      = $preferred_source ?? $this->resolve_own_data_source( $input );
 
 		$this->log( sprintf( 'productInputs.delete %s', $input->get_offer_id() ), __METHOD__ );
 
-		$this->client->delete( $this->build_delete_path( $input, $data_source ) );
+		try {
+			$this->client->delete( $this->build_delete_path( $input, $data_source ) );
+		} catch ( MerchantApiException $exception ) {
+			if ( null === $preferred_source || ! $this->is_not_found( $exception ) ) {
+				throw $exception;
+			}
+
+			$own_source = $this->resolve_own_data_source( $input );
+			if ( $own_source === $preferred_source ) {
+				throw $exception;
+			}
+
+			$this->log( sprintf( 'productInputs.delete %s not found in %s, retrying in %s', $input->get_offer_id(), $preferred_source, $own_source ), __METHOD__ );
+
+			$this->client->delete( $this->build_delete_path( $input, $own_source ) );
+		}
 
 		$this->log( sprintf( 'productInputs.delete %s succeeded', $input->get_offer_id() ), __METHOD__ );
 	}
 
 	/**
 	 * Delete multiple products in parallel. Each input is routed to the data source
-	 * matching its (contentLanguage, feedLabel).
+	 * matching its (contentLanguage, feedLabel) (see DELETE_PREFERRED_LANGUAGES). Inputs
+	 * that went to a preferred language's source and got a 404 are retried in the stored
+	 * language's own source, as delete() does.
 	 *
 	 * @param ProductInput[] $inputs
 	 * @param int            $concurrency
@@ -377,20 +399,40 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	 * @return array{successes: array<int, ProductInput>, failures: array<int, MerchantApiException>}
 	 */
 	public function delete_many( array $inputs, int $concurrency = 10 ): array {
-		$resolved       = $this->resolve_data_sources(
+		$resolved = $this->resolve_data_sources(
 			$inputs,
 			function ( ProductInput $input ): string {
-				return $this->resolve_delete_data_source( $input );
+				return $this->get_preferred_delete_data_source( $input ) ?? $this->resolve_own_data_source( $input );
 			}
 		);
+
+		$result              = $this->delete_from_data_sources( $inputs, $resolved['data_sources'], $concurrency );
+		$result['failures'] += $resolved['failures'];
+		$result              = $this->retry_not_found_deletes_in_own_data_sources( $inputs, $resolved['data_sources'], $result, $concurrency );
+
+		$this->log( sprintf( 'productInputs.delete batch of %d: %d succeeded, %d failed', count( $inputs ), count( $result['successes'] ), count( $result['failures'] ) ), __METHOD__ );
+
+		return $result;
+	}
+
+	/**
+	 * Send batched deletes for the inputs that have a resolved data source.
+	 *
+	 * @param ProductInput[]     $inputs
+	 * @param array<int, string> $data_sources Data source resource names, keyed like $inputs.
+	 * @param int                $concurrency
+	 *
+	 * @return array{successes: array<int, ProductInput>, failures: array<int, MerchantApiException>}
+	 */
+	private function delete_from_data_sources( array $inputs, array $data_sources, int $concurrency ): array {
 		$paths_by_index = [];
-		foreach ( $resolved['data_sources'] as $index => $data_source ) {
+		foreach ( $data_sources as $index => $data_source ) {
 			$paths_by_index[ $index ] = $this->build_delete_path( $inputs[ $index ], $data_source );
 
 			$this->log( sprintf( 'productInputs.delete %s', $inputs[ $index ]->get_offer_id() ), __METHOD__ );
 		}
 
-		$result = $this->run_in_batches(
+		return $this->run_in_batches(
 			array_intersect_key( $inputs, $paths_by_index ),
 			$concurrency,
 			__METHOD__,
@@ -404,10 +446,63 @@ class MapiProductInputsService implements OptionsAwareInterface {
 				return $input;
 			}
 		);
+	}
 
-		$result['failures'] += $resolved['failures'];
+	/**
+	 * Retry the deletes that went to a preferred language's source and got a 404 in the stored
+	 * language's own source, when that is a different one. A retried input's outcome replaces
+	 * its 404. When its own source can't be resolved, the resolution error replaces the 404, so
+	 * a product that may still be live is never reported as already deleted.
+	 *
+	 * @param ProductInput[]     $inputs
+	 * @param array<int, string> $data_sources Data sources the first deletes went to, keyed like $inputs.
+	 * @param array              $result       The first deletes' result.
+	 * @param int                $concurrency
+	 *
+	 * @return array{successes: array<int, ProductInput>, failures: array<int, MerchantApiException>}
+	 */
+	private function retry_not_found_deletes_in_own_data_sources( array $inputs, array $data_sources, array $result, int $concurrency ): array {
+		$retry_inputs = [];
+		foreach ( $result['failures'] as $index => $failure ) {
+			if (
+				isset( $data_sources[ $index ] )
+				&& $this->is_not_found( $failure )
+				&& $this->get_preferred_delete_data_source( $inputs[ $index ] ) === $data_sources[ $index ]
+			) {
+				$retry_inputs[ $index ] = $inputs[ $index ];
+			}
+		}
 
-		$this->log( sprintf( 'productInputs.delete batch of %d: %d succeeded, %d failed', count( $inputs ), count( $result['successes'] ), count( $result['failures'] ) ), __METHOD__ );
+		if ( empty( $retry_inputs ) ) {
+			return $result;
+		}
+
+		$own = $this->resolve_data_sources( $retry_inputs );
+		foreach ( $own['failures'] as $index => $exception ) {
+			$result['failures'][ $index ] = $exception;
+		}
+
+		$retry_sources = [];
+		foreach ( $own['data_sources'] as $index => $own_source ) {
+			if ( $own_source !== $data_sources[ $index ] ) {
+				$retry_sources[ $index ] = $own_source;
+
+				$this->log( sprintf( 'productInputs.delete %s not found in %s, retrying in %s', $inputs[ $index ]->get_offer_id(), $data_sources[ $index ], $own_source ), __METHOD__ );
+			}
+		}
+
+		if ( empty( $retry_sources ) ) {
+			return $result;
+		}
+
+		$retried = $this->delete_from_data_sources( $retry_inputs, $retry_sources, $concurrency );
+		foreach ( $retried['successes'] as $index => $input ) {
+			unset( $result['failures'][ $index ] );
+			$result['successes'][ $index ] = $input;
+		}
+		foreach ( $retried['failures'] as $index => $exception ) {
+			$result['failures'][ $index ] = $exception;
+		}
 
 		return $result;
 	}
@@ -424,7 +519,7 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	 */
 	private function resolve_data_sources( array $inputs, ?callable $resolve = null ): array {
 		$resolve = $resolve ?? function ( ProductInput $input ): string {
-			return $this->data_sources->ensure_data_source_for( $input->get_content_language(), $input->get_feed_label() );
+			return $this->resolve_own_data_source( $input );
 		};
 
 		$by_pair      = [];
@@ -456,28 +551,42 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	}
 
 	/**
-	 * Resolve the data source to delete an input from: the cached source of the language the
-	 * stored language prefers (see DELETE_PREFERRED_LANGUAGES) when there is one, as the product
-	 * was inserted into it, else the stored language's own source as before.
+	 * The cached source of the language the stored language prefers for deletes (see
+	 * DELETE_PREFERRED_LANGUAGES), as the product was most likely inserted into it. Reads the
+	 * cache only.
+	 *
+	 * @param ProductInput $input
+	 *
+	 * @return string|null Data source resource name, or null when the stored language has no
+	 *                     preferred language or that language has no source cached.
+	 */
+	private function get_preferred_delete_data_source( ProductInput $input ): ?string {
+		$preferred = self::DELETE_PREFERRED_LANGUAGES[ $input->get_content_language() ] ?? null;
+
+		return null === $preferred ? null : $this->data_sources->get_cached_data_source_for( $preferred, $input->get_feed_label() );
+	}
+
+	/**
+	 * Resolve the data source of the input's own (contentLanguage, feedLabel) pair.
 	 *
 	 * @param ProductInput $input
 	 *
 	 * @return string Data source resource name.
 	 * @throws MerchantApiException On a non-2xx MAPI response while resolving.
 	 */
-	private function resolve_delete_data_source( ProductInput $input ): string {
-		$language  = $input->get_content_language();
-		$feed      = $input->get_feed_label();
-		$preferred = self::DELETE_PREFERRED_LANGUAGES[ $language ] ?? null;
+	private function resolve_own_data_source( ProductInput $input ): string {
+		return $this->data_sources->ensure_data_source_for( $input->get_content_language(), $input->get_feed_label() );
+	}
 
-		if ( null !== $preferred ) {
-			$preferred_source = $this->data_sources->get_cached_data_source_for( $preferred, $feed );
-			if ( null !== $preferred_source ) {
-				return $preferred_source;
-			}
-		}
-
-		return $this->data_sources->ensure_data_source_for( $language, $feed );
+	/**
+	 * Whether a failure is a Merchant API 404.
+	 *
+	 * @param mixed $failure
+	 *
+	 * @return bool
+	 */
+	private function is_not_found( $failure ): bool {
+		return $failure instanceof MerchantApiException && 404 === $failure->get_http_status();
 	}
 
 	/**
