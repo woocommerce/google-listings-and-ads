@@ -141,8 +141,7 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 == Changelog ==
 
 = 3.11.1 - 2026-12-03 =
-* Fix - Harden account connection and product attribute saving.
-* Fix - Harden request handling in admin screens.
+* Fix - Security improvements.
 
 = 3.11.0 - 2026-11-25 =
 * Add - Generate and edit PMax campaign images with GenAI using free-text prompt.
