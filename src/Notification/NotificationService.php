@@ -210,6 +210,41 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	}
 
 	/**
+	 * Replace every cached result with a hidden, stale placeholder, so each notification is
+	 * recalculated.
+	 *
+	 * Called when a Google account is disconnected. Invalidating would keep the stale result
+	 * visible until the background refresh runs, so the placeholder hides the notification right
+	 * away and the next get_notifications() call schedules a refresh. It is stored rather than
+	 * deleted so a refresh already running when the disconnect lands keeps it stale: deleting it
+	 * would let that refresh write back the pre-disconnect result as fresh.
+	 * Evaluators that keep their own cached data clear it too.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return void
+	 */
+	public function clear_cached_results(): void {
+		foreach ( $this->get_evaluators() as $evaluator ) {
+			if ( $evaluator instanceof CachedNotificationEvaluatorInterface ) {
+				set_transient(
+					NotificationCacheKeys::for_site( $evaluator->get_id() ),
+					[
+						'value'          => 0,
+						'computed_at'    => 0,
+						'invalidated_at' => time(),
+					],
+					CachedNotificationEvaluatorInterface::CACHE_EXPIRATION
+				);
+			}
+
+			if ( $evaluator instanceof ClearableNotificationEvaluatorInterface ) {
+				$evaluator->clear_cached_result();
+			}
+		}
+	}
+
+	/**
 	 * Whether the given ID belongs to a registered notification evaluator.
 	 *
 	 * @param string $id The notification ID.
