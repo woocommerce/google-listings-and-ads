@@ -267,10 +267,17 @@ export default class MockRequests {
 	 * Fulfill the request to connect Jetpack.
 	 *
 	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @param {Array} [methods=['POST']]
 	 * @return {Promise<void>}
 	 */
-	async fulfillConnectJetPack( payload ) {
-		await this.fulfillRequest( /\/wc\/gla\/jetpack\/connect\b/, payload );
+	async fulfillConnectJetPack( payload, status = 200, methods = [ 'POST' ] ) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/jetpack\/connect\b/,
+			payload,
+			status,
+			methods
+		);
 	}
 
 	/**
@@ -287,10 +294,17 @@ export default class MockRequests {
 	 * Fulfill the request to connect Google.
 	 *
 	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @param {Array} [methods=['POST']]
 	 * @return {Promise<void>}
 	 */
-	async fulfillConnectGoogle( payload ) {
-		await this.fulfillRequest( /\/wc\/gla\/google\/connect\b/, payload );
+	async fulfillConnectGoogle( payload, status = 200, methods = [ 'POST' ] ) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/google\/connect\b/,
+			payload,
+			status,
+			methods
+		);
 	}
 
 	/**
@@ -329,10 +343,10 @@ export default class MockRequests {
 	 *
 	 * @param {Object} payload
 	 * @param {number} [status=200]
-	 * @param {Array} [methods=['GET']]
+	 * @param {Array} [methods=['POST']]
 	 * @return {Promise<void>}
 	 */
-	async fulfillYouTubeConnect( payload, status = 200, methods = [ 'GET' ] ) {
+	async fulfillYouTubeConnect( payload, status = 200, methods = [ 'POST' ] ) {
 		await this.fulfillRequest(
 			/\/wc\/gla\/youtube\/connect\b/,
 			payload,

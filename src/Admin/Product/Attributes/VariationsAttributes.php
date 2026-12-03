@@ -110,6 +110,12 @@ class VariationsAttributes implements Service, Registerable, Conditional {
 	 * @param int $variation_index
 	 */
 	private function handle_save_variation( int $variation_id, int $variation_index ) {
+		// Mirror WooCommerce's variation save, which checks the capability on the parent product.
+		$parent_id = wp_get_post_parent_id( $variation_id );
+		if ( ! current_user_can( 'edit_product', $parent_id ?: $variation_id ) ) {
+			return;
+		}
+
 		/**
 		 * @var WC_Product_Variation $variation
 		 */
