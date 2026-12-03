@@ -55,7 +55,7 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			->with( $return_url )
 			->willReturn( $auth_url );
 
-		$response = $this->do_request( self::ROUTE_CONNECT, 'GET' );
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
 
 		$this->assertEquals(
 			[
@@ -74,7 +74,7 @@ class AccountControllerTest extends RESTControllerUnitTest {
 		$this->connection->expects( $this->never() )
 			->method( 'connect' );
 
-		$response = $this->do_request( self::ROUTE_CONNECT, 'GET' );
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
 
 		$this->assertEquals(
 			[
@@ -94,7 +94,7 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			->method( 'connect' )
 			->willThrowException( new Exception( 'error', 400 ) );
 
-		$response = $this->do_request( self::ROUTE_CONNECT, 'GET' );
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
 
 		$this->assertEquals( [ 'message' => 'error' ], $response->get_data() );
 		$this->assertEquals( 400, $response->get_status() );
@@ -333,5 +333,28 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			$response->get_data()
 		);
 		$this->assertEquals( 400, $response->get_status() );
+	}
+
+	public function test_connect_refuses_non_interactive_requests() {
+		$this->connection->expects( $this->never() )->method( 'connect' );
+
+		// No auth cookie and no nonce, as with a REST API key or application password.
+		$response = $this->do_request( self::ROUTE_CONNECT, 'POST' );
+
+		$this->assertEquals( 'gla_rest_missing_session', $response->get_data()['code'] );
+		// The test user is logged in, as an API key or application password user would be.
+		$this->assertEquals( 403, $response->get_status() );
+	}
+
+	public function test_connect_does_not_accept_get() {
+		global $wp_rest_auth_cookie;
+		$wp_rest_auth_cookie = true;
+
+		$this->connection->expects( $this->never() )->method( 'connect' );
+
+		$response = $this->do_request( self::ROUTE_CONNECT, 'GET', [], [ 'X-WP-Nonce' => wp_create_nonce( 'wp_rest' ) ] );
+
+		$this->assertEquals( 404, $response->get_status() );
+		$this->assertEquals( 'rest_no_route', $response->get_data()['code'] );
 	}
 }
