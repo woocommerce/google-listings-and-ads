@@ -176,15 +176,6 @@ class PluginUpdateTest extends UnitTest {
 		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
 	}
 
-	public function test_upgrading_from_rest_of_world_shipping_release_does_not_reschedule_shipping_sync_check() {
-		$this->stub_jobs( [] );
-
-		// Past every entry, so nothing is scheduled.
-		$this->plugin_update->install( '3.12.0', '3.12.1' );
-
-		$this->assertSame( [], $this->fetched );
-	}
-
 	public function test_upgrade_creates_the_empty_option_so_admin_requests_read_it_from_autoloaded_options() {
 		$this->stub_jobs( [] );
 

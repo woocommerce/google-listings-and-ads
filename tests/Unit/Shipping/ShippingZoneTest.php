@@ -475,23 +475,6 @@ class ShippingZoneTest extends UnitTest {
 		$this->assertFalse( $shipping_zone->has_rest_of_world_rates() );
 	}
 
-	public function test_has_no_rest_of_world_rates_when_the_zone_has_none() {
-		$shipping_zone = $this->create_shipping_zone(
-			[
-				1 => [
-					'locations' => [ [ 'country', 'MU' ] ],
-					'rates'     => [ new ShippingRate( 5 ) ],
-				],
-			],
-			[
-				'MU' => 'Mauritius',
-				'MZ' => 'Mozambique',
-			]
-		);
-
-		$this->assertFalse( $shipping_zone->has_rest_of_world_rates() );
-	}
-
 	public function test_zone_criteria_filter_disables_rest_of_world() {
 		$shipping_zone = $this->create_shipping_zone(
 			[

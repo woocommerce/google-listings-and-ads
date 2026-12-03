@@ -177,7 +177,7 @@ class JobServiceProvider extends AbstractServiceProvider {
 
 		// Share shipping settings syncer job and hooks.
 		$this->share_action_scheduler_job( UpdateShippingSettings::class, MerchantCenterService::class, GoogleSettings::class, MarketService::class, MerchantStatuses::class );
-		$this->share_action_scheduler_job( SyncRestOfWorldShipping::class, Shipping\ShippingZone::class, UpdateShippingSettings::class );
+		$this->share_action_scheduler_job( SyncRestOfWorldShipping::class, GoogleSettings::class, Shipping\ShippingZone::class, UpdateShippingSettings::class );
 		$this->share_with_tags( Shipping\SyncerHooks::class, MerchantCenterService::class, GoogleSettings::class, JobRepository::class );
 
 		// Share plugin update jobs
