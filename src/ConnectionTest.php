@@ -870,11 +870,14 @@ class ConnectionTest implements ContainerAwareInterface, Service, Registerable {
 		$manager = $this->container->get( Manager::class );
 
 		if ( 'connect' === $_GET['action'] && check_admin_referer( 'connect' ) ) {
-			// Register the site to WPCOM.
-			if ( $manager->is_connected() ) {
-				$result = $manager->reconnect();
-			} else {
+			// Register the site to WPCOM, or repair a broken connection.
+			// A healthy connection is left untouched: only the user authorization is needed.
+			// Keep in sync with Jetpack\AccountController::get_connect_callback().
+			$result = true;
+			if ( ! $manager->is_connected() ) {
 				$result = $manager->register();
+			} elseif ( ! $manager->get_tokens()->validate_blog_token() ) {
+				$result = $manager->reconnect();
 			}
 
 			if ( is_wp_error( $result ) ) {
