@@ -127,6 +127,20 @@ class ShippingZone implements Service {
 	}
 
 	/**
+	 * Checks whether the "Rest of the World" zone adds shipping rates for at least one country that WooCommerce
+	 * ships to and no other zone covers.
+	 *
+	 * @return bool
+	 *
+	 * @since x.x.x
+	 */
+	public function has_rest_of_world_rates(): bool {
+		$this->parse_shipping_zones();
+
+		return $this->is_rest_of_world_reachable();
+	}
+
+	/**
 	 * Returns the available shipping rates for a country and its subdivisions.
 	 *
 	 * @param string $country_code

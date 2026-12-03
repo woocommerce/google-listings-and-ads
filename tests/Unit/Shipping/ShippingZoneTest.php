@@ -442,6 +442,56 @@ class ShippingZoneTest extends UnitTest {
 		$this->assertEquals( 1, $shipping_zone->get_shipping_rates_count() );
 	}
 
+	public function test_has_rest_of_world_rates_when_an_uncovered_country_uses_them() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'MU' ] ],
+					'rates'     => [ new ShippingRate( 5 ) ],
+				],
+				0 => [ 'rates' => [ new ShippingRate( 10 ) ] ],
+			],
+			[
+				'MU' => 'Mauritius',
+				'MZ' => 'Mozambique',
+			]
+		);
+
+		$this->assertTrue( $shipping_zone->has_rest_of_world_rates() );
+	}
+
+	public function test_has_no_rest_of_world_rates_when_every_shipping_country_is_covered() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'MU' ] ],
+					'rates'     => [ new ShippingRate( 5 ) ],
+				],
+				0 => [ 'rates' => [ new ShippingRate( 10 ) ] ],
+			],
+			[ 'MU' => 'Mauritius' ]
+		);
+
+		$this->assertFalse( $shipping_zone->has_rest_of_world_rates() );
+	}
+
+	public function test_has_no_rest_of_world_rates_when_the_zone_has_none() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'MU' ] ],
+					'rates'     => [ new ShippingRate( 5 ) ],
+				],
+			],
+			[
+				'MU' => 'Mauritius',
+				'MZ' => 'Mozambique',
+			]
+		);
+
+		$this->assertFalse( $shipping_zone->has_rest_of_world_rates() );
+	}
+
 	public function test_zone_criteria_filter_disables_rest_of_world() {
 		$shipping_zone = $this->create_shipping_zone(
 			[

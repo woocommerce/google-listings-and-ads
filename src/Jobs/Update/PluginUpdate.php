@@ -81,6 +81,11 @@ class PluginUpdate implements Service, Registerable, InstallableInterface, Optio
 			// price and are excluded from the expiring-products resync; re-sync them once.
 			UpdateAllProducts::class,
 		],
+		// Countries covered only by the "Rest of the World" shipping zone had no shipping synced;
+		// sync the shipping settings once for stores where that zone now adds rates.
+		'3.12.0' => [
+			SyncRestOfWorldShipping::class,
+		],
 	];
 
 	/**
