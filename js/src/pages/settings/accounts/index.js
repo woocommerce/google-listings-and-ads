@@ -19,6 +19,7 @@ import GoogleMerchantCenterAccountCard from './google-merchant-center-account-ca
 import GoogleAdsAccountCard from './google-ads-account-card';
 import GoogleSearchConsoleAccountCard from './google-search-console-account-card';
 import YouTubeAccountCard from './youtube-account-card';
+import GoogleTagManagerAccountCard from './google-tag-manager-account-card';
 import AccountsGroup from './accounts-group';
 import useAdminUrl from '~/hooks/useAdminUrl';
 import useJetpackAccount from '~/hooks/useJetpackAccount';
@@ -27,9 +28,11 @@ import useGoogleMCAccount from '~/hooks/useGoogleMCAccount';
 import useGoogleAdsAccount from '~/hooks/useGoogleAdsAccount';
 import useGoogleSearchConsoleAccount from '~/hooks/useGoogleSearchConsoleAccount';
 import useYouTubeAccount from '~/hooks/useYouTubeAccount';
+import useGoogleTagManagerAccount from '~/hooks/useGoogleTagManagerAccount';
 import DisconnectModal, {
 	ALL_ACCOUNTS,
 	YOUTUBE_ACCOUNT,
+	GOOGLE_TAG_MANAGER_ACCOUNT,
 	SEARCH_CONSOLE_ACCOUNT,
 } from '../disconnect-modal';
 import './index.scss';
@@ -38,7 +41,7 @@ import './index.scss';
  * Accounts are disconnected from the Settings > Accounts subtab.
  *
  * @event gla_disconnected_accounts
- * @property {string} context (`all-accounts`|`youtube-account`|`search-console-account`) - indicate which accounts have been disconnected.
+ * @property {string} context (`all-accounts`|`youtube-account`|`google-tag-manager-account`|`search-console-account`) - indicate which accounts have been disconnected.
  */
 
 /**
@@ -61,6 +64,8 @@ export default function Accounts() {
 		useGoogleAdsAccount();
 	const { hasFinishedResolution: hasResolvedYouTubeAccount } =
 		useYouTubeAccount();
+	const { hasFinishedResolution: hasResolvedGoogleTagManagerAccount } =
+		useGoogleTagManagerAccount();
 	const { hasFinishedResolution: hasResolvedGoogleSearchConsoleAccount } =
 		useGoogleSearchConsoleAccount();
 
@@ -75,6 +80,7 @@ export default function Accounts() {
 		hasResolvedMCAccount &&
 		hasResolvedGoogleAdsAccount &&
 		hasResolvedYouTubeAccount &&
+		hasResolvedGoogleTagManagerAccount &&
 		hasResolvedGoogleSearchConsoleAccount
 	);
 
@@ -93,6 +99,10 @@ export default function Accounts() {
 
 	const handleDisconnectYouTubeAccount = () => {
 		setOpenedModal( YOUTUBE_ACCOUNT );
+	};
+
+	const handleDisconnectGoogleTagManagerAccount = () => {
+		setOpenedModal( GOOGLE_TAG_MANAGER_ACCOUNT );
 	};
 
 	const handleDisconnectSearchConsoleAccount = () => {
@@ -157,6 +167,9 @@ export default function Accounts() {
 					'google-listings-and-ads'
 				) }
 			>
+				<GoogleTagManagerAccountCard
+					onDisconnect={ handleDisconnectGoogleTagManagerAccount }
+				/>
 				<GoogleSearchConsoleAccountCard
 					onDisconnect={ handleDisconnectSearchConsoleAccount }
 				/>
