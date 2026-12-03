@@ -196,6 +196,19 @@ test.describe( 'Post onboarding campaign setup', () => {
 						await optInCheckbox.check();
 						await expect( notice ).toBeVisible();
 
+						await page
+							.getByRole( 'radio', {
+								name: 'Another page on my store',
+							} )
+							.check();
+						await expect( optInCheckbox ).toHaveCount( 0 );
+
+						await page
+							.getByRole( 'radio', { name: 'My products' } )
+							.check();
+						await expect( optInCheckbox ).toBeChecked();
+						await expect( notice ).toBeVisible();
+
 						await optInCheckbox.uncheck();
 						await expect( notice ).toBeHidden();
 					} );
