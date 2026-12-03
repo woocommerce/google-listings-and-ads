@@ -396,6 +396,62 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 		$this->assertCount( 2, $ids );
 	}
 
+	public function test_find_image_name_error_product_ids() {
+		$main_image_error = WC_Helper_Product::create_simple_product();
+		$this->product_helper->mark_as_invalid( $main_image_error, [ 'imageLink' => $this->get_image_name_error( 'Sample™.jpg' ) ] );
+
+		$gallery_image_error = WC_Helper_Product::create_simple_product();
+		$this->product_helper->mark_as_invalid(
+			$gallery_image_error,
+			[
+				'title'                   => 'Error 1',
+				'additionalImageLinks[0]' => $this->get_image_name_error( '600-×-300.png' ),
+			]
+		);
+
+		// A failing variation stores the error, and so does its variable parent.
+		$variable_product = WC_Helper_Product::create_variation_product();
+		$variation        = wc_get_product( $variable_product->get_children()[0] );
+		$this->product_helper->mark_as_invalid( $variation, [ 'imageLink' => $this->get_image_name_error( 'Pads-–-100.jpg' ) ] );
+
+		$other_error = WC_Helper_Product::create_simple_product();
+		$this->product_helper->mark_as_invalid( $other_error, [ 'Error 1' ] );
+
+		$synced = WC_Helper_Product::create_simple_product();
+		$this->product_helper->mark_as_synced( $synced, $this->generate_google_product_mock() );
+
+		$this->assertSame(
+			[
+				$main_image_error->get_id(),
+				$gallery_image_error->get_id(),
+				$variable_product->get_id(),
+				$variation->get_id(),
+			],
+			$this->product_repository->find_image_name_error_product_ids()
+		);
+	}
+
+	public function test_find_image_name_error_product_ids_respects_from_id() {
+		$ids = [];
+		for ( $i = 0; $i < 3; $i++ ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$this->product_helper->mark_as_invalid( $product, [ 'imageLink' => $this->get_image_name_error( "image-{$i}™.jpg" ) ] );
+			$ids[] = $product->get_id();
+		}
+
+		// The lower bound is inclusive: the job starts each batch after the previous batch's highest ID.
+		$this->assertSame( [ $ids[1], $ids[2] ], $this->product_repository->find_image_name_error_product_ids( $ids[1] ) );
+	}
+
+	public function test_find_image_name_error_product_ids_respects_limit() {
+		for ( $i = 0; $i < 3; $i++ ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$this->product_helper->mark_as_invalid( $product, [ 'imageLink' => $this->get_image_name_error( "image-{$i}™.jpg" ) ] );
+		}
+
+		$this->assertCount( 2, $this->product_repository->find_image_name_error_product_ids( 1, 2 ) );
+	}
+
 	public function test_find_expiring_product_ids_excludes_dont_sync_visibility() {
 		$product = WC_Helper_Product::create_simple_product();
 		$this->product_helper->mark_as_synced( $product, $this->generate_google_product_mock() );
@@ -754,5 +810,19 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 		$this->product_meta       = $this->container->get( ProductMetaHandler::class );
 		$this->product_helper     = $this->container->get( ProductHelper::class );
 		$this->product_repository = $this->container->get( ProductRepository::class );
+	}
+
+	/**
+	 * Get the error that image URL validation stored for an image with the given name.
+	 *
+	 * This is the text released versions stored, written out rather than taken from the validator,
+	 * so the test keeps checking stored errors if the validator's message changes.
+	 *
+	 * @param string $image_name Image file name the validator rejected.
+	 *
+	 * @return string
+	 */
+	protected function get_image_name_error( string $image_name ): string {
+		return sprintf( 'Product image "%s" is not a valid name.', $image_name );
 	}
 }

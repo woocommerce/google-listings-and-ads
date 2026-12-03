@@ -40,6 +40,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ProcessQueuedProductUpdates
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ProductSyncStats;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\RefreshNotificationEvaluators;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ResubmitExpiringProducts;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ResyncImageNameErrorProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\UpdateAllProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\DeleteCoupon;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\UpdateCoupon;
@@ -132,6 +133,7 @@ class JobServiceProvider extends AbstractServiceProvider {
 		$this->share_product_syncer_job( DeleteProducts::class );
 		$this->share_product_syncer_job( ProcessQueuedProductUpdates::class, UpdateProducts::class, ProductMetaHandler::class, ProductFilter::class );
 		$this->share_product_syncer_job( ResubmitExpiringProducts::class );
+		$this->share_product_syncer_job( ResyncImageNameErrorProducts::class );
 		$this->share_product_syncer_job( CleanupProductsJob::class );
 		$this->share_product_syncer_job( CleanupOrphanedMarketProductsJob::class, ProductHelper::class );
 		$this->share_product_syncer_job( CleanupOrphanedLanguageProductsJob::class, ProductHelper::class, WPML::class );
