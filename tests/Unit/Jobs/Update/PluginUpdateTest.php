@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Jobs\Update;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ResyncImageNameErrorProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update\CleanupProductTargetCountriesJob;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update\DeleteYouTubeConversionReports;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update\PluginUpdate;
@@ -141,7 +142,7 @@ class PluginUpdateTest extends UnitTest {
 		$this->plugin_update->install( $old_version, '3.11.0' );
 
 		// The first two jobs come from the 3.11.0 entry, the last one from the 3.12.0 entry.
-		$this->assertSame( [ DeleteYouTubeConversionReports::class, UpdateAllProducts::class, SyncRestOfWorldShipping::class ], $this->fetched );
+		$this->assertSame( [ DeleteYouTubeConversionReports::class, UpdateAllProducts::class, ResyncImageNameErrorProducts::class, SyncRestOfWorldShipping::class ], $this->fetched );
 		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
 	}
 
@@ -162,6 +163,20 @@ class PluginUpdateTest extends UnitTest {
 		$this->assertNotContains( DeleteYouTubeConversionReports::class, $this->fetched );
 	}
 
+	public function test_upgrading_to_image_name_fix_release_schedules_targeted_resync() {
+		$resync = $this->create_job( ResyncImageNameErrorProducts::class, [ true ] );
+		$resync->expects( $this->once() )->method( 'schedule' );
+
+		// Products that failed image URL validation are excluded from the expiring-products
+		// resync, so the release that encodes image URLs re-syncs only those products once.
+		$this->stub_jobs( [ ResyncImageNameErrorProducts::class => $resync ] );
+
+		$this->plugin_update->install( '3.11.0', '3.12.0' );
+
+		$this->assertSame( [ ResyncImageNameErrorProducts::class, SyncRestOfWorldShipping::class ], $this->fetched );
+		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
+	}
+
 	public function test_upgrading_to_rest_of_world_shipping_release_schedules_shipping_sync_check() {
 		$shipping = $this->create_job( SyncRestOfWorldShipping::class, [ true ] );
 		$shipping->expects( $this->once() )->method( 'schedule' );
@@ -172,7 +187,7 @@ class PluginUpdateTest extends UnitTest {
 
 		$this->plugin_update->install( '3.11.0', '3.12.0' );
 
-		$this->assertSame( [ SyncRestOfWorldShipping::class ], $this->fetched );
+		$this->assertSame( [ ResyncImageNameErrorProducts::class, SyncRestOfWorldShipping::class ], $this->fetched );
 		$this->assertSame( [], $this->stored_options[ self::PENDING ] );
 	}
 
@@ -206,6 +221,7 @@ class PluginUpdateTest extends UnitTest {
 				CleanupProductTargetCountriesJob::class => 1,
 				UpdateAllProducts::class                => 1,
 				DeleteYouTubeConversionReports::class   => 1,
+				ResyncImageNameErrorProducts::class     => 1,
 				SyncRestOfWorldShipping::class          => 1,
 			],
 			array_count_values( $this->fetched )
@@ -319,6 +335,7 @@ class PluginUpdateTest extends UnitTest {
 				CleanupProductTargetCountriesJob::class => 1,
 				UpdateAllProducts::class                => 2,
 				DeleteYouTubeConversionReports::class   => 1,
+				ResyncImageNameErrorProducts::class     => 1,
 				SyncRestOfWorldShipping::class          => 1,
 			],
 			array_count_values( $this->fetched ),
