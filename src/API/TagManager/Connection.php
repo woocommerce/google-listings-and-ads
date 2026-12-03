@@ -5,6 +5,8 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ExceptionTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\GrantedScopesTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ScopesInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
@@ -25,10 +27,11 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager
  */
-class Connection implements ContainerAwareInterface, OptionsAwareInterface {
+class Connection implements ScopesInterface, ContainerAwareInterface, OptionsAwareInterface {
 
 	use ContainerAwareTrait;
 	use ExceptionTrait;
+	use GrantedScopesTrait;
 	use OptionsAwareTrait;
 
 	/** @var string An account has been selected, but its container hasn't been chosen yet. */
@@ -237,6 +240,15 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 	}
 
 	/**
+	 * Get the scopes this feature adds to the shared Google connection.
+	 *
+	 * @return string[] The read scope, and the edit scope needed to create containers.
+	 */
+	public function get_scopes(): array {
+		return [ self::SCOPE_TAG_MANAGER, self::SCOPE_TAG_MANAGER_EDIT ];
+	}
+
+	/**
 	 * Get the connection URL for performing a connection redirect.
 	 *
 	 * Tag Manager has no dedicated OAuth connection of its own — it requests the
@@ -260,8 +272,10 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 	 */
 	public function connect( string $return_url, string $login_hint = '' ): string {
 		try {
+			$scopes = $this->with_granted_feature_scopes( $this->get_scopes() );
+
 			try {
-				$result = $this->request_connection_url( $return_url, $login_hint, [ self::SCOPE_TAG_MANAGER, self::SCOPE_TAG_MANAGER_EDIT ] );
+				$result = $this->request_connection_url( $return_url, $login_hint, $scopes );
 			} catch ( RequestException $e ) {
 				if ( ! self::is_unsupported_scope_error( $e ) ) {
 					throw $e;
@@ -271,7 +285,7 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 				// Connecting must still work with the read scope alone, so repeat without it.
 				do_action( 'woocommerce_gla_guzzle_client_exception', $e, __METHOD__ );
 
-				$result = $this->request_connection_url( $return_url, $login_hint, [ self::SCOPE_TAG_MANAGER ] );
+				$result = $this->request_connection_url( $return_url, $login_hint, array_values( array_diff( $scopes, [ self::SCOPE_TAG_MANAGER_EDIT ] ) ) );
 			}
 
 			$response = json_decode( $result->getBody()->getContents(), true );

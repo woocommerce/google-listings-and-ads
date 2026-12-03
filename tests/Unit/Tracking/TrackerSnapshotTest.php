@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Tracking;
 use Automattic\WooCommerce\GoogleListingsAndAds\Ads\AdsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantMetrics;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as SearchConsoleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\TargetAudience;
@@ -51,6 +52,8 @@ class TrackerSnapshotTest extends UnitTest {
 
 	/** @var bool $tag_manager_conflict Whether the Tag Manager connection mock reports an Ads conversion conflict. */
 	protected $tag_manager_conflict = false;
+	/** @var MockObject|SearchConsoleConnection $search_console_connection */
+	protected $search_console_connection;
 
 	/** @var MockObject|OptionsInterface $options */
 	protected $options;
@@ -64,13 +67,14 @@ class TrackerSnapshotTest extends UnitTest {
 	public function setUp(): void {
 		parent::setUp();
 
-		$this->ads_service      = $this->createMock( AdsService::class );
-		$this->mc_service       = $this->createMock( MerchantCenterService::class );
-		$this->merchant_metrics = $this->createMock( MerchantMetrics::class );
-		$this->target_audience  = $this->createMock( TargetAudience::class );
-		$this->market_service   = $this->createMock( MarketService::class );
-		$this->image_size_audit = $this->createMock( ProductImageSizeAudit::class );
-		$this->options          = $this->createMock( OptionsInterface::class );
+		$this->ads_service               = $this->createMock( AdsService::class );
+		$this->mc_service                = $this->createMock( MerchantCenterService::class );
+		$this->merchant_metrics          = $this->createMock( MerchantMetrics::class );
+		$this->target_audience           = $this->createMock( TargetAudience::class );
+		$this->market_service            = $this->createMock( MarketService::class );
+		$this->image_size_audit          = $this->createMock( ProductImageSizeAudit::class );
+		$this->search_console_connection = $this->createMock( SearchConsoleConnection::class );
+		$this->options                   = $this->createMock( OptionsInterface::class );
 
 		$this->tag_manager_connection = $this->getMockBuilder( TagManagerConnection::class )
 			->disableOriginalConstructor()
@@ -106,6 +110,7 @@ class TrackerSnapshotTest extends UnitTest {
 		$container->addShared( MarketService::class, $this->market_service );
 		$container->addShared( ProductImageSizeAudit::class, $this->image_size_audit );
 		$container->addShared( TagManagerConnection::class, $this->tag_manager_connection );
+		$container->addShared( SearchConsoleConnection::class, $this->search_console_connection );
 
 		$this->snapshot = new TrackerSnapshot();
 		$this->snapshot->set_container( $container );
@@ -338,6 +343,7 @@ class TrackerSnapshotTest extends UnitTest {
 		$container->addShared( MarketService::class, $this->market_service );
 		$container->addShared( ProductImageSizeAudit::class, $this->image_size_audit );
 		$container->addShared( TagManagerConnection::class, $this->tag_manager_connection );
+		$container->addShared( SearchConsoleConnection::class, $this->search_console_connection );
 
 		$this->snapshot = new TrackerSnapshot();
 		$this->snapshot->set_container( $container );

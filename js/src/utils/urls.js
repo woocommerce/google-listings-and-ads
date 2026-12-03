@@ -214,8 +214,8 @@ export const getShippingUrl = () => {
 	return getNewPath( null, pagePaths.shipping, null );
 };
 
-export const geReportsUrl = () => {
-	return getNewPath( null, reportsPath, null );
+export const getReportsUrl = ( query = null ) => {
+	return getNewPath( query, reportsPath, null );
 };
 
 export const getEditStoreAddressUrl = () => {
@@ -275,6 +275,61 @@ export const addReferrerParams = ( href, referrerType, referrerId ) => {
 		referrer_type: referrerType,
 		referrer_id: referrerId,
 	} );
+};
+
+/**
+ * Builds the outbound link to a property in Google Search Console itself (not this plugin's
+ * own Reports page).
+ *
+ * @param {string} [siteUrl] The property's raw Sites API identifier. `undefined` when not yet known.
+ * @return {string|null} The Google Search Console URL for that property, or `null` when `siteUrl` isn't set.
+ */
+export const getSearchConsolePropertyUrl = ( siteUrl ) => {
+	if ( ! siteUrl ) {
+		return null;
+	}
+
+	return `https://search.google.com/search-console?resource_id=${ encodeURIComponent(
+		siteUrl
+	) }`;
+};
+
+/**
+ * Builds the outbound link to the Performance > Search results report for a property in Google
+ * Search Console itself — the deeper link out of this plugin's own Organic search report.
+ *
+ * @param {string} [siteUrl] The property's raw Sites API identifier. `undefined` when not yet known.
+ * @param {Object} [options] Optional report scoping.
+ * @param {string} [options.breakdown] Dimension to break the report down by, e.g. `'query'`.
+ * @param {number} [options.days] Number of days the report covers.
+ * @param {string} [options.pageContains] Only include pages whose URL contains this text.
+ * @return {string|null} The Google Search Console Performance report URL for that property, or `null` when `siteUrl` isn't set.
+ */
+export const getSearchConsolePerformanceReportUrl = (
+	siteUrl,
+	{ breakdown, days, pageContains } = {}
+) => {
+	if ( ! siteUrl ) {
+		return null;
+	}
+
+	let url = `https://search.google.com/search-console/performance/search-analytics?resource_id=${ encodeURIComponent(
+		siteUrl
+	) }`;
+
+	if ( breakdown ) {
+		url += `&breakdown=${ encodeURIComponent( breakdown ) }`;
+	}
+
+	if ( days ) {
+		url += `&num_of_days=${ days }`;
+	}
+
+	if ( pageContains ) {
+		url += `&page=*${ encodeURIComponent( pageContains ) }`;
+	}
+
+	return url;
 };
 
 /**

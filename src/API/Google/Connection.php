@@ -60,9 +60,15 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 				$post_body['loginHint'] = $login_hint;
 			}
 
+			$additional_scopes = $this->get_granted_feature_scopes();
+
 			// Authorizing again must not drop the access a connected container relies on.
 			if ( ! empty( $tag_manager_data['account_id'] ) ) {
-				$post_body['additionalScopes'] = [ TagManagerConnection::SCOPE_TAG_MANAGER ];
+				$additional_scopes[] = TagManagerConnection::SCOPE_TAG_MANAGER;
+			}
+
+			if ( ! empty( $additional_scopes ) ) {
+				$post_body['additionalScopes'] = array_values( array_unique( $additional_scopes ) );
 			}
 
 			/** @var Client $client */
@@ -115,6 +121,48 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 
 			return $e->getMessage();
 		}
+	}
+
+	/**
+	 * Get the feature scopes the shared Google connection currently carries.
+	 *
+	 * A new authorization must request these again, see {@see ScopesInterface}.
+	 *
+	 * @return string[] The granted scopes that a feature adds, or none when there are none or the status can't be read.
+	 */
+	public function get_granted_feature_scopes(): array {
+		$feature_scopes = $this->get_feature_scopes();
+		if ( empty( $feature_scopes ) ) {
+			return [];
+		}
+
+		try {
+			$granted_scopes = $this->get_status()['scope'] ?? [];
+		} catch ( Exception $e ) {
+			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
+
+			return [];
+		}
+
+		return is_array( $granted_scopes ) ? array_values( array_intersect( $feature_scopes, $granted_scopes ) ) : [];
+	}
+
+	/**
+	 * Get the scopes every registered feature adds to the shared Google connection.
+	 *
+	 * @return string[]
+	 */
+	private function get_feature_scopes(): array {
+		if ( ! $this->container->has( ScopesInterface::class ) ) {
+			return [];
+		}
+
+		$scopes = [];
+		foreach ( $this->container->get( ScopesInterface::class ) as $feature ) {
+			$scopes = array_merge( $scopes, $feature->get_scopes() );
+		}
+
+		return array_values( array_unique( $scopes ) );
 	}
 
 	/**
