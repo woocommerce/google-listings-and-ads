@@ -1816,9 +1816,28 @@ class WCProductAdapterTest extends UnitTest {
 	}
 
 	public function test_malformed_image_url_still_fails_validation() {
-		$adapted_product            = new WCProductAdapter();
-		$adapted_product->imageLink = 'not-a-url™.jpg'; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $this->generate_mock_image_attachment( $product->get_id(), 'plain-name.jpg' ) );
+		$product->save();
 
+		$malformed = static function ( $image ) {
+			if ( is_array( $image ) ) {
+				$image[0] = 'not-a-url™.jpg';
+			}
+			return $image;
+		};
+		add_filter( 'wp_get_attachment_image_src', $malformed );
+
+		$adapted_product = new WCProductAdapter(
+			[
+				'wc_product'    => $product,
+				'targetCountry' => 'US',
+			]
+		);
+
+		remove_filter( 'wp_get_attachment_image_src', $malformed );
+
+		$this->assertEquals( 'not-a-url™.jpg', $adapted_product->getImageLink() );
 		$this->assertEquals(
 			'Product image "not-a-url™.jpg" is not a valid name.',
 			$this->validate_product_property( $adapted_product, 'imageLink' )->getMessage()

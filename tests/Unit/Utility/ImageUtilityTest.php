@@ -183,6 +183,7 @@ class ImageUtilityTest extends UnitTest {
 			'euro'                   => [ $base . 'æą€.jpg' ],
 			'en dash'                => [ $base . 'Pads-–-100-sheet-pad.jpg' ],
 			'space'                  => [ $base . 'two words.jpg' ],
+			'stray percent'          => [ $base . '50%-off.png' ],
 			'emoji'                  => [ $base . 'gift-🎁.jpg' ],
 			'combining mark, no NFC' => [ $base . "x\u{0301}™.jpg" ],
 			'NFC-decomposing letter' => [ $base . "\u{0958}-™.jpg" ],
