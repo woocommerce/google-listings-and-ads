@@ -1300,7 +1300,7 @@ class GlobalSiteTagTest extends UnitTest {
 	 */
 	protected function register_tag_with_mocked_purchase_event(): void {
 		$this->tag = $this->getMockBuilder( GlobalSiteTag::class )
-			->setConstructorArgs( [ $this->assets_handler, $this->gtag_js, $this->product_helper, $this->wc, $this->wp ] )
+			->setConstructorArgs( [ $this->assets_handler, $this->gtag_js, $this->product_helper, $this->wc, $this->wp, $this->tag_manager_connection ] )
 			->onlyMethods( [ 'register_assets', 'maybe_display_purchase_event_snippet' ] )
 			->getMock();
 		$this->tag->set_options_object( $this->options );
