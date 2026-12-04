@@ -8,6 +8,7 @@ import { useState } from '@wordpress/element';
 /**
  * Internal dependencies
  */
+import { GOOGLE_TAG_MANAGER_SETTINGS_CONTEXT } from '~/pages/settings/accounts/google-tag-manager-account-card/constants';
 import AppModal from '~/components/app-modal';
 import AppButton from '~/components/app-button';
 import WarningIcon from '~/components/warning-icon';
@@ -17,6 +18,7 @@ import {
 	ALL_ACCOUNTS,
 	ADS_ONLY,
 	YOUTUBE_ACCOUNT,
+	GOOGLE_TAG_MANAGER_ACCOUNT,
 	SEARCH_CONSOLE_ACCOUNT,
 } from './constants';
 import { SEARCH_CONSOLE_EVENT_CONTEXT } from '../accounts/google-search-console-account-card/constants';
@@ -88,6 +90,30 @@ const textDict = {
 		],
 	},
 
+	[ GOOGLE_TAG_MANAGER_ACCOUNT ]: {
+		title: __(
+			'Disconnect Google Tag Manager account?',
+			'google-listings-and-ads'
+		),
+		confirmButton: __(
+			'Disconnect Google Tag Manager account',
+			'google-listings-and-ads'
+		),
+		confirmation: __(
+			'Yes, I want to disconnect my Google Tag Manager account.',
+			'google-listings-and-ads'
+		),
+		contents: [
+			__(
+				'Your Google Tag Manager account will be disconnected from your WooCommerce store.',
+				'google-listings-and-ads'
+			),
+			__(
+				'Tags managed through Google Tag Manager will stop being injected into your store. You can reconnect at any time.',
+				'google-listings-and-ads'
+			),
+		],
+	},
 	[ SEARCH_CONSOLE_ACCOUNT ]: {
 		title: __(
 			'Disconnect Google Search Console account?',
@@ -124,6 +150,10 @@ const disconnectEventsByTarget = {
 		eventName: 'gla_youtube_account_disconnect_button_click',
 		eventProps: { context: 'settings-youtube' },
 	},
+	[ GOOGLE_TAG_MANAGER_ACCOUNT ]: {
+		eventName: 'gla_google_tag_manager_account_disconnect_button_click',
+		eventProps: { context: GOOGLE_TAG_MANAGER_SETTINGS_CONTEXT },
+	},
 	[ SEARCH_CONSOLE_ACCOUNT ]: {
 		eventName: 'gla_google_search_console_account_disconnect_button_click',
 		eventProps: { context: SEARCH_CONSOLE_EVENT_CONTEXT },
@@ -137,6 +167,7 @@ const disconnectEventsByTarget = {
 const disconnectActionNameByTarget = {
 	[ ALL_ACCOUNTS ]: 'disconnectAllAccounts',
 	[ YOUTUBE_ACCOUNT ]: 'disconnectYouTubeAccount',
+	[ GOOGLE_TAG_MANAGER_ACCOUNT ]: 'disconnectGoogleTagManagerAccount',
 	[ SEARCH_CONSOLE_ACCOUNT ]: 'disconnectGoogleSearchConsoleAccount',
 };
 
@@ -145,6 +176,13 @@ const disconnectActionNameByTarget = {
  *
  * @event gla_youtube_account_disconnect_button_click
  * @property {string} context Indicates from which page the button was clicked. Possible value: 'settings-youtube'.
+ */
+
+/**
+ * Clicking on the button to disconnect the Google Tag Manager account.
+ *
+ * @event gla_google_tag_manager_account_disconnect_button_click
+ * @property {string} context Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
  */
 
 /**
@@ -158,6 +196,7 @@ const disconnectActionNameByTarget = {
  * Renders the disconnect confirmation modal.
  *
  * @fires gla_youtube_account_disconnect_button_click When the user confirms the disconnection of the YouTube account.
+ * @fires gla_google_tag_manager_account_disconnect_button_click When the user confirms the disconnection of the Google Tag Manager account.
  * @fires gla_google_search_console_account_disconnect_button_click When the user confirms the disconnection of the Google Search Console account.
  *
  * @param {Object} props Component props.
@@ -181,6 +220,8 @@ export default function ConfirmModal( {
 	let targetTextDict = ALL_ACCOUNTS;
 	if ( disconnectTarget === YOUTUBE_ACCOUNT ) {
 		targetTextDict = YOUTUBE_ACCOUNT;
+	} else if ( disconnectTarget === GOOGLE_TAG_MANAGER_ACCOUNT ) {
+		targetTextDict = GOOGLE_TAG_MANAGER_ACCOUNT;
 	} else if ( disconnectTarget === SEARCH_CONSOLE_ACCOUNT ) {
 		targetTextDict = SEARCH_CONSOLE_ACCOUNT;
 	} else if ( disconnectTarget === ALL_ACCOUNTS && ! hasGoogleMCConnection ) {

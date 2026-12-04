@@ -5,6 +5,8 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ExceptionTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\GrantedScopesTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ScopesInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\SiteVerification;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
@@ -25,10 +27,11 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole
  */
-class Connection implements ContainerAwareInterface, MerchantCenterAwareInterface, OptionsAwareInterface {
+class Connection implements ScopesInterface, ContainerAwareInterface, MerchantCenterAwareInterface, OptionsAwareInterface {
 
 	use ContainerAwareTrait;
 	use ExceptionTrait;
+	use GrantedScopesTrait;
 	use MerchantCenterAwareTrait;
 	use OptionsAwareTrait;
 
@@ -187,6 +190,15 @@ class Connection implements ContainerAwareInterface, MerchantCenterAwareInterfac
 	}
 
 	/**
+	 * Get the scopes this feature adds to the shared Google connection.
+	 *
+	 * @return string[] The `webmasters` scope.
+	 */
+	public function get_scopes(): array {
+		return [ self::SCOPE_WEBMASTERS ];
+	}
+
+	/**
 	 * Get the connection URL for performing a connection redirect.
 	 *
 	 * Search Console has no dedicated OAuth connection of its own — it requests
@@ -210,7 +222,7 @@ class Connection implements ContainerAwareInterface, MerchantCenterAwareInterfac
 		try {
 			$body = [
 				'returnUrl'        => $return_url,
-				'additionalScopes' => [ self::SCOPE_WEBMASTERS ],
+				'additionalScopes' => $this->with_granted_feature_scopes( $this->get_scopes() ),
 			];
 
 			if ( ! empty( $login_hint ) ) {

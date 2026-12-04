@@ -32,6 +32,7 @@ class NotificationPriorities {
 	public const RECOMMENDATIONS_AVAILABLE    = 130;
 	public const COLLECT_REVIEWS              = 140;
 	public const BADGE_WIDGET                 = 150;
-	public const SEARCH_CONSOLE_NOT_CONNECTED = 160;
+	public const TAG_MANAGER_AVAILABLE        = 160;
+	public const SEARCH_CONSOLE_NOT_CONNECTED = 165;
 	public const CYO_SURVEY                   = 170;
 }
