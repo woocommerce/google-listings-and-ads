@@ -139,6 +139,7 @@ class CleanupOrphanedLanguageProductsJob extends AbstractContextualProductSyncer
 	 * @param array $context Contains `keys` and `removed_languages`, as passed to `schedule()`.
 	 *
 	 * @throws ProductSyncerException If the Merchant Center delete call fails.
+	 * @throws NonRetryableJobException If a product fails to delete for a reason that will not be retried.
 	 */
 	protected function process_items( array $items, array $context = [] ) {
 		$keys    = is_array( $context['keys'] ?? null ) ? $context['keys'] : [];
@@ -178,6 +179,6 @@ class CleanupOrphanedLanguageProductsJob extends AbstractContextualProductSyncer
 
 		// The delete call also removes each deleted entry's Google ID from the
 		// product's tracked IDs, leaving other markets' entries untouched.
-		$this->product_syncer->delete_by_batch_requests( $request_entries );
+		NonRetryableJobException::throw_if_delete_failed( $this->product_syncer->delete_by_batch_requests( $request_entries ) );
 	}
 }

@@ -27,7 +27,7 @@ export default function useGoogleAuthorization( nextPageName, loginHint ) {
 			...getReferrerQueryParams(),
 		};
 		const path = addQueryArgs( `${ API_NAMESPACE }/google/connect`, query );
-		return { path };
+		return { path, method: 'POST' };
 	}, [ nextPageName, loginHint ] );
 
 	return useApiFetchCallback( fetchOption );

@@ -398,6 +398,15 @@ class WP {
 	}
 
 	/**
+	 * Wrapper of wp_cache_delete.
+	 *
+	 * @param mixed ...$arguments
+	 */
+	public function wp_cache_delete( ...$arguments ) {
+		return wp_cache_delete( ...$arguments );
+	}
+
+	/**
 	 * Get the ID of the current user.
 	 *
 	 * @return int The current user's ID, or 0 if no user is logged in.
@@ -420,6 +429,17 @@ class WP {
 	}
 
 	/**
+	 * Wrapper of get_users.
+	 *
+	 * @param array $args Query arguments, as accepted by WP_User_Query.
+	 *
+	 * @return array
+	 */
+	public function get_users( array $args = [] ): array {
+		return get_users( $args );
+	}
+
+	/**
 	 * Wrapper of update_user_meta.
 	 *
 	 * @param int    $user_id User ID.
@@ -430,29 +450,6 @@ class WP {
 	 */
 	public function update_user_meta( int $user_id, string $key, $value ) {
 		return update_user_meta( $user_id, $key, $value );
-	}
-
-	/**
-	 * Wrapper of get_site_transient.
-	 *
-	 * @param string $transient Transient name.
-	 *
-	 * @return mixed Value of the transient, or false if it does not exist.
-	 */
-	public function get_site_transient( string $transient ) {
-		return get_site_transient( $transient );
-	}
-
-	/**
-	 * Wrapper of current_user_can.
-	 *
-	 * @param string $capability Capability name.
-	 * @param mixed  ...$args    Optional further parameters, typically starting with an object ID.
-	 *
-	 * @return bool Whether the current user has the given capability.
-	 */
-	public function current_user_can( string $capability, ...$args ): bool {
-		return current_user_can( $capability, ...$args );
 	}
 
 	/**
