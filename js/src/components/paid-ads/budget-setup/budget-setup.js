@@ -82,16 +82,21 @@ export default function BudgetSetup( { hideRecommendations = false } ) {
 	const formContext = useAdaptiveFormContext();
 	const { adapter, getInputProps, values } = formContext;
 	const { countryCodes, budgetRecommendation } = adapter;
-	const { amount, currentAmount } = values;
+	const { amount, currentAmount, advertisingSource } = values;
 	const { adsCurrencyConfig, formatAmount } = useAdsCurrency();
 
 	const [ budget, setBudget ] = useState( amount );
 	const debouncedSetBudget = useDebounce( setBudget, 1000 );
 	const { data: currentMetrics } = useBudgetMetrics(
 		countryCodes,
-		currentAmount
+		currentAmount,
+		advertisingSource
 	);
-	const { data } = useBudgetMetrics( countryCodes, budget );
+	const { data } = useBudgetMetrics(
+		countryCodes,
+		budget,
+		advertisingSource
+	);
 
 	useEffect( () => {
 		debouncedSetBudget( amount );

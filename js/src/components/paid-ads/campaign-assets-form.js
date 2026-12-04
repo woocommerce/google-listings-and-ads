@@ -4,7 +4,7 @@
 import apiFetch from '@wordpress/api-fetch';
 import { __ } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
-import { useState, useMemo } from '@wordpress/element';
+import { useState, useMemo, useRef, useEffect } from '@wordpress/element';
 import { isPlainObject } from 'lodash';
 
 /**
@@ -90,7 +90,18 @@ function convertAssetEntityGroupToFormValues( assetEntityGroup = {} ) {
 	return formValues;
 }
 
-function injectDailyBudget( values, budgetRecommendation ) {
+/**
+ * Adds a `dailyBudget` getter to the form values.
+ *
+ * The suggestions are read when the getter runs, not when it is added, so a
+ * preset level follows suggestions that arrive after the last form change,
+ * such as after switching the advertising source.
+ *
+ * @param {Object} values Form values.
+ * @param {() => Object} getBudgetRecommendation Returns the current budget suggestions.
+ * @return {Object} The form values with the `dailyBudget` getter.
+ */
+function injectDailyBudget( values, getBudgetRecommendation ) {
 	return Object.defineProperty( values, 'dailyBudget', {
 		enumerable: true,
 		get() {
@@ -102,7 +113,8 @@ function injectDailyBudget( values, budgetRecommendation ) {
 				return this.currentAmount;
 			}
 
-			return budgetRecommendation[ this.level ].dailyBudget;
+			// The level can be missing while the suggestions for a new source load.
+			return getBudgetRecommendation()[ this.level ]?.dailyBudget;
 		},
 	} );
 }
@@ -148,7 +160,8 @@ function injectUpliftData( budgetRecommendation ) {
 function resolveInitialCampaign(
 	initialCampaign,
 	defaultCampaign,
-	budgetRecommendation
+	budgetRecommendation,
+	getBudgetRecommendation
 ) {
 	const values = {
 		...defaultCampaign,
@@ -162,7 +175,7 @@ function resolveInitialCampaign(
 				: 'current';
 	}
 
-	return injectDailyBudget( values, budgetRecommendation );
+	return injectDailyBudget( values, getBudgetRecommendation );
 }
 
 function hasValidAIGeneratedAssets( assetKeys, data ) {
@@ -218,9 +231,22 @@ export default function CampaignAssetsForm( {
 	const [ hasAISuggestedMediaAssets, setHasAISuggestedMediaAssets ] =
 		useState( false );
 	const { formatAmount } = useAdsCurrency();
+	// Kept in state because the suggestions are requested before the form values exist.
+	const [ advertisingSource, setAdvertisingSource ] = useState(
+		initialCampaign?.advertisingSource
+	);
 	const { data: budgetRecommendationData, hasResolved } =
-		useBudgetRecommendation( countryCodes );
+		useBudgetRecommendation( countryCodes, advertisingSource );
+	const [ hasLoadedBudgetRecommendation, setHasLoadedBudgetRecommendation ] =
+		useState( false );
+	const budgetRecommendationRef = useRef( {} );
 	const { createNotice } = useDispatchCoreNotices();
+
+	useEffect( () => {
+		if ( hasResolved ) {
+			setHasLoadedBudgetRecommendation( true );
+		}
+	}, [ hasResolved ] );
 
 	const budgetRecommendation = budgetRecommendationData || {};
 
@@ -237,7 +263,13 @@ export default function CampaignAssetsForm( {
 		hasFinishedResolution: hasResolvedRaiseBudgetRecommendations,
 	} = useRaiseBudgetRecommendations( campaignId );
 
-	if ( ! hasResolved || ! hasResolvedRaiseBudgetRecommendations ) {
+	// The spinner shows only for the first load. Showing it again while the
+	// suggestions for a new advertising source load would unmount the form
+	// and lose the merchant's values.
+	if (
+		( ! hasResolved && ! hasLoadedBudgetRecommendation ) ||
+		! hasResolvedRaiseBudgetRecommendations
+	) {
 		return <AppSpinner />;
 	}
 
@@ -245,6 +277,11 @@ export default function CampaignAssetsForm( {
 		isEditing && raiseBudgetRecommendations.length
 			? injectUpliftData( raiseBudgetRecommendations[ 0 ] )
 			: budgetRecommendation;
+
+	// Written during render on purpose: the `dailyBudget` getter must read the
+	// suggestions of the latest render, and an effect would run one render late.
+	budgetRecommendationRef.current = selectedBudgetRecommendation;
+	const getBudgetRecommendation = () => budgetRecommendationRef.current;
 
 	const extendAdapter = ( formContext ) => {
 		const assetGroupErrors = validateAssetGroup( formContext.values );
@@ -386,7 +423,10 @@ export default function CampaignAssetsForm( {
 	};
 
 	const handleChange = function ( ...args ) {
-		injectDailyBudget( args[ 1 ], selectedBudgetRecommendation );
+		const values = args[ 1 ];
+
+		injectDailyBudget( values, getBudgetRecommendation );
+		setAdvertisingSource( values.advertisingSource );
 
 		if ( adaptiveFormProps.onChange ) {
 			return adaptiveFormProps.onChange.apply( this, args );
@@ -405,7 +445,7 @@ export default function CampaignAssetsForm( {
 						includeCreativeAssets: false,
 					},
 					selectedBudgetRecommendation,
-					budgetRecommendation
+					getBudgetRecommendation
 				),
 				...initialAssetGroup,
 			} }

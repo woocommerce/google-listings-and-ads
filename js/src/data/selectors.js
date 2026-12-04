@@ -14,7 +14,7 @@ import {
 	getReportQuery,
 	getReportKey,
 	getPerformanceQuery,
-	getCountryCodesKey,
+	getAdsBudgetRecommendationsKey,
 	getAdsBudgetMetricsKey,
 } from './utils';
 
@@ -475,15 +475,32 @@ export const getGoogleAdsAccountStatus = ( state ) => {
  *
  * @param {Object} state The state
  * @param {Array<CountryCode>} [countryCodes] - An array of country code strings to retrieve the budget recommendations for.
+ * @param {string} [advertisingSource] - The advertising source, `product` or `page`. Without it, the server picks the source.
  * @return {Object|null} The recommendations. It will be `null` if not yet fetched or fetched but doesn't exist.
  */
-export const getAdsBudgetRecommendations = ( state, countryCodes = [] ) => {
-	const key = getCountryCodesKey( countryCodes );
+export const getAdsBudgetRecommendations = (
+	state,
+	countryCodes = [],
+	advertisingSource
+) => {
+	const key = getAdsBudgetRecommendationsKey(
+		countryCodes,
+		advertisingSource
+	);
 	return state.ads.budgetRecommendations[ key ] || null;
 };
 
-export const getAdsBudgetMetrics = ( state, countryCodes, budget ) => {
-	const key = getAdsBudgetMetricsKey( countryCodes, budget );
+export const getAdsBudgetMetrics = (
+	state,
+	countryCodes,
+	budget,
+	advertisingSource
+) => {
+	const key = getAdsBudgetMetricsKey(
+		countryCodes,
+		budget,
+		advertisingSource
+	);
 	return state.ads.budgetMetrics[ key ] || null;
 };
 

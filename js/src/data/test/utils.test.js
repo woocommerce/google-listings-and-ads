@@ -7,6 +7,7 @@ import {
 	calculateDelta,
 	mapReportFieldsToPerformance,
 	getCountryCodesKey,
+	getAdsBudgetRecommendationsKey,
 	getAdsBudgetMetricsKey,
 	convertKeysFromSnakeCaseToCamelCase,
 	freeFields,
@@ -291,6 +292,39 @@ describe( 'getAdsBudgetMetricsKey', () => {
 		);
 		expect( getAdsBudgetMetricsKey( [ 'CA', 'JP', 'US' ], 99.99 ) ).toBe(
 			'ca_jp_us::99#99'
+		);
+	} );
+
+	it( 'should append the advertising source when given', () => {
+		expect( getAdsBudgetMetricsKey( [ 'US' ], 15, 'page' ) ).toBe(
+			'us::15::page'
+		);
+		expect(
+			getAdsBudgetMetricsKey( [ 'US', 'CA' ], 1.23, 'product' )
+		).toBe( 'us_ca::1#23::product' );
+	} );
+
+	it( 'should keep the key unchanged without an advertising source', () => {
+		expect( getAdsBudgetMetricsKey( [ 'US' ], 15, undefined ) ).toBe(
+			'us::15'
+		);
+	} );
+} );
+
+describe( 'getAdsBudgetRecommendationsKey', () => {
+	it( 'should match getCountryCodesKey without an advertising source', () => {
+		expect( getAdsBudgetRecommendationsKey( [ 'US', 'CA' ] ) ).toBe(
+			getCountryCodesKey( [ 'US', 'CA' ] )
+		);
+		expect( getAdsBudgetRecommendationsKey() ).toBe( '' );
+	} );
+
+	it( 'should give each advertising source its own key', () => {
+		expect( getAdsBudgetRecommendationsKey( [ 'US' ], 'page' ) ).toBe(
+			'us::page'
+		);
+		expect( getAdsBudgetRecommendationsKey( [ 'US' ], 'product' ) ).toBe(
+			'us::product'
 		);
 	} );
 } );

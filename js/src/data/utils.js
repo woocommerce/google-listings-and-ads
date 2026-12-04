@@ -227,16 +227,57 @@ export function getCountryCodesKey( countryCodes = [] ) {
 }
 
 /**
+ * Appends the advertising source to a key, when one is given.
+ *
+ * @param {string} key The key to append the advertising source to.
+ * @param {string} [advertisingSource] The advertising source, `product` or `page`.
+ * @return {string} The key, with `::{advertisingSource}` appended when given.
+ */
+function appendAdvertisingSource( key, advertisingSource ) {
+	return advertisingSource ? `${ key }::${ advertisingSource }` : key;
+}
+
+/**
+ * Generates a key for ads budget recommendations.
+ *
+ * Without an advertising source the key is the same as `getCountryCodesKey`,
+ * so callers that don't pass one keep sharing the same stored data.
+ *
+ * @since x.x.x
+ *
+ * @param {Array<CountryCode>} [countryCodes] An array of country code strings.
+ * @param {string} [advertisingSource] The advertising source, `product` or `page`.
+ * @return {string} A key for ads budget recommendations.
+ */
+export function getAdsBudgetRecommendationsKey(
+	countryCodes,
+	advertisingSource
+) {
+	return appendAdvertisingSource(
+		getCountryCodesKey( countryCodes ),
+		advertisingSource
+	);
+}
+
+/**
  * Generates a key for ads budget metrics.
  *
  * @param {Array<CountryCode>} countryCodes An array of country code strings.
  * @param {number} budget A daily budget.
+ * @param {string} [advertisingSource] The advertising source, `product` or `page`.
  * @return {string} A key for ads budget metrics.
  */
-export function getAdsBudgetMetricsKey( countryCodes, budget ) {
+export function getAdsBudgetMetricsKey(
+	countryCodes,
+	budget,
+	advertisingSource
+) {
 	const key = getCountryCodesKey( countryCodes );
 	const budgetString = budget.toString().replace( '.', '#' );
-	return `${ key }::${ budgetString }`;
+	return appendAdvertisingSource(
+		`${ key }::${ budgetString }`,
+		advertisingSource
+	);
 }
 
 /**
