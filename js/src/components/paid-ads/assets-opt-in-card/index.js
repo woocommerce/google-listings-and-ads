@@ -15,7 +15,7 @@ import './index.scss';
 
 const LABEL = (
 	<>
-		{ __( 'Add text, images, and videos', 'google-listings-and-ads' ) }
+		{ __( 'Add text, images, and videos', 'google-listings-and-ads' ) }{ ' ' }
 		<span className="gla-assets-opt-in-card__optional">
 			{ __( '(Optional)', 'google-listings-and-ads' ) }
 		</span>
@@ -42,7 +42,7 @@ export default function AssetsOptInCard() {
 	return (
 		<Section.Card className="gla-assets-opt-in-card">
 			<Section.Card.Body padding="medium">
-				<VerticalGapLayout size="large">
+				<VerticalGapLayout size="medium">
 					<CheckboxControl
 						{ ...inputProps }
 						label={ LABEL }

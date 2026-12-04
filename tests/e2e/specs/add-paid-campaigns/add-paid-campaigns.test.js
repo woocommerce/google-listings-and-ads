@@ -625,6 +625,9 @@ test.describe( 'Add paid campaign', () => {
 				};
 
 				test( 'Shows unticked with no notice', async () => {
+					await expect( getOptInCheckbox() ).toHaveAccessibleName(
+						'Add text, images, and videos (Optional)'
+					);
 					await expect( getOptInCheckbox() ).not.toBeChecked();
 					await expect( getOptInNotice() ).toBeHidden();
 				} );
