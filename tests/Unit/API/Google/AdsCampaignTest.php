@@ -703,9 +703,12 @@ class AdsCampaignTest extends UnitTest {
 
 		$this->generate_campaign_mutate_mock( 'update', self::TEST_CAMPAIGN_ID );
 
-		$this->transients->expects( $this->once() )
+		$this->transients->expects( $this->exactly( 2 ) )
 			->method( 'delete' )
-			->with( TransientsInterface::ADS_HIGHEST_SPEND_CAMPAIGN );
+			->withConsecutive(
+				[ TransientsInterface::ADS_SERVING_CAMPAIGN_COUNT ],
+				[ TransientsInterface::ADS_HIGHEST_SPEND_CAMPAIGN ]
+			);
 
 		$this->assertEquals(
 			self::TEST_CAMPAIGN_ID,

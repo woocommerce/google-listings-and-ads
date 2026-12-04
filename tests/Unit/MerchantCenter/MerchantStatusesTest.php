@@ -9,7 +9,6 @@ use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\MerchantIssueQuery;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Table\MerchantIssueTable;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantStatuses;
-use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\TargetAudience;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\TransientsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\Transients;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
@@ -86,7 +85,7 @@ class MerchantStatusesTest extends UnitTest {
 	private $container;
 	private $initial_mc_statuses;
 	private $merchant_issue_table;
-	private $target_audience;
+	private $market_service;
 
 	/** @var JobRepository $job_repository */
 	protected $job_repository;
@@ -110,7 +109,7 @@ class MerchantStatusesTest extends UnitTest {
 		$this->options                              = $this->createMock( OptionsInterface::class );
 
 		$this->merchant_issue_table = $this->createMock( MerchantIssueTable::class );
-		$this->target_audience      = $this->createMock( TargetAudience::class );
+		$this->market_service       = $this->createMock( MarketService::class );
 
 		$this->container = new Container();
 		$this->container->addShared( Merchant::class, $this->merchant );
@@ -122,7 +121,7 @@ class MerchantStatusesTest extends UnitTest {
 		$this->container->addShared( ProductMetaQueryHelper::class, $this->product_meta_query_helper );
 		$this->container->addShared( ProductHelper::class, $this->product_helper );
 		$this->container->addShared( MerchantIssueTable::class, $this->merchant_issue_table );
-		$this->container->addShared( TargetAudience::class, $this->target_audience );
+		$this->container->addShared( MarketService::class, $this->market_service );
 		$this->container->addShared( UpdateMerchantProductStatuses::class, $this->update_merchant_product_statuses_job );
 		$this->container->addShared( UpdateAllProducts::class, $this->update_all_product_job );
 		$this->container->addShared( DeleteAllProducts::class, $this->delete_all_product_job );
@@ -1388,6 +1387,42 @@ class MerchantStatusesTest extends UnitTest {
 					],
 				],
 				[
+					'name'                 => 'accounts/1/issues/mixed-severities',
+					'title'                => 'Mixed severities',
+					'severity'             => 'CRITICAL',
+					'impactedDestinations' => [
+						[
+							'reportingContext' => 'SHOPPING_ADS',
+							'impacts'          => [
+								[
+									'regionCode' => 'US',
+									'severity'   => 'CRITICAL',
+								],
+								[
+									'regionCode' => 'GB',
+									'severity'   => 'ERROR',
+								],
+							],
+						],
+					],
+				],
+				[
+					'name'                 => 'accounts/1/issues/critical-without-region',
+					'title'                => 'Critical without region',
+					'severity'             => 'CRITICAL',
+					'impactedDestinations' => [
+						[
+							'reportingContext' => 'FREE_LISTINGS',
+							'impacts'          => [ [ 'severity' => 'CRITICAL' ] ],
+						],
+					],
+				],
+				[
+					'name'     => 'accounts/1/issues/critical-no-destinations',
+					'title'    => 'Critical no destinations',
+					'severity' => 'CRITICAL',
+				],
+				[
 					'name'                 => 'accounts/1/issues/merchant-quality-low',
 					'title'                => 'Merchant quality low',
 					'severity'             => 'CRITICAL',
@@ -1411,10 +1446,13 @@ class MerchantStatusesTest extends UnitTest {
 
 		$this->assertSame(
 			[
-				$this->feed_account_issue( 'mixed_programs', 'error', [ 'CA', 'US' ] ),
-				$this->feed_account_issue( 'no_destinations', 'error', [] ),
+				$this->feed_account_issue( 'mixed_programs', 'error' ),
+				$this->feed_account_issue( 'no_destinations', 'error' ),
 				$this->feed_account_issue( 'no_impact_severity', 'critical', [ 'FR' ] ),
-				$this->feed_account_issue( 'merchant_quality_low', 'warning', [ 'US' ] ),
+				$this->feed_account_issue( 'mixed_severities', 'critical', [ 'US' ] ),
+				$this->feed_account_issue( 'critical_without_region', 'critical', [ '001' ] ),
+				$this->feed_account_issue( 'critical_no_destinations', 'critical', [ '001' ] ),
+				$this->feed_account_issue( 'merchant_quality_low', 'warning' ),
 			],
 			$stored( OptionsInterface::FEED_ISSUE_TRACKING )['account_issues']
 		);
@@ -2017,8 +2055,8 @@ class MerchantStatusesTest extends UnitTest {
 							],
 							'account_issues'       => [
 								$this->feed_account_issue( 'home_page_issue', 'critical', [ 'US' ] ),
-								$this->feed_account_issue( 'policy_enforcement', 'error', [ 'CA' ] ),
-								$this->feed_account_issue( 'merchant_quality_low', 'warning', [ 'US' ] ),
+								$this->feed_account_issue( 'policy_enforcement', 'error' ),
+								$this->feed_account_issue( 'merchant_quality_low', 'warning' ),
 							],
 						]
 					),
@@ -2062,7 +2100,7 @@ class MerchantStatusesTest extends UnitTest {
 				return [ 'presync_error_price' => 3 ];
 			}
 		);
-		$this->target_audience->method( 'get_target_countries' )->willReturn( [ 'US', 'CA' ] );
+		$this->market_service->method( 'get_all_countries' )->willReturn( [ 'US', 'CA' ] );
 
 		$expected_summary = [
 			'blocking_account_issue_count' => 2,
@@ -2122,7 +2160,7 @@ class MerchantStatusesTest extends UnitTest {
 		$this->merchant_issue_table->method( 'count_products_with_issues' )->willReturn( 0 );
 		$this->merchant_issue_table->method( 'get_account_issue_codes' )->willReturn( [] );
 		$this->merchant_issue_table->method( 'get_top_issue_codes' )->willReturn( [] );
-		$this->target_audience->method( 'get_target_countries' )->willReturn( [ 'US' ] );
+		$this->market_service->method( 'get_all_countries' )->willReturn( [ 'US' ] );
 
 		$saved = null;
 		$this->options->expects( $this->once() )
@@ -2363,10 +2401,10 @@ class MerchantStatusesTest extends UnitTest {
 	public function critical_coverage_provider(): array {
 		return [
 			'covers one of two targets'          => [ [ $this->feed_account_issue( 'a', 'critical', [ 'US' ] ) ], 'partial', 1 ],
-			'an empty country list covers all'   => [
+			'the World region beside a country'  => [
 				[
 					$this->feed_account_issue( 'a', 'critical', [ 'US' ] ),
-					$this->feed_account_issue( 'b', 'critical', [] ),
+					$this->feed_account_issue( 'b', 'critical', [ '001' ] ),
 				],
 				'yes',
 				2,
@@ -2382,8 +2420,61 @@ class MerchantStatusesTest extends UnitTest {
 				2,
 			],
 			'covers only other countries'        => [ [ $this->feed_account_issue( 'a', 'critical', [ 'GB' ] ) ], 'no', 1 ],
-			'no critical issues'                 => [ [ $this->feed_account_issue( 'a', 'error', [] ) ], 'no', 0 ],
+			'no critical issues'                 => [ [ $this->feed_account_issue( 'a', 'error' ) ], 'no', 0 ],
 		];
+	}
+
+	public function test_feed_summary_coverage_includes_secondary_market_countries() {
+		$summary = $this->complete_status_check_with_issue_details(
+			[
+				'account_issues'   => [ $this->feed_account_issue( 'a', 'critical', [ 'US', 'FR' ] ) ],
+				'target_countries' => [ 'US', 'FR' ],
+			]
+		);
+
+		$this->assertSame( 'yes', $summary['critical_covers_all_targets'] );
+	}
+
+	public function test_feed_summary_counts_coverage_only_where_an_issue_is_critical() {
+		$stored = $this->use_product_status_fakes( [] );
+		$this->product_meta_query_helper->method( 'get_all_values' )->willReturn( [] );
+		$this->product_meta_query_helper->method( 'count_products_by_value' )->willReturn( 0 );
+		$this->merchant_issue_table->method( 'count_products_with_issues' )->willReturn( 0 );
+		$this->merchant_issue_table->method( 'get_account_issue_codes' )->willReturn( [] );
+		$this->merchant_issue_table->method( 'get_top_issue_codes' )->willReturn( [] );
+		$this->market_service->method( 'get_all_countries' )->willReturn( [ 'US', 'GB' ] );
+		$this->mapi_account_issues_service->method( 'get_account_issues' )->willReturn(
+			[
+				[
+					'name'                 => 'accounts/1/issues/mixed-severities',
+					'title'                => 'Mixed severities',
+					'severity'             => 'CRITICAL',
+					'impactedDestinations' => [
+						[
+							'reportingContext' => 'SHOPPING_ADS',
+							'impacts'          => [
+								[
+									'regionCode' => 'US',
+									'severity'   => 'CRITICAL',
+								],
+								[
+									'regionCode' => 'GB',
+									'severity'   => 'ERROR',
+								],
+							],
+						],
+					],
+				],
+			]
+		);
+
+		$this->merchant_statuses->refresh_account_and_presync_issues();
+		$this->merchant_statuses->record_feed_issue_page( null, null );
+		$this->merchant_statuses->handle_complete_mc_statuses_fetching();
+
+		$summary = $stored( OptionsInterface::FEED_ISSUE_SUMMARY );
+		$this->assertSame( 1, $summary['critical_account_issue_count'] );
+		$this->assertSame( 'partial', $summary['critical_covers_all_targets'] );
 	}
 
 	public function test_feed_summary_lists_present_plugin_issue_codes() {
@@ -2458,7 +2549,7 @@ class MerchantStatusesTest extends UnitTest {
 		$summary = $this->complete_status_check_with_issue_details(
 			[
 				'account_issues'   => [ $this->feed_account_issue( 'a', 'critical', [ 'US' ] ) ],
-				'target_countries' => new Exception( 'Target audience failed' ),
+				'target_countries' => new Exception( 'Market countries failed' ),
 			]
 		);
 
@@ -2480,7 +2571,7 @@ class MerchantStatusesTest extends UnitTest {
 			],
 			$summary
 		);
-		$this->assertStringContainsString( 'Target audience failed', implode( "\n", $messages ) );
+		$this->assertStringContainsString( 'Market countries failed', implode( "\n", $messages ) );
 	}
 
 	public function test_delete_removes_feed_issue_summary() {
@@ -2944,9 +3035,9 @@ class MerchantStatusesTest extends UnitTest {
 		$this->merchant_issue_table->method( 'get_account_issue_codes' )->willReturn( $reads['filter_codes'] );
 		$this->merchant_issue_table->method( 'get_top_issue_codes' )->willReturn( $reads['presync_codes'] );
 		if ( $reads['target_countries'] instanceof Throwable ) {
-			$this->target_audience->method( 'get_target_countries' )->willThrowException( $reads['target_countries'] );
+			$this->market_service->method( 'get_all_countries' )->willThrowException( $reads['target_countries'] );
 		} else {
-			$this->target_audience->method( 'get_target_countries' )->willReturn( $reads['target_countries'] );
+			$this->market_service->method( 'get_all_countries' )->willReturn( $reads['target_countries'] );
 		}
 
 		$this->merchant_statuses->handle_complete_mc_statuses_fetching();
@@ -2977,17 +3068,17 @@ class MerchantStatusesTest extends UnitTest {
 	/**
 	 * Build a Shopping ads and free listings account issue as the feed issue tracking stores it.
 	 *
-	 * @param string   $code
-	 * @param string   $severity
-	 * @param string[] $applicable_countries
+	 * @param string        $code
+	 * @param string        $severity
+	 * @param string[]|null $critical_countries Countries where the issue is critical. Defaults to US for a critical issue, otherwise none.
 	 *
 	 * @return array
 	 */
-	protected function feed_account_issue( string $code, string $severity, array $applicable_countries = [ 'US' ] ): array {
+	protected function feed_account_issue( string $code, string $severity, ?array $critical_countries = null ): array {
 		return [
-			'code'                 => $code,
-			'severity'             => $severity,
-			'applicable_countries' => $applicable_countries,
+			'code'               => $code,
+			'severity'           => $severity,
+			'critical_countries' => $critical_countries ?? ( 'critical' === $severity ? [ 'US' ] : [] ),
 		];
 	}
 

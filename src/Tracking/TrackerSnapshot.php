@@ -51,22 +51,6 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	use PluginHelper;
 
 	/**
-	 * Issue codes and counts saved beside the feed issue counts, each validated on its own.
-	 *
-	 * @since x.x.x
-	 */
-	private const FEED_ISSUE_DETAIL_FIELDS = [
-		'feed_issue_summary_checked_at',
-		'approved_product_count',
-		'critical_account_issue_count',
-		'account_issue_codes',
-		'critical_covers_all_targets',
-		'plugin_issue_codes',
-		'top_product_issue_codes',
-		'top_presync_issue_codes',
-	];
-
-	/**
 	 * Hook extension tracker data into the WC tracker data.
 	 */
 	public function register(): void {
@@ -211,7 +195,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	 * @return array Values keyed by snapshot field name, each null when missing or invalid.
 	 */
 	private function get_feed_issue_details( bool $is_connected ): array {
-		$details = array_fill_keys( self::FEED_ISSUE_DETAIL_FIELDS, null );
+		$details = array_fill_keys( MerchantStatuses::FEED_ISSUE_DETAIL_FIELDS, null );
 
 		if ( ! $is_connected ) {
 			return $details;
@@ -222,7 +206,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 			return $details;
 		}
 
-		foreach ( self::FEED_ISSUE_DETAIL_FIELDS as $field ) {
+		foreach ( MerchantStatuses::FEED_ISSUE_DETAIL_FIELDS as $field ) {
 			if ( isset( $summary[ $field ] ) && $this->is_valid_feed_issue_detail( $field, $summary[ $field ] ) ) {
 				$details[ $field ] = $summary[ $field ];
 			}

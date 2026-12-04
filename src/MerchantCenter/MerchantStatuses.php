@@ -41,13 +41,13 @@ use WC_Product;
  *
  * ContainerAware used to retrieve
  * - JobRepository
+ * - MarketService
  * - Merchant
  * - MerchantCenterService
  * - MerchantIssueQuery
  * - MerchantIssueTable
  * - ProductHelper
  * - ProductRepository
- * - TargetAudience
  * - TransientsInterface
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter
@@ -111,6 +111,22 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	];
 
 	/**
+	 * Keys of the issue codes and counts saved beside FEED_ISSUE_SUMMARY_FIELDS when a status check completes.
+	 *
+	 * @since x.x.x
+	 */
+	public const FEED_ISSUE_DETAIL_FIELDS = [
+		'feed_issue_summary_checked_at',
+		'approved_product_count',
+		'critical_account_issue_count',
+		'account_issue_codes',
+		'critical_covers_all_targets',
+		'plugin_issue_codes',
+		'top_product_issue_codes',
+		'top_presync_issue_codes',
+	];
+
+	/**
 	 * GLA's own account issue codes, added through the `woocommerce_gla_custom_merchant_issues` filter,
 	 * that the feed issue summary reports when present. Codes other extensions add stay out.
 	 *
@@ -141,6 +157,13 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 		self::SEVERITY_ERROR => 2,
 		'critical'           => 3,
 	];
+
+	/**
+	 * CLDR region code for the World, which the Merchant API uses for an issue that applies to every country.
+	 *
+	 * @since x.x.x
+	 */
+	private const WORLD_REGION_CODE = '001';
 
 	/**
 	 * @var DateTime $cache_created_time For cache age operations.
@@ -653,10 +676,10 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 			$feed_impact = $this->get_feed_account_issue_impact( $issue );
 			if ( null !== $feed_impact ) {
 				$feed_account_issues[ $key ] = [
-					'code'                 => $this->account_issue_code( $issue['name'] ?? '' ),
-					'issue'                => $title,
-					'severity'             => $this->get_higher_account_issue_severity( $feed_account_issues[ $key ]['severity'] ?? '', $feed_impact['severity'] ),
-					'applicable_countries' => array_merge( $feed_account_issues[ $key ]['applicable_countries'] ?? [], $feed_impact['applicable_countries'] ),
+					'code'               => $this->account_issue_code( $issue['name'] ?? '' ),
+					'issue'              => $title,
+					'severity'           => $this->get_higher_account_issue_severity( $feed_account_issues[ $key ]['severity'] ?? '', $feed_impact['severity'] ),
+					'critical_countries' => array_merge( $feed_account_issues[ $key ]['critical_countries'] ?? [], $feed_impact['critical_countries'] ),
 				];
 			}
 
@@ -713,29 +736,35 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	}
 
 	/**
-	 * Get the severity and countries an account issue has for Shopping ads and free listings.
+	 * Get the severity an account issue has for Shopping ads and free listings, and the countries where it is critical.
 	 *
-	 * Only the impacted destinations in FEED_ISSUE_REPORTING_CONTEXTS count. An issue that lists no
-	 * destinations keeps its overall severity and applies to every country.
+	 * Only the impacted destinations in FEED_ISSUE_REPORTING_CONTEXTS count. A country is critical only
+	 * when its own impact is critical, so an issue that is critical in one country and an error in
+	 * another is critical in the first only. A critical impact with no country, or a critical issue
+	 * that lists no destinations, is critical in the World region (every country). When no impact
+	 * gives a severity, the issue's overall severity applies to every country its impacts list.
 	 *
 	 * @since x.x.x
 	 *
 	 * @param array $issue AccountIssue resource, decoded as an array.
 	 *
-	 * @return array|null `severity` and `applicable_countries`, or null when the issue impacts only other programs.
+	 * @return array|null `severity` and `critical_countries`, or null when the issue impacts only other programs.
 	 */
 	protected function get_feed_account_issue_impact( array $issue ): ?array {
 		$destinations = $issue['impactedDestinations'] ?? [];
 		if ( ! is_array( $destinations ) || empty( $destinations ) ) {
+			$severity = $this->account_issue_severity( (string) ( $issue['severity'] ?? '' ) );
+
 			return [
-				'severity'             => $this->account_issue_severity( (string) ( $issue['severity'] ?? '' ) ),
-				'applicable_countries' => [],
+				'severity'           => $severity,
+				'critical_countries' => 'critical' === $severity ? [ self::WORLD_REGION_CODE ] : [],
 			];
 		}
 
-		$is_feed_issue = false;
-		$severity      = '';
-		$countries     = [];
+		$is_feed_issue      = false;
+		$severity           = '';
+		$countries          = [];
+		$critical_countries = [];
 		foreach ( $destinations as $destination ) {
 			$context = $destination['reportingContext'] ?? null;
 			if ( null !== $context && ! in_array( $context, self::FEED_ISSUE_REPORTING_CONTEXTS, true ) ) {
@@ -744,11 +773,15 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 
 			$is_feed_issue = true;
 			foreach ( $destination['impacts'] ?? [] as $impact ) {
-				if ( ! empty( $impact['severity'] ) ) {
-					$severity = $this->get_higher_account_issue_severity( $severity, $this->account_issue_severity( (string) $impact['severity'] ) );
+				$impact_severity = empty( $impact['severity'] ) ? '' : $this->account_issue_severity( (string) $impact['severity'] );
+				$region          = empty( $impact['regionCode'] ) ? '' : $impact['regionCode'];
+
+				$severity = $this->get_higher_account_issue_severity( $severity, $impact_severity );
+				if ( '' !== $region ) {
+					$countries[] = $region;
 				}
-				if ( ! empty( $impact['regionCode'] ) ) {
-					$countries[] = $impact['regionCode'];
+				if ( 'critical' === $impact_severity ) {
+					$critical_countries[] = '' !== $region ? $region : self::WORLD_REGION_CODE;
 				}
 			}
 		}
@@ -757,9 +790,16 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 			return null;
 		}
 
+		if ( '' === $severity ) {
+			$severity = $this->account_issue_severity( (string) ( $issue['severity'] ?? '' ) );
+			if ( 'critical' === $severity ) {
+				$critical_countries = $countries ?: [ self::WORLD_REGION_CODE ];
+			}
+		}
+
 		return [
-			'severity'             => '' !== $severity ? $severity : $this->account_issue_severity( (string) ( $issue['severity'] ?? '' ) ),
-			'applicable_countries' => $countries,
+			'severity'           => $severity,
+			'critical_countries' => $critical_countries,
 		];
 	}
 
@@ -782,9 +822,9 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 *
 	 * @since x.x.x
 	 *
-	 * @param array $issue `code`, `issue`, `severity` and `applicable_countries`.
+	 * @param array $issue `code`, `issue`, `severity` and `critical_countries`.
 	 *
-	 * @return array `code`, `severity` and the sorted, unique `applicable_countries`.
+	 * @return array `code`, `severity` and the sorted, unique `critical_countries`, which is empty unless the severity is still critical.
 	 */
 	protected function finalize_feed_account_issue( array $issue ): array {
 		$overridden = $this->maybe_override_issue_values(
@@ -793,13 +833,13 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 				'action_url' => '',
 			]
 		);
-		$countries  = array_values( array_unique( $issue['applicable_countries'] ) );
+		$countries  = 'critical' === $overridden['severity'] ? array_values( array_unique( $issue['critical_countries'] ) ) : [];
 		sort( $countries );
 
 		return [
-			'code'                 => $issue['code'],
-			'severity'             => $overridden['severity'],
-			'applicable_countries' => $countries,
+			'code'               => $issue['code'],
+			'severity'           => $overridden['severity'],
+			'critical_countries' => $countries,
 		];
 	}
 
@@ -1529,19 +1569,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * @return array
 	 */
 	private function get_feed_issue_details( array $tracking, array $account_issues, MerchantIssueTable $issue_table ): array {
-		$details = array_fill_keys(
-			[
-				'feed_issue_summary_checked_at',
-				'approved_product_count',
-				'critical_account_issue_count',
-				'account_issue_codes',
-				'critical_covers_all_targets',
-				'plugin_issue_codes',
-				'top_product_issue_codes',
-				'top_presync_issue_codes',
-			],
-			null
-		);
+		$details = array_fill_keys( self::FEED_ISSUE_DETAIL_FIELDS, null );
 
 		try {
 			$details['feed_issue_summary_checked_at'] = time();
@@ -1631,7 +1659,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 *
 	 * @since x.x.x
 	 *
-	 * @param array[] $issues Issues with `code`, `severity` and `applicable_countries`, from get_feed_account_issue_impact().
+	 * @param array[] $issues Issues with `code`, `severity` and `critical_countries`, from finalize_feed_account_issue().
 	 *
 	 * @return array
 	 */
@@ -1658,10 +1686,9 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 
 			++$critical_count;
 
-			// An issue that lists no countries, or the CLDR "001" (World) region the Merchant API
-			// uses for account-wide issues, applies to every country.
-			$countries  = (array) $issue['applicable_countries'];
-			$covers_all = $covers_all || empty( $countries ) || in_array( '001', $countries, true );
+			// The World region means the issue is critical in every country.
+			$countries  = (array) $issue['critical_countries'];
+			$covers_all = $covers_all || in_array( self::WORLD_REGION_CODE, $countries, true );
 			foreach ( $countries as $country ) {
 				if ( is_string( $country ) ) {
 					$covered_countries[ $country ] = true;
@@ -1683,10 +1710,13 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * Get how much of the target countries the critical account issues cover.
 	 *
+	 * The target countries are those of every market that syncs products: the primary market's
+	 * target audience and each participating secondary market's country.
+	 *
 	 * @since x.x.x
 	 *
 	 * @param bool     $covers_all        Whether a critical issue applies to every country.
-	 * @param string[] $covered_countries Countries listed by the critical issues.
+	 * @param string[] $covered_countries Countries where the critical issues are critical.
 	 *
 	 * @return string 'yes' when every target country is covered, 'partial' when some are, otherwise 'no'.
 	 */
@@ -1699,9 +1729,9 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 			return 'no';
 		}
 
-		/** @var TargetAudience $target_audience */
-		$target_audience  = $this->container->get( TargetAudience::class );
-		$target_countries = array_unique( $target_audience->get_target_countries() );
+		/** @var MarketService $market_service */
+		$market_service   = $this->container->get( MarketService::class );
+		$target_countries = $market_service->get_all_countries();
 		$covered_targets  = array_intersect( $target_countries, $covered_countries );
 
 		if ( empty( $covered_targets ) ) {

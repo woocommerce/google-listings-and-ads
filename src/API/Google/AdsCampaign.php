@@ -448,7 +448,10 @@ class AdsCampaign implements ContainerAwareInterface, OptionsAwareInterface {
 				$operations[] = $this->edit_operation( $campaign_id, $campaign_fields );
 			}
 
-			$this->container->get( TransientsInterface::class )->delete( TransientsInterface::ADS_HIGHEST_SPEND_CAMPAIGN );
+			// A status change can start or stop a campaign serving.
+			$transients = $this->container->get( TransientsInterface::class );
+			$transients->delete( TransientsInterface::ADS_SERVING_CAMPAIGN_COUNT );
+			$transients->delete( TransientsInterface::ADS_HIGHEST_SPEND_CAMPAIGN );
 
 			if ( ! empty( $operations ) ) {
 				return $this->mutate( $operations ) ?: $campaign_id;

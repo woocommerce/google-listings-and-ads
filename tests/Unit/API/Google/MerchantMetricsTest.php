@@ -14,6 +14,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use DateTime;
 use Google\Ads\GoogleAds\V23\Common\Metrics as AdMetrics;
+use Google\Ads\GoogleAds\V23\Enums\CampaignServingStatusEnum\CampaignServingStatus;
 use Google\Ads\GoogleAds\V23\Resources\Campaign;
 use Google\Ads\GoogleAds\V23\Services\GoogleAdsRow;
 use Google\Ads\GoogleAds\V23\Services\Client\GoogleAdsServiceClient;
@@ -31,13 +32,6 @@ defined( 'ABSPATH' ) || exit;
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\API\Google
  */
 class MerchantMetricsTest extends UnitTest {
-
-	/**
-	 * Google Ads CampaignServingStatus values.
-	 * https://developers.google.com/google-ads/api/reference/rpc/v23/CampaignServingStatusEnum.CampaignServingStatus
-	 */
-	protected const SERVING_STATUS_SERVING = 2;
-	protected const SERVING_STATUS_ENDED   = 4;
 
 	/** @var MockObject|MerchantApiClient $mapi_client */
 	protected $mapi_client;
@@ -169,9 +163,9 @@ class MerchantMetricsTest extends UnitTest {
 		$this->options->method( 'get_ads_id' )->willReturn( 1 );
 		$this->mock_campaign_query(
 			[
-				[ CampaignStatus::ENABLED, self::SERVING_STATUS_SERVING ],
-				[ CampaignStatus::ENABLED, self::SERVING_STATUS_SERVING ],
-				[ CampaignStatus::ENABLED, self::SERVING_STATUS_ENDED ],
+				[ CampaignStatus::ENABLED, CampaignServingStatus::SERVING ],
+				[ CampaignStatus::ENABLED, CampaignServingStatus::SERVING ],
+				[ CampaignStatus::ENABLED, CampaignServingStatus::ENDED ],
 			]
 		);
 
@@ -183,9 +177,9 @@ class MerchantMetricsTest extends UnitTest {
 		$this->options->method( 'get_ads_id' )->willReturn( 1 );
 		$this->mock_campaign_query(
 			[
-				[ CampaignStatus::ENABLED, self::SERVING_STATUS_SERVING ],
-				[ CampaignStatus::ENABLED, self::SERVING_STATUS_SERVING ],
-				[ CampaignStatus::ENABLED, self::SERVING_STATUS_ENDED ],
+				[ CampaignStatus::ENABLED, CampaignServingStatus::SERVING ],
+				[ CampaignStatus::ENABLED, CampaignServingStatus::SERVING ],
+				[ CampaignStatus::ENABLED, CampaignServingStatus::ENDED ],
 			]
 		);
 
@@ -197,8 +191,8 @@ class MerchantMetricsTest extends UnitTest {
 		$this->options->method( 'get_ads_id' )->willReturn( 1 );
 		$this->mock_campaign_query(
 			[
-				[ CampaignStatus::PAUSED, self::SERVING_STATUS_SERVING ],
-				[ CampaignStatus::ENABLED, self::SERVING_STATUS_SERVING ],
+				[ CampaignStatus::PAUSED, CampaignServingStatus::SERVING ],
+				[ CampaignStatus::ENABLED, CampaignServingStatus::SERVING ],
 			]
 		);
 
@@ -219,9 +213,9 @@ class MerchantMetricsTest extends UnitTest {
 		$this->transients->set( TransientsInterface::ADS_CAMPAIGN_COUNT, 7, HOUR_IN_SECONDS );
 		$this->mock_campaign_query(
 			[
-				[ CampaignStatus::ENABLED, self::SERVING_STATUS_SERVING ],
-				[ CampaignStatus::ENABLED, self::SERVING_STATUS_SERVING ],
-				[ CampaignStatus::ENABLED, self::SERVING_STATUS_ENDED ],
+				[ CampaignStatus::ENABLED, CampaignServingStatus::SERVING ],
+				[ CampaignStatus::ENABLED, CampaignServingStatus::SERVING ],
+				[ CampaignStatus::ENABLED, CampaignServingStatus::ENDED ],
 			]
 		);
 
@@ -257,6 +251,15 @@ class MerchantMetricsTest extends UnitTest {
 		$this->assertSame( 0, $this->metrics->get_campaign_count() );
 
 		$this->assertNull( ( new Transients() )->get( TransientsInterface::ADS_SERVING_CAMPAIGN_COUNT ) );
+	}
+
+	public function test_get_serving_campaign_count_does_not_query_again_after_campaign_count_query_failed() {
+		$this->options->method( 'get_ads_id' )->willReturn( 1 );
+		// The query mock allows only one search.
+		$this->mock_campaign_query_exception();
+
+		$this->assertSame( 0, $this->metrics->get_campaign_count() );
+		$this->assertNull( $this->metrics->get_serving_campaign_count() );
 	}
 
 	/**

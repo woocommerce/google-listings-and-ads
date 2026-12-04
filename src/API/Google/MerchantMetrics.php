@@ -14,6 +14,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Options\TransientsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
 use DateTime;
 use Exception;
+use Google\Ads\GoogleAds\V23\Enums\CampaignServingStatusEnum\CampaignServingStatus;
 use Google\Ads\GoogleAds\V23\Services\GoogleAdsRow;
 use Google\ApiCore\PagedListResponse;
 
@@ -52,18 +53,14 @@ class MerchantMetrics implements OptionsAwareInterface {
 	 */
 	protected $transients;
 
-	protected const MAX_QUERY_START_DATE = '2020-01-01';
-
 	/**
-	 * Google Ads CampaignServingStatus value for a campaign that is serving.
+	 * Whether the campaign count query failed earlier in this request, so it isn't run again.
 	 *
-	 * Kept as a local value because the build prunes Google Ads enum classes that src/ does not
-	 * import (bin/GoogleAdsCleanupServices.php), so the CampaignServingStatus enum is not vendored.
-	 * https://developers.google.com/google-ads/api/reference/rpc/v23/CampaignServingStatusEnum.CampaignServingStatus
-	 *
-	 * @since x.x.x
+	 * @var bool
 	 */
-	private const CAMPAIGN_SERVING_STATUS_SERVING = 2;
+	private $campaign_query_failed = false;
+
+	protected const MAX_QUERY_START_DATE = '2020-01-01';
 
 	/**
 	 * MerchantMetrics constructor.
@@ -268,9 +265,13 @@ class MerchantMetrics implements OptionsAwareInterface {
 	 *     @type int $serving Number of enabled campaigns whose serving status is SERVING.
 	 * }
 	 *
-	 * @throws Exception When the campaign query fails. Nothing is cached in that case.
+	 * @throws Exception When the campaign query fails, or already failed in this request. Nothing is cached in that case.
 	 */
 	private function query_campaign_counts(): array {
+		if ( $this->campaign_query_failed ) {
+			throw new Exception( 'The campaign count query already failed in this request.' );
+		}
+
 		$query = ( new AdsCampaignQuery() )->set_client( $this->ads_client, $this->options->get_ads_id() );
 		$query->add_columns( [ 'campaign.serving_status' ] );
 		$query->where( 'campaign.status', 'REMOVED', '!=' );
@@ -278,17 +279,22 @@ class MerchantMetrics implements OptionsAwareInterface {
 		$total   = 0;
 		$serving = 0;
 
-		// Iterate through all paged results (total results count is not set).
-		foreach ( $query->get_results()->iterateAllElements() as $row ) {
-			++$total;
+		try {
+			// Iterate through all paged results (total results count is not set).
+			foreach ( $query->get_results()->iterateAllElements() as $row ) {
+				++$total;
 
-			$campaign = $row->getCampaign();
-			if (
-				CampaignStatus::ENABLED === CampaignStatus::label( $campaign->getStatus() ) &&
-				self::CAMPAIGN_SERVING_STATUS_SERVING === $campaign->getServingStatus()
-			) {
-				++$serving;
+				$campaign = $row->getCampaign();
+				if (
+					CampaignStatus::ENABLED === CampaignStatus::label( $campaign->getStatus() ) &&
+					CampaignServingStatus::SERVING === $campaign->getServingStatus()
+				) {
+					++$serving;
+				}
 			}
+		} catch ( Exception $e ) {
+			$this->campaign_query_failed = true;
+			throw $e;
 		}
 
 		$this->transients->set( TransientsInterface::ADS_CAMPAIGN_COUNT, $total, HOUR_IN_SECONDS * 12 );
