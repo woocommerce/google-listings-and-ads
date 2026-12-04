@@ -141,170 +141,32 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 == Changelog ==
 
 = 3.12.0 - 2026-12-04 =
-* Add - Add / GOOWOO-1274 Remove GTM Snippet Toggle.
-* Add - Add / GOOWOO-886 Organic Search Reports Endpoint.
-* Add - Add Search Console connection notification.
-* Add - Adds Bulgaria (BG) to the list of countries supported by Google Merchant Center.
-* Add - Automatically disable the plugin's native Google Ads conversion tag when the connected Google Tag Manager container already tracks the same conversion, instead of withholding the plugin's own GTM snippet.
-* Add - Disconnecting Google Search Console now actually stays disconnected instead of silently reconnecting on the next page load.
-* Add - e2e test coverage for the Google Tag Manager connection flow.
-* Add - Enable Enhanced Conversions when clicking "Enable Feature" from the Marketing Overview notifications, before redirecting to Settings.
-* Add - GOOWOO-1003: Add a Settings toggle for GTM snippet injection.
-* Add - GOOWOO-1021: Default GTM snippet off on a Google Ads conflict.
-* Add - GOOWOO-1022: Refresh-page notice after creating GTM container.
-* Add - GOOWOO-1172: Show ampersands in Top product pages names.
-* Add - GOOWOO-1174: Show latest Search Console data date as Last updated.
-* Add - GOOWOO-885: Add the Organic search tab to Reports.
-* Add - GOOWOO-885: Show a connect prompt on the Organic search tab.
-* Add - GOOWOO-887: Add the Organic Overview tile to the Organic search tab.
-* Add - GOOWOO-888: Add top search queries report for Search Console.
-* Add - GOOWOO-889: Add top product pages data source.
-* Add - GOOWOO-890: Add the top product pages table to Organic search.
-* Add - GOOWOO-891: Add top store pages data source for Search Console.
-* Add - GOOWOO-892: Add the Top store pages table.
-* Add - GOOWOO-893 Track Organic Search report visits and confirm CTA click tracking.
-* Add - GOOWOO-950, GOOWOO-951: Track Tag Manager connection events.
-* Add - Improve `useApiFetchCallback` with stable callback references and safer call-time option overwrites.
+* Add - Connect Google Search Console and see organic Google Search performance in a new Organic search tab under Reports, with an overview and top search queries, product pages and store pages.
+* Add - Connect Google Tag Manager, create or select a container from the plugin, and add its snippet to the storefront with `view_item`, `add_to_cart` and `purchase` events in the data layer. When the container already tracks the same Google Ads conversion, the plugin's own conversion tag turns off automatically.
+* Add - Bulgaria, Cyprus, Estonia, Latvia, Lithuania, Luxembourg, Malta and Slovenia to the Google Merchant Center supported countries.
+* Add - Notice on the product Inventory tab when a product on backorder has no Google availability date set.
 * Add - Issue codes, approved product count, and Ads serving/billing status to the WC Tracker snapshot, and count only Shopping ads and free listings issues and product statuses in its feed issue counts.
-* Add - N/A - Dev updates onliny.
-* Add - N/A - Not a develop merge.
-* Add - refactor(gtm-account-card): inline connect/select-container hooks.
-* Add - Show success/error feedback and disable options while saving the shipping rate method in Settings.
-* Add - Track Search Console connection adoption via a Tracks event and the WC Tracker snapshot.
-* Dev - Replace the CES prompt notice workaround with a plugin-owned notice.
-* Fix - 🤖 Generated with [Claude Code](https://claude.com/claude-code).
-* Fix - Add backend connection support for Google Tag Manager account and container selection.
-* Fix - Add Cyprus, Estonia, Latvia, Lithuania, Luxembourg, Malta, and Slovenia to the Google Merchant Center supported countries list.
-* Fix - Address Search Console PR review feedback.
-* Fix - Automatically inject the Google Tag Manager container snippet on the storefront once a container is connected, and remove it on disconnect.
-* Fix - Bring Latest Develop Branch Efforts into Google Search Console Epic.
-* Fix - changelog: none - this PR targets the `feature/google-tag-manager` epic branch, not `develop`.
-* Fix - Chore / Merge Develop Into Google Tag Manager Epic Feature Branch.
-* Fix - Chore / Merge Develop Into Search Console Epic Feature Branch.
-* Fix - chore: merge develop into Google Search Console epic.
-* Fix - chore: merge develop into Google Tag Manager epic.
+* Tweak - Rename the Marketing > Google for WooCommerce menu item to Marketing > Google.
+* Tweak - Enable Enhanced Conversions when clicking "Enable Feature" from the Marketing Overview notifications, before redirecting to Settings.
+* Tweak - Show success/error feedback and disable options while saving the shipping rate method in Settings.
 * Fix - Delete products with legacy Merchant Center IDs when a language is removed from a market.
 * Fix - Fatal error on the order received page when a theme or plugin passes the order ID as a string.
-* Fix - Fix / GOOWOO-1007 Disconnect Reports "Incomplete" Instead of "Disconnected".
-* Fix - Fix / GOOWOO-1024 Reinstate Account Wrapper for GSC Deep Link.
-* Fix - Fix / GOOWOO-1033 Cancelled Reconnect Restores Old Account.
-* Fix - Fix / GOOWOO-1045 Create New Property Silent Create.
-* Fix - Fix / GOOWOO-1047 Stale Properties After Create.
-* Fix - Fix / GOOWOO-1131 Non Usable Property Selectable.
-* Fix - Fix / GOOWOO-881 - GSC Page Aggregation Type.
-* Fix - Fix / GOOWOO-881 - GSC Report Dimensions Mock Data.
-* Fix - Fix: Correct Search Console's connect, status, and disconnect flow to match Woo's real shared connection mechanism, and stop disconnect from risking the Merchant Center/Ads connection.
-* Fix - fix(gsc): flatten store state, rename match type, polish select UI.
-* Fix - fix(search-console): Hide Create New Property When An Exact Match Is Selectable.
-* Fix - Fix/ GOOWOO-1033 Cancelled Reconnect Restores Old Account - Followup.
-* Fix - Fixed an issue where connecting Google Tag Manager could get stuck on container selection before an account was chosen.
-* Fix - Fixed an issue where selecting a verified Search Console Domain property would fail to save.
 * Fix - Google Ads tracking errors on stores with a comma decimal separator locale.
-* Fix - Google Tag Manager add_to_cart data layer events now include the product's category, matching view_item and purchase.
-* Fix - Google Tag Manager's data layer events and container selection no longer depend on Google Ads conversion tracking being configured.
-* Fix - Google Tag Manager's default consent signal now publishes for a Tag Manager-only connection, and `add_to_cart` data layer events survive an Ads click-tracking failure of any kind.
-* Fix - Google Tag Manager's outbound account links now open under the connected Google account instead of the browser's default.
-* Fix - GOOWOO-1002: Ads-conversion duplicate-tracking notice on GTM card.
-* Fix - GOOWOO-1009: E2E test coverage for Google Search Console.
-* Fix - GOOWOO-1009: Fix search-console property-selection test mocks.
-* Fix - GOOWOO-1020: Fix return URL for search console to accounts page.
-* Fix - GOOWOO-1026: Show Action needed badge for pending property choice.
-* Fix - GOOWOO-1027, GOOWOO-1028: Link Organic Search report externally.
-* Fix - GOOWOO-1043: fix scrollIntoView `block` settings to vertically center the container.
-* Fix - GOOWOO-1043: Scroll Search Console card into view after connect.
-* Fix - GOOWOO-1044: Fix Disconnect all not disconnecting GSC property.
-* Fix - GOOWOO-1046: Make GSC notice dismissible and label property dropdown.
-* Fix - GOOWOO-1053: Scroll GTM card into view after connect.
-* Fix - GOOWOO-1053: Scroll to GTM card on OAuth return in any connection state.
-* Fix - GOOWOO-1065: Keep GTM connect/save loading through account refresh.
-* Fix - GOOWOO-1106: Account-aware GTM "Create new container" link.
-* Fix - GOOWOO-1108: Open GTM account creation page under connected account.
-* Fix - GOOWOO-1117: Scroll to Search Console card on connect-flow arrival.
-* Fix - GOOWOO-1127: Use FocusableAccountCard for the Google Tag Manager account card.
-* Fix - GOOWOO-1128: Create a GTM container from a modal in the plugin.
-* Fix - GOOWOO-1128: Read-only GTM connection improvements and apply review feedback.
-* Fix - GOOWOO-1148: Keep the Google Tag Manager snippet on when a conflict is found after connection.
-* Fix - GOOWOO-1150: Send product names and categories to Tag Manager and Google Ads as plain text.
-* Fix - GOOWOO-1151: Explain a refused container creation on the Google Tag Manager card.
-* Fix - GOOWOO-1152: Track the Google Tag Manager snippet toggle, snippet usage and container conflicts.
-* Fix - GOOWOO-1153: Confirm when the Google Tag Manager snippet is added to the site.
-* Fix - GOOWOO-1170: Keep the Search Console notification dismissed.
-* Fix - GOOWOO-1171: Register the Search Console connected Tracks event.
-* Fix - GOOWOO-1173: Open Organic search report from Search Console card.
-* Fix - GOOWOO-1175: Name the Shop and home pages in Top store pages.
-* Fix - GOOWOO-1240: Explain why the overview skips last updated.
-* Fix - GOOWOO-1241: Cache the organic search overview on the server.
-* Fix - GOOWOO-1242: Validate the report date range in the base controller.
-* Fix - GOOWOO-1243: Return only the fields each report route uses.
-* Fix - GOOWOO-1255: Let merchants verify their site from the Search Console card.
-* Fix - GOOWOO-1256: Keep a created Search Console property connected.
-* Fix - GOOWOO-1273: Re-check Search Console status on the Organic search tab.
-* Fix - GOOWOO-881: Add test proxy endpoints for Google Search Console.
-* Fix - GOOWOO-883: Add Search Console connect flow account card.
-* Fix - GOOWOO-916: Add disconnect action to Search Console account card.
-* Fix - GOOWOO-924: Add the Allow-access scope-grant card.
-* Fix - GOOWOO-924: Connect Google Tag Manager account and container.
-* Fix - GOOWOO-928: Add CTA to create a new GTM container.
-* Fix - GOOWOO-932: Create a GTM container from the plugin backend.
-* Fix - GOOWOO-942: Connect Search Console.
-* Fix - GOOWOO-949: Add mock endpoints for Google Tag Manager.
-* Fix - GOOWOO-952: Add the GTM connection-failed error notice.
-* Fix - GOOWOO-968: Search Console property-selection loading & save UX.
+* Fix - `gtag is not defined` error from the Google Ads tag when Google Analytics for WooCommerce is set up but its script is not on the page.
+* Fix - Send product names and categories to Google Ads as plain text.
 * Fix - Hide Google Ads and Merchant Center notifications on the Marketing Overview after disconnecting the accounts.
-* Fix - Let merchants connect Google Search Console and see their organic Google Search performance in a new Organic search report.
-* Fix - Let merchants connect Google Tag Manager and send product view, add to cart and purchase events to the data layer.
-* Fix - Load the WP Consent API bridge and print the `gtag()` shim and consent default on Tag Manager stores and when Google Analytics for WooCommerce's script is missing.
-* Fix - Merge develop into feature/google-tag-manager.
-* Fix - Merge develop into the Google Search Console epic branch.
-* Fix - Merge develop into the Google Tag Manager epic branch.
-* Fix - Merge Latest Develop Branch Into Google Search Console Epic Branch.
-* Fix - Mock Merchant API report requests in the test proxy.
-* Fix - N/A - dev-tooling only, no user-facing or plugin-behavior change.
-* Fix - N/A - Not a develop merge.
-* Fix - N/A - this PR targets `feature/google-search-console`, not `develop`.
-* Fix - N/A - this PR targets `feature/google-tag-manager`, not `develop`.
-* Fix - N/A - this PR targets `feature/google-tag-manager`, not `develop`.
-* Fix - N/A - this PR targets `feature/google-tag-manager`, not `develop`.
-* Fix - Notice on the product Inventory tab when a product on backorder has no Google availability date set.
-* Fix - Point the Search Console API client at Woo's confirmed live Connect Server endpoint instead of the placeholder mock path.
-* Fix - Prevent the coupons-not-synced notification evaluator from scanning the entire coupon catalog by bounding the paged scan and ordering it deterministically.
-* Fix - Publish `view_item`, `add_to_cart`, and `purchase` events to the GTM data layer in GA4 ecommerce schema, alongside the plugin's existing Ads conversion tracking.
-* Fix - Realign In Flight Branch `feature/GOOWOO-949-mock-endpoints-for-gtm` with Latest `develop` Branch.
-* Fix - Realign In-Flight Epic branch `feature/google-tag-manager` with Latest `develop` Branch.
-* Fix - refactor(gtm): drive connection error from error-slots state.
+* Fix - Prevent the coupons-not-synced notification from scanning the entire coupon catalog.
 * Fix - Remove deleted products from Merchant Center on sites using the Norwegian Bokmål (nb_NO) locale.
-* Fix - Remove the Search Console settings event from the ESLint event list.
-* Fix - Remove unused MapiProductsService::get() and get_many().
-* Fix - Rename report availability and split the report tracking constants.
-* Fix - Rename the Marketing > Google for WooCommerce menu item to Marketing > Google.
-* Fix - Replace `AppButtonModalTrigger` component with a `useToggle` hook to make modal open/close state explicit at each call site.
-* Fix - Search Console no longer silently auto-connects or "creates" a property when an existing one only partially matches the store - the merchant now confirms domain or parent-path matches explicitly, and "Create new property" always creates a genuinely new property.
-* Fix - Search Console no longer treats an `http://` property as matching an `https://` store (or vice versa) when auto-connecting or listing candidate properties.
-* Fix - Search Console now suggests the connected Google account when granting access, reducing the chance of connecting under the wrong account.
-* Fix - Search Console properly detects and reports when a connected property has been deleted or is no longer accessible, and lets the merchant pick or create a replacement without disconnecting first.
-* Fix - Search Console properties are now actually verified, not just assumed verified, when auto-resolved for an already-verified Google account.
-* Fix - Search Console property matching, silent creation, site-ownership verification, the REST actions for a merchant to submit a property choice or trigger verification, a signal for the frontend to show a one-time success notice on auto-resolved connections, and the connected property's link, completing the connection flow.
-* Fix - Show a loading spinner on the Google Tag Manager account card while accounts load.
 * Fix - Show products already missing from Merchant Center apart from errors when deleting all synced products on the connection test page.
 * Fix - Stop retrying a Merchant Center data source that Google rejects on every product sync, so the rest of a multilingual store's markets keep syncing.
 * Fix - Sync products whose image file names contain symbols such as ™, ’ or €, instead of skipping them with an invalid image name error.
 * Fix - Sync shipping rates from the WooCommerce "Rest of the World" zone to Google Merchant Center for countries no other shipping zone covers.
 * Fix - Sync translated products to Merchant Center from background jobs on WPML sites.
-* Fix - Test proxy: keep encoded paths and match page URLs to the tested site.
-* Fix - The connected Search Console account's link now opens under the correct Google account instead of whichever one happens to be active in the browser.
-* Fix - Update Google Search Console Epic Branch with Latest Develop Code.
-* Fix - Update Google Tag Manager Epic Branch with Latest Develop Code.
-* Fix - Update GTM Epic Branch With Latest `develop` Branch.
-* Fix - Update transitive npm dependencies to resolve Dependabot security alerts.
-* Tweak - 🤖 Generated with [Claude Code](https://claude.com/claude-code).
-* Tweak - GOOWOO-1055: add label to account dropdown.
-* Update - GOOWOO-889: Add 120 product pages to the Search Console test proxy.
-* Update - Merge develop into feature/google-search-console.
-* Update - Merge develop into feature/google-search-console.
-* Update - Merge develop into the Google Tag Manager branch.
-* Update - N/A - internal merge/realignment, not a develop release PR.
-* Update - N/A - internal merge/realignment, not a develop release PR.
-* Update - Update / Merge Develop Into Google Search Console Epic Branch.
+* Dev - Replace the CES prompt notice workaround with a plugin-owned notice.
+* Dev - Improve `useApiFetchCallback` with stable callback references and safer call-time option overwrites.
+* Dev - Replace the `AppButtonModalTrigger` component with a `useToggle` hook.
+* Dev - Remove unused `MapiProductsService::get()` and `get_many()`.
+* Dev - Update transitive npm dependencies to resolve Dependabot security alerts.
 
 = 3.11.1 - 2026-12-03 =
 * Fix - Security improvements.
