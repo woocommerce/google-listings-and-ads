@@ -24,10 +24,9 @@ import CampaignAssetsForm from '~/components/paid-ads/campaign-assets-form';
 import AdsCampaign from '~/components/paid-ads/ads-campaign';
 import ContinueButton from '~/components/paid-ads/continue-button';
 import AppSpinner from '~/components/app-spinner';
-import AssetGroup, {
-	ACTION_SUBMIT_CAMPAIGN_AND_ASSETS,
-} from '~/components/paid-ads/asset-group';
+import AssetGroup from '~/components/paid-ads/asset-group';
 import {
+	ASSET_GROUP_KEY,
 	CAMPAIGN_STEP as STEP,
 	CAMPAIGN_STEP_NUMBER_MAP as STEP_NUMBER_MAP,
 	CAMPAIGN_TYPE_PMAX,
@@ -165,8 +164,17 @@ const EditPaidAdsCampaign = () => {
 		setStep( nextStep );
 	};
 
+	// Nothing stores the opt-in, so a campaign counts as having text, images and videos when its
+	// asset group has a Final URL. A product campaign can have an asset group without one.
+	const hasCreativeAssets = Boolean(
+		assetEntityGroup?.[ ASSET_GROUP_KEY.FINAL_URL ]
+	);
+
 	const handleOnChange = ( value, allValues ) => {
 		const isAmountChanged = allValues.dailyBudget !== campaign.amount;
+		// Compared trimmed, as the endpoint trims the name before saving it.
+		const isNameChanged =
+			allValues.campaignName?.trim() !== campaign.name?.trim();
 
 		const isDisplayUrlPathChanged =
 			!! assetEntityGroup &&
@@ -180,26 +188,34 @@ const EditPaidAdsCampaign = () => {
 			diffAssetOperations( assetEntityGroup, allValues ).length > 0;
 
 		const hasChange =
-			isAmountChanged || isDisplayUrlPathChanged || hasAssetOperations;
+			isAmountChanged ||
+			isNameChanged ||
+			isDisplayUrlPathChanged ||
+			hasAssetOperations;
 
 		setDidChange( hasChange );
 	};
 
 	const handleSubmit = async ( values, enhancer ) => {
-		const { action } = enhancer.submitter.dataset;
 		const {
 			dailyBudget: amount,
+			campaignName: name,
+			includeCreativeAssets,
 			hasConfirmedEuPoliticalContent:
 				eu_political_advertising_confirmation,
 		} = values;
 		setIsSubmit( true );
 		try {
+			// The advertising source can't change, so it's never sent.
 			await updateAdsCampaign( campaign.id, {
 				amount,
+				name,
 				eu_political_advertising_confirmation,
 			} );
 
-			if ( action === ACTION_SUBMIT_CAMPAIGN_AND_ASSETS ) {
+			// The opt-in is only off for a campaign without assets, because a
+			// campaign can't drop its assets.
+			if ( includeCreativeAssets ) {
 				let existingAssetEntityGroup = assetEntityGroup;
 
 				if ( ! existingAssetEntityGroup ) {
@@ -215,15 +231,15 @@ const EditPaidAdsCampaign = () => {
 
 				await updateCampaignAssetGroup( assetGroupId, body );
 				invalidateResolvedAssetEntityGroups();
-
-				createNotice(
-					'success',
-					__(
-						'You’ve successfully updated your campaign!',
-						'google-listings-and-ads'
-					)
-				);
 			}
+
+			createNotice(
+				'success',
+				__(
+					'You’ve successfully updated your campaign!',
+					'google-listings-and-ads'
+				)
+			);
 		} catch ( e ) {
 			handleEuPoliticalDeclarationError( e );
 			setIsSubmit( false );
@@ -252,6 +268,12 @@ const EditPaidAdsCampaign = () => {
 					currentAmount: campaign.amount,
 					hasConfirmedEuPoliticalContent:
 						campaign.eu_political_advertising_confirmation,
+					campaignName: campaign.name,
+					// Left out when the campaign has no source, so the form default applies.
+					...( campaign.advertising_source && {
+						advertisingSource: campaign.advertising_source,
+					} ),
+					includeCreativeAssets: hasCreativeAssets,
 				} }
 				countryCodes={ campaign.displayCountries }
 				assetEntityGroup={ assetEntityGroup }
