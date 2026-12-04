@@ -47,6 +47,7 @@ class DebugLoggerTest extends UnitTest {
 			'Ads client exception'               => [ 'woocommerce_gla_ads_client_exception', 'log_exception' ],
 			'Site Verification client exception' => [ 'woocommerce_gla_sv_client_exception', 'log_exception' ],
 			'Business Profile client exception'  => [ 'woocommerce_gla_business_profile_client_exception', 'log_exception' ],
+			'Tag Manager client exception'       => [ 'woocommerce_gla_tag_manager_client_exception', 'log_exception' ],
 			'Guzzle client exception'            => [ 'woocommerce_gla_guzzle_client_exception', 'log_exception' ],
 			'Guzzle invalid response'            => [ 'woocommerce_gla_guzzle_invalid_response', 'log_response' ],
 		];

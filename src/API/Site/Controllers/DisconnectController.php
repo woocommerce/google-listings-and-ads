@@ -64,10 +64,12 @@ class DisconnectController extends BaseController {
 			$endpoints = [
 				'ads/connection',
 				'mc/connection',
+				'tag-manager/connection',
 				'google/connect',
 				'jetpack/connect',
 				'youtube/connection',
 				'business-profile/connection',
+				'search-console/connection',
 				'google/onboarding/complete',
 			];
 

@@ -22,4 +22,6 @@ export const ERROR_SLOTS = {
 	GOOGLE_ADS_CONNECTION_ERROR_SLOT: 'setup-ads-google_ads_connection',
 	GOOGLE_BUSINESS_PROFILE_CONNECTION_ERROR_SLOT:
 		'settings-business-profile-google_business_profile_connection',
+	GOOGLE_TAG_MANAGER_CONNECTION_ERROR_SLOT:
+		'settings-tag-manager-google_tag_manager_connection',
 };
