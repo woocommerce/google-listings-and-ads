@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\API\BusinessPro
 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\Connection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\LocationService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection as GoogleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Client;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Exception\ConnectException;
@@ -71,6 +72,29 @@ class ConnectionTest extends UnitTest {
 		$stack         = HandlerStack::create( new MockHandler( $responses ) );
 		$stack->push( Middleware::history( $this->history ) );
 		$this->container->add( Client::class, new Client( [ 'handler' => $stack ] ) );
+	}
+
+	public function test_get_scopes_returns_the_scopes_it_adds_to_the_shared_connection() {
+		$this->assertSame( [ Connection::SCOPE_BUSINESS_PROFILE ], $this->connection->get_scopes() );
+	}
+
+	public function test_connect_keeps_the_scopes_already_granted_to_other_features() {
+		$granted_scopes = [
+			'https://www.googleapis.com/auth/tagmanager.readonly',
+			'https://www.googleapis.com/auth/webmasters',
+		];
+		$google         = $this->createMock( GoogleConnection::class );
+		$google->method( 'get_granted_feature_scopes' )->willReturn( $granted_scopes );
+		$this->container->add( GoogleConnection::class, $google );
+
+		$this->queue_guzzle_responses(
+			new Response( 200, [], wp_json_encode( [ 'oauthUrl' => 'https://accounts.google.com/o/oauth2/auth' ] ) )
+		);
+
+		$this->connection->connect( 'https://example.com/return' );
+
+		$body = json_decode( (string) $this->history[0]['request']->getBody(), true );
+		$this->assertSame( array_merge( [ Connection::SCOPE_BUSINESS_PROFILE ], $granted_scopes ), $body['additionalScopes'] );
 	}
 
 	public function test_connect_returns_oauth_url_on_success() {

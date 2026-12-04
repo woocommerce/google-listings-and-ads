@@ -342,7 +342,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( MerchantAccountService::class, MerchantAccountState::class );
 		$this->share_with_tags( YouTubeConnection::class );
 		$this->share( LocationService::class, AccountManagementApiClient::class, BusinessInformationApiClient::class, VerificationsApiClient::class );
-		$this->share( BusinessProfileConnection::class, LocationService::class );
+		$this->share_with_tags( BusinessProfileConnection::class, LocationService::class );
 		$this->share_with_tags( LocalPostImageService::class );
 		$this->share_with_tags( LocalPostService::class, BusinessProfileApiClient::class, WP::class, ISOUtility::class, LocalPostImageService::class, LocationService::class, WPML::class );
 		$this->share_with_tags( PostDeleteTrigger::class, LocalPostService::class, JobRepository::class );

@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\DependencyManagement;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\Connection as BusinessProfileConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ScopesInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as SearchConsoleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
@@ -80,6 +81,7 @@ class CoreServiceProviderTest extends ContainerAwareUnitTest {
 
 		$feature_classes = array_map( 'get_class', $this->container->get( ScopesInterface::class ) );
 
+		$this->assertContains( BusinessProfileConnection::class, $feature_classes );
 		$this->assertContains( SearchConsoleConnection::class, $feature_classes );
 		$this->assertContains( TagManagerConnection::class, $feature_classes );
 	}

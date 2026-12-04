@@ -4,6 +4,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\GrantedScopesTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ScopesInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Client;
@@ -20,9 +22,10 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile
  */
-class Connection implements ContainerAwareInterface {
+class Connection implements ScopesInterface, ContainerAwareInterface {
 
 	use ContainerAwareTrait;
+	use GrantedScopesTrait;
 
 	/** @var string A location is connected. */
 	public const STATUS_CONNECTED = 'connected';
@@ -51,10 +54,21 @@ class Connection implements ContainerAwareInterface {
 	}
 
 	/**
+	 * Get the scopes this feature adds to the shared Google connection.
+	 *
+	 * @return string[] The `business.manage` scope.
+	 */
+	public function get_scopes(): array {
+		return [ self::SCOPE_BUSINESS_PROFILE ];
+	}
+
+	/**
 	 * Get the connection URL for performing a connection redirect.
 	 *
 	 * Business Profile has no OAuth connection of its own. It asks for its scope
-	 * on the shared Google connection that Merchant Center and Ads already use.
+	 * on the shared Google connection that Merchant Center and Ads already use,
+	 * and asks again for the other features' scopes that are already granted, so
+	 * they keep their access.
 	 *
 	 * A `loginHint` makes Google preselect the already connected account on the
 	 * consent screen. The merchant can still switch accounts there.
@@ -69,7 +83,7 @@ class Connection implements ContainerAwareInterface {
 		try {
 			$body = [
 				'returnUrl'        => $return_url,
-				'additionalScopes' => [ self::SCOPE_BUSINESS_PROFILE ],
+				'additionalScopes' => $this->with_granted_feature_scopes( $this->get_scopes() ),
 			];
 
 			if ( ! empty( $login_hint ) ) {
