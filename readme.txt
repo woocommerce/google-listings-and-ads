@@ -140,7 +140,7 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 
 == Changelog ==
 
-= 3.12.0 - 2026-12-04 =
+= 3.12.0 - 2026-12-08 =
 * Add - Connect Google Search Console and see organic Google Search performance in a new Organic search tab under Reports, with an overview and top search queries, product pages and store pages.
 * Add - Connect Google Tag Manager, create or select a container from the plugin, and add its snippet to the storefront with `view_item`, `add_to_cart` and `purchase` events in the data layer. When the container already tracks the same Google Ads conversion, the plugin's own conversion tag turns off automatically.
 * Add - Bulgaria, Cyprus, Estonia, Latvia, Lithuania, Luxembourg, Malta and Slovenia to the Google Merchant Center supported countries.
