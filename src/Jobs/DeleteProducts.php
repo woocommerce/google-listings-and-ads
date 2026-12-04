@@ -34,9 +34,12 @@ class DeleteProducts extends AbstractProductSyncerJob implements StartOnHookInte
 	 * @param string[] $product_id_map An array of Google product IDs mapped to WooCommerce product IDs as their key.
 	 *
 	 * @throws ProductSyncerException If an error occurs. The exception will be logged by ActionScheduler.
+	 * @throws NonRetryableJobException If a product fails to delete for a reason that will not be retried.
 	 */
 	public function process_items( array $product_id_map ) {
-		$this->product_syncer->delete_by_id_map( $product_id_map );
+		NonRetryableJobException::throw_if_delete_failed(
+			$this->product_syncer->delete_by_id_map( $product_id_map )
+		);
 	}
 
 	/**
