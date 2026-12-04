@@ -46,6 +46,8 @@ interface OptionsInterface {
 	public const MERCHANT_ID                               = 'merchant_id';
 	public const MARKETS                                   = 'markets';
 	public const REDIRECT_TO_ONBOARDING                    = 'redirect_to_onboarding';
+	public const SEARCH_CONSOLE                            = 'search_console';
+	public const SEARCH_CONSOLE_DATA_LAST_UPDATED          = 'search_console_data_last_updated';
 	public const SHIPPING_RATES                            = 'shipping_rates';
 	public const SHIPPING_SYNC_FAILURE                     = 'shipping_sync_failure';
 	public const SHIPPING_TIMES                            = 'shipping_times';
@@ -53,6 +55,7 @@ interface OptionsInterface {
 	public const SYNCABLE_PRODUCTS_COUNT                   = 'syncable_products_count';
 	public const SYNCABLE_PRODUCTS_COUNT_INTERMEDIATE_DATA = 'syncable_products_count_intermediate_data';
 	public const PRODUCT_STATUSES_COUNT_INTERMEDIATE_DATA  = 'product_statuses_count_intermediate_data';
+	public const TAG_MANAGER                               = 'tag_manager';
 	public const FEED_ISSUE_TRACKING                       = 'feed_issue_tracking';
 	public const FEED_ISSUE_SUMMARY                        = 'feed_issue_summary';
 	public const TARGET_AUDIENCE                           = 'target_audience';
@@ -109,10 +112,13 @@ interface OptionsInterface {
 		self::SHIPPING_SYNC_FAILURE                     => true,
 		self::SHIPPING_TIMES                            => true,
 		self::REDIRECT_TO_ONBOARDING                    => true,
+		self::SEARCH_CONSOLE                            => true,
+		self::SEARCH_CONSOLE_DATA_LAST_UPDATED          => true,
 		self::SITE_VERIFICATION                         => true,
 		self::SYNCABLE_PRODUCTS_COUNT                   => true,
 		self::SYNCABLE_PRODUCTS_COUNT_INTERMEDIATE_DATA => true,
 		self::PRODUCT_STATUSES_COUNT_INTERMEDIATE_DATA  => true,
+		self::TAG_MANAGER                               => true,
 		self::FEED_ISSUE_TRACKING                       => true,
 		self::FEED_ISSUE_SUMMARY                        => true,
 		self::TARGET_AUDIENCE                           => true,
