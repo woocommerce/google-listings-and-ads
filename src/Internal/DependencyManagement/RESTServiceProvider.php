@@ -75,6 +75,9 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\TopProductPagesService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\TopStorePagesService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\YouTube\Connection as YouTubeConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\TagManager\AccountController as TagManagerAccountController;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\TagManagerSiteTag;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\ProductFeedQueryHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\AttributeMappingRulesQuery;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\MerchantIssueQuery;
@@ -176,6 +179,7 @@ class RESTServiceProvider extends AbstractServiceProvider {
 		$this->share( RecommendationsController::class, AdsAccountService::class );
 		$this->share( AdsSettingsController::class );
 		$this->share( YouTubeAccountController::class, YouTubeConnection::class );
+		$this->share( TagManagerAccountController::class, TagManagerConnection::class, TagManagerSiteTag::class, JobRepository::class );
 		$this->share( SearchConsoleAccountController::class, SearchConsoleConnection::class, SearchAnalyticsService::class );
 		$this->share( SearchConsoleReportsController::class, SearchConsoleConnection::class, SearchAnalyticsService::class );
 		$this->share( SearchConsoleTopProductPagesController::class, SearchConsoleConnection::class, TopProductPagesService::class );

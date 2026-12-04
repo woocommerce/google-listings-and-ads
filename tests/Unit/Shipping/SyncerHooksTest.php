@@ -126,6 +126,54 @@ class SyncerHooksTest extends UnitTest {
 		update_option( "woocommerce_{$method_id}_{$instance_id}_settings", [] );
 	}
 
+	/**
+	 * @dataProvider shipping_location_options
+	 *
+	 * @param string $option
+	 * @param mixed  $value
+	 */
+	public function test_updating_each_shipping_location_option_schedules_update_job( string $option, $value ) {
+		$this->mock_sync_ready_flags_and_register_hooks( true, true );
+
+		$this->update_shipping_job->expects( $this->once() )
+			->method( 'schedule' );
+
+		update_option( $option, $value );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function shipping_location_options(): array {
+		return [
+			[ 'woocommerce_allowed_countries', 'specific' ],
+			[ 'woocommerce_all_except_countries', [ 'MZ' ] ],
+			[ 'woocommerce_specific_allowed_countries', [ 'MU', 'MZ' ] ],
+			[ 'woocommerce_ship_to_countries', 'specific' ],
+			[ 'woocommerce_specific_ship_to_countries', [ 'MU', 'MZ' ] ],
+		];
+	}
+
+	public function test_deleting_shipping_location_option_schedules_update_job() {
+		update_option( 'woocommerce_specific_ship_to_countries', [ 'MU', 'MZ' ] );
+
+		$this->mock_sync_ready_flags_and_register_hooks( true, true );
+
+		$this->update_shipping_job->expects( $this->once() )
+			->method( 'schedule' );
+
+		delete_option( 'woocommerce_specific_ship_to_countries' );
+	}
+
+	public function test_non_string_option_name_does_not_schedule_update_job() {
+		$this->mock_sync_ready_flags_and_register_hooks( true, true );
+
+		$this->update_shipping_job->expects( $this->never() )
+			->method( 'schedule' );
+
+		do_action( 'updated_option', 123, 'old', 'new' );
+	}
+
 	public function test_adding_shipping_class_schedules_update_job() {
 		$this->mock_sync_ready_flags_and_register_hooks( true, true );
 

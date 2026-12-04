@@ -84,6 +84,8 @@ export const CAMPAIGN_STEP_NUMBER_MAP = campaignStepEntries.reduce(
 // MC Issues Related
 export const ISSUE_TYPE_PRODUCT = 'product';
 export const ISSUE_TYPE_ACCOUNT = 'account';
+// The only issue types accepted from the URL and used as a REST path segment.
+export const ISSUE_TYPES = [ ISSUE_TYPE_ACCOUNT, ISSUE_TYPE_PRODUCT ];
 export const REQUEST_REVIEW = 'request-review';
 export const ISSUE_TABLE_PER_PAGE = 5;
 
@@ -113,6 +115,12 @@ export const YOUTUBE_ACCOUNT_STATUS = {
 	INCOMPLETE: 'incomplete',
 };
 
+export const GOOGLE_TAG_MANAGER_ACCOUNT_STATUS = {
+	CONNECTED: 'connected',
+	DISCONNECTED: 'disconnected',
+	INCOMPLETE: 'incomplete',
+};
+
 /**
  * Query arg and value the connect server adds to the return URL once the shared Google
  * connection's OAuth flow succeeds.
@@ -122,7 +130,11 @@ export const GOOGLE_CONNECTION_OAUTH_CONNECTED = 'connected';
 
 /**
  * Query arg the backend tags an OAuth return URL with to identify which service's connect flow
- * a return belongs to.
+ * a return belongs to (see `TagManager\AccountController::get_connect_callback()`). Needed
+ * because the shared Google connection's own return marker (`google-mc=connected`) is produced
+ * by every service riding that connection — Merchant Center included — and can't say which one
+ * triggered a given return. One shared param + a value per service, rather than a one-off query
+ * arg per service, so new services reuse it instead of adding another.
  */
 export const GOOGLE_SERVICE_OAUTH_PARAM = 'google-service';
 
@@ -133,6 +145,7 @@ export const GOOGLE_SERVICE_OAUTH_PARAM = 'google-service';
 export const FOCUS_ACCOUNT_CARD_PARAM = 'focus-account-card';
 
 export const GOOGLE_SERVICE = {
+	TAG_MANAGER: 'tag-manager',
 	SEARCH_CONSOLE: 'search-console',
 };
 

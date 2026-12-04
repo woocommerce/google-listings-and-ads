@@ -6,9 +6,13 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Notification;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\RefreshNotificationEvaluators;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\CachedNotificationEvaluatorInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\ClearableNotificationEvaluatorInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\PaidOrdersEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationCacheKeys;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\ResettableNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SiteScopedNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\Options;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
@@ -358,6 +362,118 @@ class NotificationServiceTest extends UnitTest {
 		$this->assertEquals( [], $this->service->get_notifications() );
 	}
 
+	public function test_reset_shows_a_dismissed_notification_again_for_every_user() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'notification-a', 10, true ),
+			]
+		);
+
+		$first_admin_id = get_current_user_id();
+		$this->service->get_notifications();
+		$this->service->dismiss( 'notification-a' );
+
+		$second_admin_id = $this->factory->user->create( [ 'role' => 'administrator' ] );
+		wp_set_current_user( $second_admin_id );
+		$this->service->get_notifications();
+		$this->service->dismiss( 'notification-a' );
+
+		$this->service->reset( 'notification-a' );
+
+		$this->assertEquals( [ 'notification-a' ], wp_list_pluck( $this->service->get_notifications(), 'id' ) );
+
+		wp_set_current_user( $first_admin_id );
+		$this->assertEquals( [ 'notification-a' ], wp_list_pluck( $this->service->get_notifications(), 'id' ) );
+	}
+
+	public function test_reset_records_a_new_trigger_time() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'notification-a', 10, true ),
+			]
+		);
+
+		$this->service->get_notifications();
+
+		$state                                   = get_user_meta( get_current_user_id(), 'gla_notifications_state', true );
+		$state['notification-a']['triggered_at'] = 1;
+		update_user_meta( get_current_user_id(), 'gla_notifications_state', $state );
+
+		$this->service->reset( 'notification-a' );
+
+		$this->assertGreaterThan( 1, $this->service->get_notifications()[0]['triggered_at'] );
+	}
+
+	public function test_reset_leaves_other_notifications_dismissed() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'notification-a', 10, true ),
+				$this->create_mocked_evaluator( 'notification-b', 20, true ),
+			]
+		);
+
+		$this->service->dismiss( 'notification-a' );
+		$this->service->dismiss( 'notification-b' );
+
+		$this->service->reset( 'notification-a' );
+
+		$this->assertEquals( [ 'notification-a' ], wp_list_pluck( $this->service->get_notifications(), 'id' ) );
+	}
+
+	public function test_reset_shows_a_dismissed_site_scoped_notification_again() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'paid-orders', 10, true, null, true ),
+			]
+		);
+
+		$this->service->get_notifications();
+		$this->service->dismiss( 'paid-orders' );
+
+		$this->service->reset( 'paid-orders' );
+
+		$this->assertEquals( [ 'paid-orders' ], wp_list_pluck( $this->service->get_notifications(), 'id' ) );
+	}
+
+	public function test_register_resets_a_resettable_notification_when_its_reset_hook_fires() {
+		$resettable = $this->createMock( ResettableNotificationEvaluatorInterface::class );
+		$resettable->method( 'get_id' )->willReturn( 'notification-a' );
+		$resettable->method( 'get_priority' )->willReturn( 10 );
+		$resettable->method( 'should_show' )->willReturn( true );
+		$resettable->method( 'get_snooze_duration' )->willReturn( null );
+		$resettable->method( 'get_reset_hooks' )->willReturn( [ 'gla_test_condition_cleared' ] );
+
+		$this->set_evaluators(
+			[
+				$resettable,
+				$this->create_mocked_evaluator( 'notification-b', 20, true ),
+			]
+		);
+
+		$this->service->register();
+		$this->service->dismiss( 'notification-a' );
+		$this->service->dismiss( 'notification-b' );
+
+		do_action( 'gla_test_condition_cleared' );
+
+		$this->assertEquals( [ 'notification-a' ], wp_list_pluck( $this->service->get_notifications(), 'id' ) );
+	}
+
+	public function test_reset_unknown_id_does_not_change_stored_state() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'notification-a', 10, true ),
+			]
+		);
+
+		$this->service->dismiss( 'notification-a' );
+		$before = get_user_meta( get_current_user_id(), 'gla_notifications_state', true );
+
+		$this->service->reset( 'unknown' );
+
+		$this->assertSame( $before, get_user_meta( get_current_user_id(), 'gla_notifications_state', true ) );
+	}
+
 	public function test_triggered_at_is_set_once_for_site_scoped_notifications() {
 		$this->set_evaluators(
 			[
@@ -445,6 +561,67 @@ class NotificationServiceTest extends UnitTest {
 		$this->assertSame( $reported + 1, did_action( 'woocommerce_gla_exception' ) );
 	}
 
+	public function test_clear_cached_results_hides_cached_results_until_refreshed() {
+		$evaluator = $this->create_cached_evaluator( true );
+		$this->set_evaluators( [ $evaluator ] );
+		$evaluator->refresh();
+		$this->assertTrue( $evaluator->should_show() );
+
+		$this->service->clear_cached_results();
+
+		$this->assertFalse( $evaluator->should_show() );
+		$this->assertTrue( $evaluator->needs_refresh() );
+	}
+
+	public function test_clear_cached_results_during_a_refresh_keeps_the_result_stale() {
+		$evaluator = $this->getMockBuilder( PaidOrdersEvaluator::class )
+			->onlyMethods( [ 'evaluate_condition' ] )
+			->getMock();
+		$evaluator->method( 'evaluate_condition' )->willReturnCallback(
+			function (): bool {
+				// The account is disconnected while the evaluation is still running.
+				$this->service->clear_cached_results();
+				return true;
+			}
+		);
+		$this->set_evaluators( [ $evaluator ] );
+
+		$evaluator->refresh();
+
+		$this->assertTrue( $evaluator->needs_refresh() );
+	}
+
+	public function test_clear_cached_results_leaves_non_cached_evaluators_alone() {
+		$this->set_evaluators( [ $this->create_mocked_evaluator( 'notification-a', 10, true ) ] );
+		set_transient( NotificationCacheKeys::for_site( 'notification-a' ), 1, HOUR_IN_SECONDS );
+
+		$this->service->clear_cached_results();
+
+		$this->assertSame( 1, get_transient( NotificationCacheKeys::for_site( 'notification-a' ) ) );
+	}
+
+	public function test_clear_cached_results_clears_evaluators_with_their_own_cache() {
+		$evaluator = $this->createMock( ClearableNotificationEvaluatorInterface::class );
+		$evaluator->method( 'get_priority' )->willReturn( 10 );
+		$this->set_evaluators( [ $evaluator ] );
+
+		$evaluator->expects( $this->once() )->method( 'clear_cached_result' );
+
+		$this->service->clear_cached_results();
+	}
+
+	public function test_clear_cached_results_runs_without_a_current_user() {
+		wp_set_current_user( 0 );
+
+		$evaluator = $this->create_cached_evaluator( true );
+		$this->set_evaluators( [ $evaluator ] );
+		$evaluator->refresh();
+
+		$this->service->clear_cached_results();
+
+		$this->assertFalse( $evaluator->should_show() );
+	}
+
 	/**
 	 * Have the mocked container return the given evaluators.
 	 *
@@ -501,6 +678,22 @@ class NotificationServiceTest extends UnitTest {
 		$evaluator->method( 'should_show' )->willReturn( $should_show );
 		$evaluator->method( 'needs_refresh' )->willReturn( $needs_refresh );
 		$evaluator->method( 'get_snooze_duration' )->willReturn( null );
+
+		return $evaluator;
+	}
+
+	/**
+	 * Create a cached evaluator that stores its result with the real trait, with its condition stubbed.
+	 *
+	 * @param bool $condition The condition result.
+	 *
+	 * @return MockObject|CachedNotificationEvaluatorInterface
+	 */
+	private function create_cached_evaluator( bool $condition ): MockObject {
+		$evaluator = $this->getMockBuilder( PaidOrdersEvaluator::class )
+			->onlyMethods( [ 'evaluate_condition' ] )
+			->getMock();
+		$evaluator->method( 'evaluate_condition' )->willReturn( $condition );
 
 		return $evaluator;
 	}
