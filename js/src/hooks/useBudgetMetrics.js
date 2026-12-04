@@ -29,9 +29,14 @@ const selectorName = 'getAdsBudgetMetrics';
  *
  * @param {Array<CountryCode>} countryCodes An array of country codes.
  * @param {number} budget The daily budget. It expects a positive number.
+ * @param {string} [advertisingSource] The advertising source, `product` or `page`. Without it, the server picks the source.
  * @return {BudgetMetricsPayload} Budget metrics.
  */
-export default function useBudgetMetrics( countryCodes, budget ) {
+export default function useBudgetMetrics(
+	countryCodes,
+	budget,
+	advertisingSource
+) {
 	const resolvedCountryCodes = useCountryCodesForBudgetQuery( countryCodes );
 
 	return useSelect(
@@ -51,7 +56,11 @@ export default function useBudgetMetrics( countryCodes, budget ) {
 			}
 
 			const selector = select( STORE_KEY );
-			const args = [ resolvedCountryCodes, budget ];
+			// The source is only added when given, so callers without one keep
+			// the same resolution args as before.
+			const args = advertisingSource
+				? [ resolvedCountryCodes, budget, advertisingSource ]
+				: [ resolvedCountryCodes, budget ];
 
 			return {
 				data: selector[ selectorName ]( ...args ),
@@ -61,6 +70,6 @@ export default function useBudgetMetrics( countryCodes, budget ) {
 				),
 			};
 		},
-		[ resolvedCountryCodes, budget ]
+		[ resolvedCountryCodes, budget, advertisingSource ]
 	);
 }

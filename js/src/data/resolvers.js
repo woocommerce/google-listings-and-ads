@@ -17,7 +17,7 @@ import TYPES from './action-types';
 import { API_NAMESPACE } from './constants';
 import {
 	getReportKey,
-	getCountryCodesKey,
+	getAdsBudgetRecommendationsKey,
 	getAdsBudgetMetricsKey,
 	arrayToUnderscoreKey,
 } from './utils';
@@ -573,15 +573,27 @@ getGoogleAdsAccountStatus.shouldInvalidate = ( action ) => {
  * Fetch ad budget recommendations for the specified country codes.
  *
  * @param {Array<CountryCode>} [countryCodes] An array of country codes for which to fetch budget recommendations.
+ * @param {string} [advertisingSource] The advertising source, `product` or `page`. Sent only when given, otherwise the server picks it.
  */
-export function* getAdsBudgetRecommendations( countryCodes ) {
+export function* getAdsBudgetRecommendations(
+	countryCodes,
+	advertisingSource
+) {
 	if ( ! countryCodes || ! countryCodes.length ) {
 		return;
 	}
 
-	const countryCodesKey = getCountryCodesKey( countryCodes );
+	const countryCodesKey = getAdsBudgetRecommendationsKey(
+		countryCodes,
+		advertisingSource
+	);
 	const endpoint = `${ API_NAMESPACE }/ads/campaigns/budget-recommendation`;
 	const query = { country_codes: countryCodes };
+
+	if ( advertisingSource ) {
+		query.advertising_source = advertisingSource;
+	}
+
 	const path = addQueryArgs( endpoint, query );
 
 	try {
@@ -618,12 +630,29 @@ getAdsBudgetRecommendations.shouldInvalidate = ( action ) => {
 	return action.type === TYPES.DISCONNECT_ACCOUNTS_GOOGLE_ADS;
 };
 
-export function* getAdsBudgetMetrics( countryCodes, budget ) {
+/**
+ * Fetch ad budget metrics for the specified country codes and daily budget.
+ *
+ * @param {Array<CountryCode>} countryCodes An array of country codes.
+ * @param {number} budget The daily budget.
+ * @param {string} [advertisingSource] The advertising source, `product` or `page`. Sent only when given, otherwise the server picks it.
+ */
+export function* getAdsBudgetMetrics(
+	countryCodes,
+	budget,
+	advertisingSource
+) {
+	const query = { country_codes: countryCodes, budget };
+
+	if ( advertisingSource ) {
+		query.advertising_source = advertisingSource;
+	}
+
 	try {
 		const { data } = yield fetchWithHeaders( {
 			path: addQueryArgs(
 				`${ API_NAMESPACE }/ads/campaigns/budget-metrics`,
-				{ country_codes: countryCodes, budget }
+				query
 			),
 		} );
 
@@ -631,7 +660,11 @@ export function* getAdsBudgetMetrics( countryCodes, budget ) {
 
 		return {
 			type: TYPES.RECEIVE_ADS_BUDGET_METRICS,
-			key: getAdsBudgetMetricsKey( countryCodes, budget ),
+			key: getAdsBudgetMetricsKey(
+				countryCodes,
+				budget,
+				advertisingSource
+			),
 			data: adaptAdsBudgetMetrics( data ),
 		};
 	} catch ( response ) {

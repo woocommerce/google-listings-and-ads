@@ -505,4 +505,105 @@ describe( 'CampaignAssetsForm', () => {
 			);
 		} );
 	} );
+
+	describe( 'Budget suggestions for the advertising source', () => {
+		const productSuggestions = {
+			dailyBudgetBaseline: 13,
+			recommendedDailyBudget: 15,
+			recommended: { dailyBudget: 15 },
+		};
+		const pageSuggestions = {
+			dailyBudgetBaseline: 20,
+			recommendedDailyBudget: 40,
+			recommended: { dailyBudget: 40 },
+		};
+
+		it( 'Should request the suggestions for the selected source and keep the form while they load', async () => {
+			let hasPageResolved = false;
+
+			useBudgetRecommendation.mockImplementation(
+				( countryCodes, advertisingSource ) => {
+					if ( advertisingSource !== 'page' ) {
+						return { hasResolved: true, data: productSuggestions };
+					}
+
+					return hasPageResolved
+						? { hasResolved: true, data: pageSuggestions }
+						: { hasResolved: false, data: null };
+				}
+			);
+
+			const user = userEvent.setup();
+			const inspect = jest.fn();
+			// A new element each time, as the store's update would re-render the form.
+			const renderForm = () => (
+				<CampaignAssetsForm
+					validate={ alwaysValid }
+					countryCodes={ [ 'US' ] }
+					initialCampaign={ { advertisingSource: 'product' } }
+					onChange={ inspect }
+				>
+					{ ( { setValue } ) => (
+						<button
+							onClick={ () =>
+								setValue( 'advertisingSource', 'page' )
+							}
+						>
+							page
+						</button>
+					) }
+				</CampaignAssetsForm>
+			);
+
+			const { rerender } = render( renderForm() );
+
+			expect( useBudgetRecommendation ).toHaveBeenLastCalledWith(
+				[ 'US' ],
+				'product'
+			);
+
+			await user.click( screen.getByRole( 'button', { name: 'page' } ) );
+
+			expect( useBudgetRecommendation ).toHaveBeenLastCalledWith(
+				[ 'US' ],
+				'page'
+			);
+
+			// The form stays mounted while the new suggestions load.
+			expect(
+				screen.getByRole( 'button', { name: 'page' } )
+			).toBeInTheDocument();
+
+			const values = inspect.mock.lastCall[ 1 ];
+			expect( values.advertisingSource ).toBe( 'page' );
+			expect( values.dailyBudget ).toBeUndefined();
+
+			hasPageResolved = true;
+			rerender( renderForm() );
+
+			// The selected level follows the new suggestions without another change.
+			expect( values.dailyBudget ).toBe( 40 );
+		} );
+
+		it( 'Should request the suggestions without a source when the form has none', () => {
+			useBudgetRecommendation.mockReturnValue( {
+				hasResolved: true,
+				data: productSuggestions,
+			} );
+
+			render(
+				<CampaignAssetsForm
+					validate={ alwaysValid }
+					countryCodes={ [ 'US' ] }
+				>
+					{ jest.fn() }
+				</CampaignAssetsForm>
+			);
+
+			expect( useBudgetRecommendation ).toHaveBeenLastCalledWith(
+				[ 'US' ],
+				undefined
+			);
+		} );
+	} );
 } );

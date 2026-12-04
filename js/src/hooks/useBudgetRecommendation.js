@@ -26,9 +26,10 @@ import useCountryCodesForBudgetQuery from './useCountryCodesForBudgetQuery';
  * first position in the array as the primary country.
  *
  * @param {Array<CountryCode>} [countryCodes] An array of country codes. If empty, the fetch will not be triggered.
+ * @param {string} [advertisingSource] The advertising source, `product` or `page`. Without it, the server picks the source.
  * @return {BudgetRecommendationPayload} Budget recommendation.
  */
-const useBudgetRecommendation = ( countryCodes ) => {
+const useBudgetRecommendation = ( countryCodes, advertisingSource ) => {
 	const resolvedCountryCodes = useCountryCodesForBudgetQuery( countryCodes );
 
 	return useSelect(
@@ -36,11 +37,15 @@ const useBudgetRecommendation = ( countryCodes ) => {
 			const { getAdsBudgetRecommendations, hasFinishedResolution } =
 				select( STORE_KEY );
 
-			const data = getAdsBudgetRecommendations( resolvedCountryCodes );
+			// The source is only added when given, so callers without one keep
+			// the same resolution args as before.
+			const args = advertisingSource
+				? [ resolvedCountryCodes, advertisingSource ]
+				: [ resolvedCountryCodes ];
+
+			const data = getAdsBudgetRecommendations( ...args );
 			const hasResolved = resolvedCountryCodes.length
-				? hasFinishedResolution( 'getAdsBudgetRecommendations', [
-						resolvedCountryCodes,
-					] )
+				? hasFinishedResolution( 'getAdsBudgetRecommendations', args )
 				: false;
 
 			return {
@@ -48,7 +53,7 @@ const useBudgetRecommendation = ( countryCodes ) => {
 				hasResolved,
 			};
 		},
-		[ resolvedCountryCodes ]
+		[ resolvedCountryCodes, advertisingSource ]
 	);
 };
 

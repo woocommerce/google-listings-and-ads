@@ -171,10 +171,15 @@ describe( 'BudgetSetup', () => {
 			initLevel,
 			initAmount,
 			hideRecommendations,
+			advertisingSource,
 		} ) => {
 			const initialCampaign = {};
 			if ( initLevel ) {
 				initialCampaign.level = initLevel;
+			}
+
+			if ( advertisingSource ) {
+				initialCampaign.advertisingSource = advertisingSource;
 			}
 
 			if ( Number.isFinite( initAmount ) ) {
@@ -325,21 +330,51 @@ describe( 'BudgetSetup', () => {
 
 		await user.click( getOption( 'custom' ) );
 
-		expect( useBudgetMetrics ).toHaveBeenLastCalledWith( countries, 15 );
+		expect( useBudgetMetrics ).toHaveBeenLastCalledWith(
+			countries,
+			15,
+			undefined
+		);
 
 		const input = screen.getByRole( 'textbox' );
 		await user.clear( input );
 		await user.type( input, '12.34', { delay: 0.2 } );
 
 		expect( input ).toHaveValue( '12.34' );
-		expect( useBudgetMetrics ).toHaveBeenLastCalledWith( countries, 15 );
+		expect( useBudgetMetrics ).toHaveBeenLastCalledWith(
+			countries,
+			15,
+			undefined
+		);
 
 		await act( async () => jest.advanceTimersByTime( 1000 ) );
 
-		expect( useBudgetMetrics ).toHaveBeenLastCalledWith( countries, 12.34 );
+		expect( useBudgetMetrics ).toHaveBeenLastCalledWith(
+			countries,
+			12.34,
+			undefined
+		);
 
 		jest.useRealTimers();
 		jest.clearAllTimers();
+	} );
+
+	it( 'should request the metrics for the advertising source in the form', () => {
+		useBudgetMetrics.mockClear();
+
+		render( <Wrapper initAmount={ 10 } advertisingSource="page" /> );
+
+		// Both the current amount and the entered budget use the form's source.
+		expect( useBudgetMetrics ).toHaveBeenCalledWith(
+			countries,
+			10,
+			'page'
+		);
+		expect(
+			useBudgetMetrics.mock.calls.every(
+				( [ , , advertisingSource ] ) => advertisingSource === 'page'
+			)
+		).toBe( true );
 	} );
 
 	it( 'should show help message when the entered custom budget is less than 30% of the daily budget baseline', async () => {
