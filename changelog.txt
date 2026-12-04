@@ -5,7 +5,7 @@
 * Add - Connect Google Tag Manager, create or select a container from the plugin, and add its snippet to the storefront with `view_item`, `add_to_cart` and `purchase` events in the data layer. When the container already tracks the same Google Ads conversion, the plugin's own conversion tag turns off automatically.
 * Add - Bulgaria, Cyprus, Estonia, Latvia, Lithuania, Luxembourg, Malta and Slovenia to the Google Merchant Center supported countries.
 * Add - Notice on the product Inventory tab when a product on backorder has no Google availability date set.
-* Add - Issue codes, approved product count, and Ads serving/billing status to the WC Tracker snapshot, and count only Shopping ads and free listings issues and product statuses in its feed issue counts.
+* Add - Additional usage tracking for product feed issues and Google Ads account status.
 * Tweak - Rename the Marketing > Google for WooCommerce menu item to Marketing > Google.
 * Tweak - Enable Enhanced Conversions when clicking "Enable Feature" from the Marketing Overview notifications, before redirecting to Settings.
 * Tweak - Show success/error feedback and disable options while saving the shipping rate method in Settings.
@@ -22,11 +22,6 @@
 * Fix - Sync products whose image file names contain symbols such as ™, ’ or €, instead of skipping them with an invalid image name error.
 * Fix - Sync shipping rates from the WooCommerce "Rest of the World" zone to Google Merchant Center for countries no other shipping zone covers.
 * Fix - Sync translated products to Merchant Center from background jobs on WPML sites.
-* Dev - Replace the CES prompt notice workaround with a plugin-owned notice.
-* Dev - Improve `useApiFetchCallback` with stable callback references and safer call-time option overwrites.
-* Dev - Replace the `AppButtonModalTrigger` component with a `useToggle` hook.
-* Dev - Remove unused `MapiProductsService::get()` and `get_many()`.
-* Dev - Update transitive npm dependencies to resolve Dependabot security alerts.
 
 = 3.11.1 - 2026-12-03 =
 * Fix - Security improvements.
