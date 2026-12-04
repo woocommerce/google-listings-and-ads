@@ -664,7 +664,7 @@ test.describe( 'Add paid campaign', () => {
 
 			test( '"What do you want to advertise?" card shows with "My products" selected', async () => {
 				await expect(
-					page.getByRole( 'group', {
+					page.getByRole( 'radiogroup', {
 						name: 'What do you want to advertise?',
 					} )
 				).toBeVisible();
