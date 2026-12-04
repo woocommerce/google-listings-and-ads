@@ -102,6 +102,22 @@ class MapiDataSourcesServiceTest extends UnitTest {
 		$this->assertArrayHasKey( 'accounts/12345/dataSources/999', $this->verified_timestamps() );
 	}
 
+	public function test_get_cached_data_source_for_reads_the_cache_without_api_calls() {
+		$this->options->method( 'get' )->willReturn(
+			[
+				'product|nb|NO'   => 'accounts/12345/dataSources/999',
+				'product|no|SE'   => '',
+				'promotion|no|NO' => 'accounts/12345/dataSources/555',
+			]
+		);
+		$this->client->expects( $this->never() )->method( 'get' );
+		$this->client->expects( $this->never() )->method( 'post' );
+
+		$this->assertSame( 'accounts/12345/dataSources/999', $this->service->get_cached_data_source_for( 'nb', 'NO' ) );
+		$this->assertNull( $this->service->get_cached_data_source_for( 'no', 'NO' ), 'A promotion entry is not a product source.' );
+		$this->assertNull( $this->service->get_cached_data_source_for( 'no', 'SE' ), 'An empty entry counts as not cached.' );
+	}
+
 	public function test_cache_hit_verified_within_ttl_makes_no_api_call() {
 		$this->options->method( 'get' )->willReturn(
 			[
