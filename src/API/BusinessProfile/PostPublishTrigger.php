@@ -21,7 +21,9 @@ defined( 'ABSPATH' ) || exit;
  * to Google Business Profile when sharing is on (at most once per publish action -- saving again
  * retries a send that failed, or makes the first send for a published post that was never sent,
  * such as when sharing was switched on after publishing), or schedules the removal of a post
- * that's still live on Google when sharing has been switched off.
+ * that's still live on Google when sharing has been switched off. A save that sends nothing,
+ * because the post isn't published or sharing is off, clears the last send's failure, which no
+ * longer applies.
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile
  */
@@ -58,7 +60,8 @@ class PostPublishTrigger implements Service, Registerable {
 
 	/**
 	 * Filter to a post that has genuinely just become published, or an already-published post
-	 * saved again that has never been sent or whose last send failed.
+	 * saved again that has never been sent or whose last send failed. Saving a post that isn't
+	 * published clears its last send's failure.
 	 *
 	 * @param int          $post_id
 	 * @param WP_Post      $post
@@ -66,7 +69,14 @@ class PostPublishTrigger implements Service, Registerable {
 	 * @param WP_Post|null $post_before
 	 */
 	public function publish_to_business_profile( $post_id, $post, $update, $post_before ): void {
-		if ( ! $post instanceof WP_Post || 'publish' !== $post->post_status ) {
+		if ( ! $post instanceof WP_Post ) {
+			return;
+		}
+
+		if ( 'publish' !== $post->post_status ) {
+			// Nothing is sent until the post is published, and the outcome is decided again then,
+			// so a failure from an earlier publish no longer applies.
+			$this->clear_failure_outcome( $post );
 			return;
 		}
 
@@ -140,6 +150,9 @@ class PostPublishTrigger implements Service, Registerable {
 	 */
 	protected function handle_publish( WP_Post $post ): void {
 		if ( ! $this->local_post_service->is_shareable( $post ) ) {
+			// Nothing is sent while sharing is off, so a failure from an earlier send no longer
+			// applies.
+			$this->clear_failure_outcome( $post );
 			return;
 		}
 
@@ -180,6 +193,20 @@ class PostPublishTrigger implements Service, Registerable {
 			} else {
 				do_action( 'woocommerce_gla_error', $failure->getMessage(), __METHOD__ );
 			}
+		}
+	}
+
+	/**
+	 * Clear the post's last outcome when it's a failure. Any other outcome stays, since it
+	 * describes a send that's still pending or a post that's still on Google.
+	 *
+	 * @param WP_Post $post
+	 */
+	private function clear_failure_outcome( WP_Post $post ): void {
+		$last = $this->local_post_service->get_sync_outcome( $post->ID );
+
+		if ( null !== $last && in_array( $last['outcome'], SyncOutcome::FAILURES, true ) ) {
+			$this->local_post_service->clear_sync_outcome( $post->ID );
 		}
 	}
 
