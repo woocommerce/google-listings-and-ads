@@ -1081,7 +1081,7 @@ class LocalPostServiceTest extends UnitTest {
 				'message'       => '',
 				'image_omitted' => false,
 			],
-			$this->service->get_sync_outcome( $post->ID )
+			$this->without_id( $this->service->get_sync_outcome( $post->ID ) )
 		);
 	}
 
@@ -1103,7 +1103,7 @@ class LocalPostServiceTest extends UnitTest {
 				'message'       => '',
 				'image_omitted' => false,
 			],
-			$this->service->get_sync_outcome( $post->ID )
+			$this->without_id( $this->service->get_sync_outcome( $post->ID ) )
 		);
 	}
 
@@ -1125,7 +1125,7 @@ class LocalPostServiceTest extends UnitTest {
 				'message'       => '',
 				'image_omitted' => false,
 			],
-			$this->service->get_sync_outcome( $post->ID )
+			$this->without_id( $this->service->get_sync_outcome( $post->ID ) )
 		);
 	}
 
@@ -1265,6 +1265,35 @@ class LocalPostServiceTest extends UnitTest {
 		$this->assertSame( 'boolean', $field['schema']['properties']['image_omitted']['type'] );
 	}
 
+	public function test_register_rest_fields_exposes_the_outcome_id() {
+		$this->service->register_rest_fields();
+
+		$field = $GLOBALS['wp_rest_additional_fields']['post'][ LocalPostService::SYNC_OUTCOME_FIELD_NAME ];
+
+		$this->assertSame( 'string', $field['schema']['properties']['id']['type'] );
+	}
+
+	public function test_set_sync_outcome_stores_a_new_id_each_time_even_for_the_same_outcome() {
+		$post = $this->factory()->post->create_and_get();
+
+		$this->service->set_sync_outcome( $post->ID, SyncOutcome::EMPTY_SUMMARY );
+		$first_id = $this->service->get_sync_outcome( $post->ID )['id'];
+
+		$this->service->set_sync_outcome( $post->ID, SyncOutcome::EMPTY_SUMMARY );
+		$second_id = $this->service->get_sync_outcome( $post->ID )['id'];
+
+		$this->assertNotSame( '', $first_id );
+		$this->assertNotSame( '', $second_id );
+		$this->assertNotSame( $first_id, $second_id );
+	}
+
+	public function test_get_sync_outcome_returns_an_empty_id_for_an_outcome_stored_without_one() {
+		$post = $this->factory()->post->create_and_get();
+		update_post_meta( $post->ID, LocalPostService::SYNC_OUTCOME_META_KEY, [ 'outcome' => SyncOutcome::REQUEST_FAILURE ] );
+
+		$this->assertSame( '', $this->service->get_sync_outcome( $post->ID )['id'] );
+	}
+
 	public function test_register_post_meta_registers_the_sync_outcome_key_as_not_rest_visible() {
 		$this->service->register_post_meta();
 
@@ -1325,7 +1354,7 @@ class LocalPostServiceTest extends UnitTest {
 				'message'       => 'Message from Google.',
 				'image_omitted' => false,
 			],
-			$this->service->get_sync_outcome( $post->ID )
+			$this->without_id( $this->service->get_sync_outcome( $post->ID ) )
 		);
 	}
 
@@ -1359,7 +1388,7 @@ class LocalPostServiceTest extends UnitTest {
 				'message'       => '',
 				'image_omitted' => false,
 			],
-			$this->service->get_sync_outcome( $post->ID )
+			$this->without_id( $this->service->get_sync_outcome( $post->ID ) )
 		);
 	}
 
@@ -1425,7 +1454,7 @@ class LocalPostServiceTest extends UnitTest {
 				'display_message' => SyncNotice::for_outcome( [ 'outcome' => SyncOutcome::ACCOUNT_RESTRICTION ] )['message'],
 				'display_status'  => SyncNotice::for_outcome( [ 'outcome' => SyncOutcome::ACCOUNT_RESTRICTION ] )['status'],
 			],
-			$response->get_data()[ LocalPostService::SYNC_OUTCOME_FIELD_NAME ]
+			$this->without_id( $response->get_data()[ LocalPostService::SYNC_OUTCOME_FIELD_NAME ] )
 		);
 	}
 
@@ -1660,5 +1689,22 @@ class LocalPostServiceTest extends UnitTest {
 		$location_service->method( 'get_selected_location' )->willReturn( null );
 
 		return new LocalPostService( $this->client, $this->wp, $this->iso_utility, $this->image_service, $location_service, $this->wpml );
+	}
+
+	/**
+	 * Assert a sync outcome carries an ID, then return it without the ID, which is random, so the
+	 * rest can be compared as a whole.
+	 *
+	 * @param array|null $outcome
+	 *
+	 * @return array|null
+	 */
+	private function without_id( ?array $outcome ): ?array {
+		$this->assertIsArray( $outcome );
+		$this->assertIsString( $outcome['id'] );
+		$this->assertNotSame( '', $outcome['id'] );
+		unset( $outcome['id'] );
+
+		return $outcome;
 	}
 }
