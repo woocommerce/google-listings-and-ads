@@ -428,6 +428,8 @@ class PostShareControlTest extends UnitTest {
 
 		$data = $this->get_meta_box_post_data();
 
+		$this->assertSame( $this->local_post_service->get_sync_outcome( $post_id )['id'], $data['syncOutcome']['id'] );
+		unset( $data['syncOutcome']['id'] );
 		$this->assertSame(
 			[
 				'outcome'         => SyncOutcome::QUEUED,

@@ -574,6 +574,141 @@ class PostPublishTriggerTest extends UnitTest {
 		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
 	}
 
+	/**
+	 * @dataProvider data_provider_failure_outcomes
+	 *
+	 * @param string $outcome
+	 */
+	public function test_clears_a_failure_once_sharing_is_switched_off( string $outcome ) {
+		// method()->willReturn() keeps whichever stub was configured first, so a disqualifying
+		// is_shareable() needs its own mock rather than re-stubbing setUp()'s shared one.
+		$this->local_post_service = $this->createMock( LocalPostService::class );
+		$this->local_post_service->method( 'get_sync_outcome' )->willReturn(
+			[
+				'outcome' => $outcome,
+				'message' => '',
+			]
+		);
+		$this->local_post_service->method( 'is_shareable' )->willReturn( false );
+		$this->trigger = new PostPublishTrigger( $this->local_post_service, $this->job_repository );
+
+		$post        = $this->create_shared_post();
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->local_post_service->expects( $this->once() )->method( 'clear_sync_outcome' )->with( $post->ID );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+	}
+
+	/**
+	 * @dataProvider data_provider_failure_outcomes
+	 *
+	 * @param string $outcome
+	 */
+	public function test_clears_a_failure_when_a_post_is_saved_without_being_published( string $outcome ) {
+		$this->local_post_service->method( 'get_sync_outcome' )->willReturn(
+			[
+				'outcome' => $outcome,
+				'message' => '',
+			]
+		);
+		$post = $this->create_post_with_status( 'future', [ 'post_type' => 'post' ] );
+		update_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true );
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->local_post_service->expects( $this->once() )->method( 'clear_sync_outcome' )->with( $post->ID );
+		$this->local_post_service->expects( $this->never() )->method( 'set_sync_outcome' );
+		$this->send_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+	}
+
+	public function test_ignores_a_revision_saved_alongside_its_post() {
+		$post_id     = $this->factory()->post->create( [ 'post_status' => 'publish' ] );
+		$revision_id = $this->factory()->post->create(
+			[
+				'post_type'   => 'revision',
+				'post_status' => 'inherit',
+				'post_parent' => $post_id,
+			]
+		);
+		$revision    = get_post( $revision_id );
+
+		$this->local_post_service->expects( $this->never() )->method( 'get_sync_outcome' );
+		$this->local_post_service->expects( $this->never() )->method( 'clear_sync_outcome' );
+		$this->send_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$this->trigger->publish_to_business_profile( $revision_id, $revision, false, null );
+	}
+
+	/**
+	 * @dataProvider data_provider_outcomes_that_are_not_failures
+	 *
+	 * @param string $outcome
+	 */
+	public function test_keeps_an_outcome_that_is_not_a_failure_when_a_post_is_saved_without_being_published( string $outcome ) {
+		$this->local_post_service->method( 'get_sync_outcome' )->willReturn(
+			[
+				'outcome' => $outcome,
+				'message' => '',
+			]
+		);
+		$post        = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->local_post_service->expects( $this->never() )->method( 'clear_sync_outcome' );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function data_provider_outcomes_that_are_not_failures(): array {
+		return [
+			'queued'                                => [ SyncOutcome::QUEUED ],
+			'success'                               => [ SyncOutcome::SUCCESS ],
+			'sent pending verification'             => [ SyncOutcome::SENT_PENDING_VERIFICATION ],
+			'sent location restricted'              => [ SyncOutcome::SENT_LOCATION_RESTRICTED ],
+			'unshare queued'                        => [ SyncOutcome::UNSHARE_QUEUED ],
+			'unshare failure'                       => [ SyncOutcome::UNSHARE_FAILURE ],
+			'unshare failure, account disconnected' => [ SyncOutcome::UNSHARE_ACCOUNT_DISCONNECTED ],
+		];
+	}
+
+	/**
+	 * A published post given a future date is saved as scheduled, so the save sends nothing and
+	 * the empty Summary failure from its earlier publish no longer applies.
+	 */
+	public function test_a_rest_update_that_schedules_a_published_post_clears_its_empty_summary_failure() {
+		$this->register_share_meta();
+		$this->login_as_administrator();
+		$post_id = $this->factory()->post->create( [ 'post_status' => 'publish' ] );
+		update_post_meta( $post_id, PostShareControl::SHARE_META_KEY, true );
+		$this->local_post_service->method( 'get_sync_outcome' )->willReturn(
+			[
+				'outcome' => SyncOutcome::EMPTY_SUMMARY,
+				'message' => '',
+			]
+		);
+		// Registered only now, so creating the post above doesn't run the trigger.
+		$this->trigger->register();
+
+		$this->local_post_service->expects( $this->once() )->method( 'clear_sync_outcome' )->with( $post_id );
+		$this->send_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$request = new WP_REST_Request( 'POST', "/wp/v2/posts/{$post_id}" );
+		$request->set_body_params(
+			[
+				'status' => 'publish',
+				'date'   => gmdate( 'Y-m-d\TH:i:s', time() + DAY_IN_SECONDS ),
+			]
+		);
+		rest_do_request( $request );
+
+		$this->assertSame( 'future', get_post_status( $post_id ) );
+	}
+
 	public function test_a_rest_update_retries_a_failed_schedule_once() {
 		$this->trigger->register();
 		$this->register_share_meta();
