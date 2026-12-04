@@ -9,6 +9,7 @@ import {
 	createRegistry,
 	RegistryProvider,
 } from '@wordpress/data';
+import { store as preferencesStore } from '@wordpress/preferences';
 
 /**
  * Internal dependencies
@@ -110,6 +111,8 @@ function renderPanel( { title = '', blocks = [] } = {} ) {
 			return getBlocks();
 		},
 	} );
+	// The send status notice saves its dismissal in the user's preferences.
+	registry.register( preferencesStore );
 
 	render(
 		<RegistryProvider value={ registry }>

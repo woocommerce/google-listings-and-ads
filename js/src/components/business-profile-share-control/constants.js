@@ -45,3 +45,16 @@ export const CHECK_FAILURE_RECONNECT = 'reconnect';
  * Why checking a shared post on Google failed: any other failure.
  */
 export const CHECK_FAILURE_ERROR = 'error';
+
+/**
+ * Preference holding the IDs of the sync outcomes whose notice the user dismissed. Each outcome
+ * gets a new ID, so a later attempt's notice shows again.
+ */
+export const DISMISSED_SYNC_NOTICES_KEY =
+	'gla_business_profile_dismissed_sync_notices';
+
+/**
+ * How many dismissed outcome IDs the preference keeps, the oldest dropped first, so it doesn't
+ * grow without limit.
+ */
+export const DISMISSED_SYNC_NOTICES_LIMIT = 50;

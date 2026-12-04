@@ -4,6 +4,13 @@
 import '@testing-library/jest-dom';
 import { screen } from '@testing-library/react';
 
+// Only the store reference is needed: the post has no send status to show, so nothing reads the
+// preferences. Loading the real package here registers `core/rich-text` a second time, from its own
+// copy of that package, which only happens under Jest.
+jest.mock( '@wordpress/preferences', () => ( {
+	store: 'core/preferences',
+} ) );
+
 /**
  * The `glaBusinessProfileData` the post editor screens receive from PHP, rather than the full
  * object the plugin's own admin pages get, so the entry is loaded the way it is on the Classic
