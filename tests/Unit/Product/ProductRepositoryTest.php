@@ -26,6 +26,16 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 
 	use ProductTrait;
 
+	/**
+	 * All-languages query args as WPML::run_in_all_languages() passes them to its callback.
+	 */
+	private const ALL_LANGUAGES_QUERY_ARGS = [
+		'lang'                                => 'all',
+		'suppress_wpml_where_and_join_filter' => true,
+		'gla_wpml_all_languages'              => [ 'en', 'fr' ],
+		'wpml_lang'                           => 'en',
+	];
+
 	/** @var ProductRepository $product_repository */
 	protected $product_repository;
 
@@ -765,25 +775,40 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 		$this->assertSame( [ 'en', 'fr' ], $wp_query_args['gla_wpml_all_languages'] );
 	}
 
-	public function test_all_languages_query_args_are_not_added_when_the_query_args_filter_sets_a_language() {
+	/**
+	 * @dataProvider provide_all_languages_query_arg_values
+	 *
+	 * @param string $key   The all-languages query arg a filter callback sets itself.
+	 * @param mixed  $value The value it sets.
+	 */
+	public function test_all_languages_query_args_are_not_added_when_the_query_args_filter_sets_one( string $key, $value ) {
 		add_filter(
 			'woocommerce_gla_product_query_args',
-			function ( $args ) {
-				$args['lang'] = 'fr';
+			function ( $args ) use ( $key, $value ) {
+				$args[ $key ] = $value;
 				return $args;
 			}
 		);
 
 		$wp_query_args = $this->capture_wp_query_args_with_all_languages_args();
 
-		$this->assertSame( 'fr', $wp_query_args['lang'] );
-		$this->assertArrayNotHasKey( 'suppress_wpml_where_and_join_filter', $wp_query_args );
-		$this->assertArrayNotHasKey( 'gla_wpml_all_languages', $wp_query_args );
+		$this->assertSame( $value, $wp_query_args[ $key ] );
+
+		foreach ( array_diff( array_keys( self::ALL_LANGUAGES_QUERY_ARGS ), [ $key ] ) as $other_key ) {
+			$this->assertArrayNotHasKey( $other_key, $wp_query_args );
+		}
+	}
+
+	public function provide_all_languages_query_arg_values(): array {
+		return [
+			'lang'                                => [ 'lang', 'fr' ],
+			'suppress_wpml_where_and_join_filter' => [ 'suppress_wpml_where_and_join_filter', false ],
+			'wpml_lang'                           => [ 'wpml_lang', 'fr' ],
+			'gla_wpml_all_languages'              => [ 'gla_wpml_all_languages', [ 'fr' ] ],
+		];
 	}
 
 	public function test_all_languages_query_returns_products_in_active_languages_only() {
-		global $wpdb;
-
 		$this->fake_wpml_languages( [ 'en', 'fr' ], [ 'product', 'product_variation' ] );
 
 		$english    = WC_Helper_Product::create_simple_product();
@@ -791,41 +816,72 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 		$german     = WC_Helper_Product::create_simple_product();
 		$unrecorded = WC_Helper_Product::create_simple_product();
 
-		// The test framework turns this into a temporary table. Its collation deliberately differs
-		// from the posts table's, so comparing a posts column with a translations column fails.
-		$collation_unlike_posts_table = 'utf8mb4_general_ci';
-		$wpdb->query( "CREATE TABLE {$wpdb->prefix}icl_translations ( translation_id bigint(20) NOT NULL AUTO_INCREMENT PRIMARY KEY, element_type varchar(60) NOT NULL, element_id bigint(20) DEFAULT NULL, trid bigint(20) NOT NULL, language_code varchar(7) NOT NULL ) DEFAULT CHARACTER SET utf8mb4 COLLATE {$collation_unlike_posts_table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange
+		[ $french_variation_id, $german_variation_id ] = WC_Helper_Product::create_variation_product()->get_children();
 
-		try {
-			$rows = [
+		$this->with_translations_table(
+			[
 				[ 'post_product', $english->get_id(), 'en' ],
 				[ 'post_product', $french->get_id(), 'fr' ],
 				[ 'post_product', $german->get_id(), 'de' ],
 				// A stale row of another post type must not make the German product eligible.
 				[ 'post_product_variation', $german->get_id(), 'en' ],
-			];
+				[ 'post_product_variation', $french_variation_id, 'fr' ],
+				[ 'post_product_variation', $german_variation_id, 'de' ],
+				// Nor a stale product row make the German variation eligible.
+				[ 'post_product', $german_variation_id, 'en' ],
+			],
+			function () use ( $english, $french, $german, $unrecorded, $french_variation_id, $german_variation_id ) {
+				$repository = new ProductRepository( $this->product_meta, $this->container->get( ProductFilter::class ), $this->create_active_wpml() );
 
-			foreach ( $rows as [ $element_type, $element_id, $language ] ) {
-				$wpdb->insert(
-					"{$wpdb->prefix}icl_translations",
-					[
-						'element_type'  => $element_type,
-						'element_id'    => $element_id,
-						'trid'          => 1,
-						'language_code' => $language,
-					]
+				$this->assertEqualsCanonicalizing(
+					[ $english->get_id(), $french->get_id(), $french_variation_id ],
+					$repository->find_ids(
+						[
+							'type'    => [ 'simple', 'variation' ],
+							'include' => [ $english->get_id(), $french->get_id(), $german->get_id(), $unrecorded->get_id(), $french_variation_id, $german_variation_id ],
+						]
+					)
 				);
 			}
+		);
+	}
 
-			$repository = new ProductRepository( $this->product_meta, $this->container->get( ProductFilter::class ), $this->create_active_wpml() );
+	public function test_all_languages_where_condition_skips_unmarked_queries_and_untranslated_post_types() {
+		$this->fake_wpml_languages( [ 'en', 'fr' ], [ 'product', 'product_variation' ] );
 
-			$this->assertEqualsCanonicalizing(
-				[ $english->get_id(), $french->get_id() ],
-				$repository->find_ids( [ 'include' => [ $english->get_id(), $french->get_id(), $german->get_id(), $unrecorded->get_id() ] ] )
-			);
-		} finally {
-			$wpdb->query( "DROP TABLE {$wpdb->prefix}icl_translations" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange
-		}
+		$english = WC_Helper_Product::create_simple_product();
+		$german  = WC_Helper_Product::create_simple_product();
+		$post_id = $this->factory()->post->create();
+
+		$this->with_translations_table(
+			[
+				[ 'post_product', $english->get_id(), 'en' ],
+				[ 'post_product', $german->get_id(), 'de' ],
+			],
+			function () use ( $english, $german, $post_id ) {
+				$query = function ( array $extra_args ) use ( $english, $german, $post_id ): array {
+					return get_posts(
+						[
+							'post_type'        => [ 'post', 'product' ],
+							'post__in'         => [ $english->get_id(), $german->get_id(), $post_id ],
+							'fields'           => 'ids',
+							'suppress_filters' => false,
+						] + $extra_args
+					);
+				};
+
+				[ $unmarked, $marked ] = $this->create_active_wpml()->run_in_all_languages(
+					function ( array $all_languages_args ) use ( $query ) {
+						return [ $query( [] ), $query( [ 'gla_wpml_all_languages' => $all_languages_args['gla_wpml_all_languages'] ] ) ];
+					}
+				);
+
+				// A query without the marker is left as it is.
+				$this->assertEqualsCanonicalizing( [ $english->get_id(), $german->get_id(), $post_id ], $unmarked );
+				// A marked query drops the German product, and keeps the post, whose type WPML does not translate here.
+				$this->assertEqualsCanonicalizing( [ $english->get_id(), $post_id ], $marked );
+			}
+		);
 	}
 
 	public function test_all_languages_query_is_unrestricted_when_wpml_does_not_translate_products() {
@@ -850,16 +906,9 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 	 */
 	private function capture_wp_query_args_with_all_languages_args(): array {
 		$wpml = $this->createMock( WPML::class );
-		$wpml->method( 'get_all_languages_query_args' )->willReturn(
-			[
-				'lang'                                => 'all',
-				'suppress_wpml_where_and_join_filter' => true,
-				'gla_wpml_all_languages'              => [ 'en', 'fr' ],
-			]
-		);
 		$wpml->method( 'run_in_all_languages' )->willReturnCallback(
 			function ( callable $callback ) {
-				return $callback();
+				return $callback( self::ALL_LANGUAGES_QUERY_ARGS );
 			}
 		);
 
@@ -888,8 +937,41 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 	}
 
 	/**
+	 * Creates WPML's translations table with the given rows, runs the assertions, then drops it.
+	 *
+	 * @param array[]  $rows       Rows as [ element type, element ID, language code ].
+	 * @param callable $assertions Runs while the table exists.
+	 */
+	private function with_translations_table( array $rows, callable $assertions ): void {
+		global $wpdb;
+
+		// The test framework turns this into a temporary table. Its collation deliberately differs
+		// from the posts table's, so comparing a posts column with a translations column fails.
+		$collation_unlike_posts_table = 'utf8mb4_general_ci';
+		$wpdb->query( "CREATE TABLE {$wpdb->prefix}icl_translations ( translation_id bigint(20) NOT NULL AUTO_INCREMENT PRIMARY KEY, element_type varchar(60) NOT NULL, element_id bigint(20) DEFAULT NULL, trid bigint(20) NOT NULL, language_code varchar(7) NOT NULL ) DEFAULT CHARACTER SET utf8mb4 COLLATE {$collation_unlike_posts_table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange
+
+		try {
+			foreach ( $rows as [ $element_type, $element_id, $language ] ) {
+				$wpdb->insert(
+					"{$wpdb->prefix}icl_translations",
+					[
+						'element_type'  => $element_type,
+						'element_id'    => $element_id,
+						'trid'          => 1,
+						'language_code' => $language,
+					]
+				);
+			}
+
+			$assertions();
+		} finally {
+			$wpdb->query( "DROP TABLE {$wpdb->prefix}icl_translations" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange
+		}
+	}
+
+	/**
 	 * Fakes a set-up WPML: a stand-in for its global `$sitepress` with the given active
-	 * languages, English as default, and the given translated post types.
+	 * languages, a completed setup, English as default, and the given translated post types.
 	 *
 	 * @param string[] $active_codes          Active language codes.
 	 * @param string[] $translated_post_types Post types WPML translates.
@@ -903,30 +985,24 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 			public $active_languages = [];
 
 			/**
-			 * @var bool
-			 */
-			public $setup_complete = true;
-
-			/**
 			 * @return array
 			 */
 			public function get_active_languages(): array {
 				return $this->active_languages;
-			}
-
-			/**
-			 * @param string $key WPML setting key.
-			 *
-			 * @return mixed
-			 */
-			public function get_setting( string $key ) {
-				return 'setup_complete' === $key ? $this->setup_complete : null;
 			}
 		};
 
 		$sitepress->active_languages = array_fill_keys( $active_codes, [] );
 		$GLOBALS['sitepress']        = $sitepress;
 
+		add_filter(
+			'wpml_setting',
+			function ( $value, $key ) {
+				return 'setup_complete' === $key ? true : $value;
+			},
+			10,
+			2
+		);
 		add_filter(
 			'wpml_default_language',
 			function () {

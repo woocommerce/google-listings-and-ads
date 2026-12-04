@@ -69,26 +69,30 @@ class WPML implements IntegrationInterface {
 	 *
 	 * WPML honors the reserved `all` language code only in some requests (wp-admin and
 	 * WP-CLI). Elsewhere, such as WP-Cron, it ignores it and keeps the current language, so
-	 * queries that must see every language also carry the args from
-	 * get_all_languages_query_args(). While the callback runs, those queries get a WHERE
-	 * condition that keeps products in WPML's active languages, the same result WPML's own
-	 * `all` context gives in wp-admin.
+	 * the callback receives query args to add to every query that must see every language.
+	 * While the callback runs, those queries get a WHERE condition that keeps products in
+	 * WPML's active languages, the same result WPML's own `all` context gives in wp-admin.
 	 *
-	 * When WPML is not active the callback is simply invoked, leaving single-language
-	 * and non-multilingual sites behaving exactly as before.
+	 * When WPML is not active the callback gets no args, leaving single-language and
+	 * non-multilingual sites behaving exactly as before.
 	 *
 	 * @template T
 	 *
-	 * @param callable():T $callback The work to run in the all-languages context.
+	 * @param callable(mixed[]):T $callback The work to run in the all-languages context. It
+	 *                                      receives the query args described in
+	 *                                      get_all_languages_query_args(), or an empty array
+	 *                                      when the query needs none.
 	 *
 	 * @return T The callback's return value.
 	 */
 	public function run_in_all_languages( callable $callback ) {
 		if ( ! $this->is_active() ) {
-			return $callback();
+			return $callback( [] );
 		}
 
-		$previous_language = apply_filters( 'wpml_current_language', null );
+		// Read before switching to `all`: WPML builds its active-language list in the current language.
+		$all_languages_args = $this->get_all_languages_query_args();
+		$previous_language  = apply_filters( 'wpml_current_language', null );
 
 		do_action( 'wpml_switch_language', 'all' );
 
@@ -109,7 +113,7 @@ class WPML implements IntegrationInterface {
 		add_filter( 'posts_where', $where_filter, 10, 2 );
 
 		try {
-			return $callback();
+			return $callback( $all_languages_args );
 		} finally {
 			remove_filter( 'posts_where', $where_filter, 10 );
 
@@ -123,12 +127,14 @@ class WPML implements IntegrationInterface {
 	/**
 	 * Returns the extra query args a product query needs to see every active WPML language.
 	 *
-	 * Use them only for queries run inside run_in_all_languages(), which adds the
-	 * active-languages WHERE condition these args turn on.
+	 * The run_in_all_languages() callback receives them, and that method adds the
+	 * active-languages WHERE condition these args turn on while the callback runs.
 	 *
 	 * - `suppress_wpml_where_and_join_filter` turns off WPML's own language JOIN and WHERE
 	 *   clauses, which use the current language outside wp-admin and WP-CLI.
-	 * - `lang` set to `all` is WPML 5.x's documented way to query every language in any request.
+	 * - `lang` set to `all`: WPML 5.x's query filter reads a `lang` query arg ahead of the
+	 *   current language, and `all` keeps it from restricting the query to one language in
+	 *   any request. WPML 4.x ignores the arg.
 	 * - `wpml_lang` set to the default language stops WPML's query parser from swapping
 	 *   requested product IDs for their translations in the current language.
 	 * - `gla_wpml_all_languages` carries the active language codes for the WHERE condition.
@@ -136,7 +142,7 @@ class WPML implements IntegrationInterface {
 	 * @return array Query args, or an empty array when WPML is inactive, not set up yet, or
 	 *               reports no active languages (the query then keeps WPML's own behavior).
 	 */
-	public function get_all_languages_query_args(): array {
+	protected function get_all_languages_query_args(): array {
 		// WPML filters post queries by language only once its setup is complete.
 		if ( ! $this->is_active() || ! $this->is_setup_complete() ) {
 			return [];
@@ -189,9 +195,7 @@ class WPML implements IntegrationInterface {
 	 * @return bool
 	 */
 	protected function is_setup_complete(): bool {
-		$sitepress = $GLOBALS['sitepress'] ?? null;
-
-		return is_object( $sitepress ) && method_exists( $sitepress, 'get_setting' ) && (bool) $sitepress->get_setting( 'setup_complete' );
+		return (bool) apply_filters( 'wpml_setting', false, 'setup_complete' );
 	}
 
 	/**

@@ -36,6 +36,7 @@ class WPMLTest extends UnitTest {
 		remove_all_filters( 'woocommerce_gla_language_currencies' );
 		remove_all_filters( 'wpml_current_language' );
 		remove_all_filters( 'wpml_is_translated_post_type' );
+		remove_all_filters( 'wpml_setting' );
 		remove_all_actions( 'wpml_switch_language' );
 
 		unset( $GLOBALS['woocommerce_wpml'], $GLOBALS['sitepress'] );
@@ -201,25 +202,25 @@ class WPMLTest extends UnitTest {
 		];
 	}
 
-	public function test_get_all_languages_query_args_is_empty_when_not_active(): void {
+	public function test_run_in_all_languages_passes_no_query_args_when_not_active(): void {
 		$this->fake_wpml_languages( [ 'en', 'fr' ] );
 
-		$this->assertSame( [], $this->create_integration( false )->get_all_languages_query_args() );
+		$this->assertSame( [], $this->get_all_languages_args( $this->create_integration( false ) ) );
 	}
 
-	public function test_get_all_languages_query_args_is_empty_without_active_languages(): void {
+	public function test_run_in_all_languages_passes_no_query_args_without_active_languages(): void {
 		$this->fake_wpml_languages( [] );
 
-		$this->assertSame( [], $this->create_integration( true )->get_all_languages_query_args() );
+		$this->assertSame( [], $this->get_all_languages_args( $this->create_integration( true ) ) );
 	}
 
-	public function test_get_all_languages_query_args_is_empty_before_wpml_setup_is_complete(): void {
+	public function test_run_in_all_languages_passes_no_query_args_before_wpml_setup_is_complete(): void {
 		$this->fake_wpml_languages( [ 'en', 'fr' ], false );
 
-		$this->assertSame( [], $this->create_integration( true )->get_all_languages_query_args() );
+		$this->assertSame( [], $this->get_all_languages_args( $this->create_integration( true ) ) );
 	}
 
-	public function test_get_all_languages_query_args_ignores_the_language_switcher_list(): void {
+	public function test_all_languages_query_args_ignore_the_language_switcher_list(): void {
 		$this->fake_wpml_languages( [ 'en', 'fr' ] );
 		add_filter(
 			'wpml_active_languages',
@@ -228,12 +229,12 @@ class WPMLTest extends UnitTest {
 			}
 		);
 
-		$args = $this->create_integration( true )->get_all_languages_query_args();
+		$args = $this->get_all_languages_args( $this->create_integration( true ) );
 
 		$this->assertSame( [ 'en', 'fr' ], $args['gla_wpml_all_languages'] );
 	}
 
-	public function test_get_all_languages_query_args_when_active(): void {
+	public function test_run_in_all_languages_passes_all_languages_query_args_when_active(): void {
 		$this->fake_wpml_languages( [ 'en', 'fr' ] );
 
 		$this->assertSame(
@@ -243,11 +244,11 @@ class WPMLTest extends UnitTest {
 				'gla_wpml_all_languages'              => [ 'en', 'fr' ],
 				'wpml_lang'                           => 'en',
 			],
-			$this->create_integration( true )->get_all_languages_query_args()
+			$this->get_all_languages_args( $this->create_integration( true ) )
 		);
 	}
 
-	public function test_get_all_languages_query_args_omits_wpml_lang_without_default_language(): void {
+	public function test_all_languages_query_args_omit_wpml_lang_without_default_language(): void {
 		$this->fake_wpml_languages( [ 'en', 'fr' ] );
 		add_filter(
 			'wpml_default_language',
@@ -257,7 +258,7 @@ class WPMLTest extends UnitTest {
 			20
 		);
 
-		$this->assertArrayNotHasKey( 'wpml_lang', $this->create_integration( true )->get_all_languages_query_args() );
+		$this->assertArrayNotHasKey( 'wpml_lang', $this->get_all_languages_args( $this->create_integration( true ) ) );
 	}
 
 	public function test_get_languages_returns_empty_when_not_active(): void {
@@ -1005,6 +1006,21 @@ class WPMLTest extends UnitTest {
 	}
 
 	/**
+	 * Returns the query args run_in_all_languages() passes to its callback.
+	 *
+	 * @param WPML $integration The integration under test.
+	 *
+	 * @return array
+	 */
+	private function get_all_languages_args( WPML $integration ): array {
+		return $integration->run_in_all_languages(
+			function ( array $all_languages_args ) {
+				return $all_languages_args;
+			}
+		);
+	}
+
+	/**
 	 * Records every language code passed to the `wpml_switch_language` action in $this->switched.
 	 */
 	private function record_language_switches(): void {
@@ -1018,8 +1034,9 @@ class WPMLTest extends UnitTest {
 	}
 
 	/**
-	 * Fakes WPML's languages: the active languages and setup state on a stand-in for WPML's
-	 * global `$sitepress`, English as default, and translated product types.
+	 * Fakes WPML's languages: the active languages on a stand-in for WPML's global `$sitepress`,
+	 * the setup state through the `wpml_setting` filter, English as default, and translated
+	 * product types.
 	 *
 	 * @param string[] $active_codes   Active language codes.
 	 * @param bool     $setup_complete Whether the WPML setup wizard is complete.
@@ -1033,30 +1050,24 @@ class WPMLTest extends UnitTest {
 			public $active_languages = [];
 
 			/**
-			 * @var bool
-			 */
-			public $setup_complete = true;
-
-			/**
 			 * @return array
 			 */
 			public function get_active_languages(): array {
 				return $this->active_languages;
 			}
-
-			/**
-			 * @param string $key WPML setting key.
-			 *
-			 * @return mixed
-			 */
-			public function get_setting( string $key ) {
-				return 'setup_complete' === $key ? $this->setup_complete : null;
-			}
 		};
 
 		$sitepress->active_languages = array_fill_keys( $active_codes, [] );
-		$sitepress->setup_complete   = $setup_complete;
 		$GLOBALS['sitepress']        = $sitepress;
+
+		add_filter(
+			'wpml_setting',
+			function ( $value, $key ) use ( $setup_complete ) {
+				return 'setup_complete' === $key ? $setup_complete : $value;
+			},
+			10,
+			2
+		);
 
 		add_filter(
 			'wpml_default_language',
