@@ -32,5 +32,6 @@ class NotificationPriorities {
 	public const BADGE_WIDGET                 = 150;
 	public const TAG_MANAGER_AVAILABLE        = 160;
 	public const SEARCH_CONSOLE_NOT_CONNECTED = 165;
+	public const BUSINESS_PROFILE_AVAILABLE   = 168;
 	public const CYO_SURVEY                   = 170;
 }

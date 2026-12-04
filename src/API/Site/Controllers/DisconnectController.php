@@ -68,6 +68,7 @@ class DisconnectController extends BaseController {
 				'google/connect',
 				'jetpack/connect',
 				'youtube/connection',
+				'business-profile/connection',
 				'search-console/connection',
 				'google/onboarding/complete',
 			];

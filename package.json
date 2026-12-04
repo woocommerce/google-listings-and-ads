@@ -177,11 +177,19 @@
 			},
 			{
 				"path": "./js/build/index.js",
-				"maxSize": "24.3 kB"
+				"maxSize": "24.6 kB"
 			},
 			{
 				"path": "./js/build/commons.js",
 				"maxSize": "90.5 kB"
+			},
+			{
+				"path": "./js/build/business-profile-share.js",
+				"maxSize": "21.9 kB"
+			},
+			{
+				"path": "./js/build/business-profile-share-meta-box.js",
+				"maxSize": "21.4 kB"
 			},
 			{
 				"path": "./js/build/notifications-system.js",
@@ -189,7 +197,7 @@
 			},
 			{
 				"path": "./js/build/woo-marketing-notifications-slot.js",
-				"maxSize": "19.3 kB"
+				"maxSize": "19.6 kB"
 			},
 			{
 				"path": "./js/build/vendors.js",
@@ -217,7 +225,7 @@
 			},
 			{
 				"path": "./js/build/settings.js",
-				"maxSize": "14.3 kB"
+				"maxSize": "16 kB"
 			},
 			{
 				"path": "./js/build/price-benchmark.js",
@@ -245,7 +253,7 @@
 			},
 			{
 				"path": "./google-listings-and-ads.zip",
-				"maxSize": "9.1 mB",
+				"maxSize": "9.2 mB",
 				"compression": "none"
 			}
 		],

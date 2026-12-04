@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tracking;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Ads\AdsService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\LocationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantMetrics;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as SearchConsoleConnection;
@@ -26,6 +27,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductImageSizeAudit;
  *
  * ContainerAware used to access:
  * - AdsService
+ * - LocationService
  * - MarketService
  * - MerchantCenterService
  * - MerchantMetrics
@@ -98,6 +100,8 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 		/** @var MarketService $market_service */
 		$market_service = $this->container->get( MarketService::class );
 		$market_counts  = $market_service->get_non_default_locale_market_counts();
+		/** @var LocationService $business_profile_location_service */
+		$business_profile_location_service = $this->container->get( LocationService::class );
 		/** @var ProductImageSizeAudit $image_size_audit */
 		$image_size_audit = $this->container->get( ProductImageSizeAudit::class );
 
@@ -125,6 +129,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 			'search_console_connected'            => $this->get_search_console_connected_value( $search_console_connection ),
 			'reviews_collection'                  => ! empty( $gcr_settings['gcr_collect_reviews_after_purchase'] ) ? 'yes' : 'no',
 			'reviews_badge_widget'                => ! empty( $gcr_settings['gcr_badge_widget_enabled'] ) ? 'yes' : 'no',
+			'google_business_profile_connected'   => null !== $business_profile_location_service->get_selected_location() ? 'yes' : 'no',
 			'multilingual_markets'                => $market_counts['multilingual'],
 			'multicurrency_markets'               => $market_counts['multicurrency'],
 		];
