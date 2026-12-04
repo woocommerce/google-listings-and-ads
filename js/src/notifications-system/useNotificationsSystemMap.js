@@ -29,7 +29,6 @@ import { CONTEXT_MARKETING_OVERVIEW } from '~/utils/tracks';
 import {
 	getAccountsSettingsUrl,
 	getDashboardUrl,
-	getAccountsSettingsUrl,
 	getProductFeedUrl,
 	getSettingsUrl,
 	getSetupAdsUrl,
