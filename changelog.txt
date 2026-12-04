@@ -1,5 +1,8 @@
 *** Google for WooCommerce Changelog ***
 
+= 3.11.1 - 2026-12-03 =
+* Fix - Security improvements.
+
 = 3.11.0 - 2026-11-25 =
 * Add - Generate and edit PMax campaign images with GenAI using free-text prompt.
 * Add - Ask eligible merchants for feedback on the Google Ads sign-up offer through Marketing notifications.
