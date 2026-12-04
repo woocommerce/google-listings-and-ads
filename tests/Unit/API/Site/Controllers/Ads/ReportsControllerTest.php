@@ -10,7 +10,10 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\RESTControllerUn
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\Container;
 use DateTime;
 use DateTimeZone;
+use Exception;
 use PHPUnit\Framework\MockObject\MockObject;
+use ReflectionMethod;
+use WP_REST_Request;
 use WP_Error;
 
 defined( 'ABSPATH' ) || exit;
@@ -49,6 +52,23 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 		$this->controller = new ReportsController( $this->server );
 		$this->controller->set_container( $container );
 		$this->controller->register();
+	}
+
+	/**
+	 * Run the shared query argument preparation with the given query params.
+	 *
+	 * @param array $params
+	 *
+	 * @return array
+	 */
+	private function prepare( array $params ): array {
+		$request = new WP_REST_Request( 'GET', '/wc/gla/ads/reports/campaigns' );
+		$request->set_query_params( $params );
+
+		$method = new ReflectionMethod( $this->controller, 'prepare_query_arguments' );
+		$method->setAccessible( true );
+
+		return $method->invoke( $this->controller, $request );
 	}
 
 	/**
@@ -145,5 +165,38 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertFalse( $response->get_data()['truncated'] );
+	}
+
+	public function test_prepare_query_arguments_rejects_an_unparseable_date() {
+		$this->expectException( Exception::class );
+		$this->expectExceptionCode( 400 );
+		$this->expectExceptionMessage( 'Invalid parameter(s): after' );
+
+		$this->prepare( [ 'after' => 'bad' ] );
+	}
+
+	public function test_prepare_query_arguments_rejects_an_inverted_date_range() {
+		$this->expectException( Exception::class );
+		$this->expectExceptionCode( 400 );
+		$this->expectExceptionMessage( '`after` must not be later than `before`.' );
+
+		$this->prepare(
+			[
+				'after'  => '2026-08-07',
+				'before' => '2026-08-01',
+			]
+		);
+	}
+
+	public function test_prepare_query_arguments_accepts_a_valid_date_range() {
+		$args = $this->prepare(
+			[
+				'after'  => '2026-08-01',
+				'before' => '2026-08-07',
+			]
+		);
+
+		$this->assertSame( '2026-08-01', $args['after']->format( 'Y-m-d' ) );
+		$this->assertSame( '2026-08-07', $args['before']->format( 'Y-m-d' ) );
 	}
 }

@@ -295,7 +295,7 @@ class ProductRepository implements Service {
 	/**
 	 * The SQL in find_expiring_product_ids() mirrors these errors rules. Keep the two in step.
 	 *
-	 * @deprecated x.x.x No longer called: find_expiring_product_ids(), its only caller, now checks
+	 * @deprecated 3.11.0 No longer called: find_expiring_product_ids(), its only caller, now checks
 	 *             the errors meta in SQL. Kept for subclasses that call or override it.
 	 *
 	 * @return array
@@ -394,7 +394,7 @@ class ProductRepository implements Service {
 	 * Google expires a product 30 days after its last update, so the filtered value can shorten
 	 * the window but not lengthen it past RESUBMIT_EXPIRY_DAYS.
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 *
 	 * @return int Days, from 1 to RESUBMIT_EXPIRY_DAYS.
 	 */
@@ -406,7 +406,7 @@ class ProductRepository implements Service {
 		 * is clamped to between 1 and 25, so products are always resubmitted before Google expires
 		 * them 30 days after their last update. A non-numeric value falls back to the default.
 		 *
-		 * @since x.x.x
+		 * @since 3.11.0
 		 *
 		 * @param int $days Days after the last sync. Default 25.
 		 */
@@ -441,6 +441,48 @@ class ProductRepository implements Service {
 		];
 
 		return $this->find_ids( $args, $limit );
+	}
+
+	/**
+	 * Find the IDs of products whose stored sync errors include an invalid image name error.
+	 *
+	 * Matches the error that image URL validation stored before image URLs were encoded,
+	 * `Product image "<name>" is not a valid name.`, whatever the image name. The text is the one
+	 * released versions stored, so it stays fixed even if the validator's message changes.
+	 * Includes variations and their variable parents (a parent stores its variations' errors
+	 * too), and doesn't check whether the products are ready to sync.
+	 *
+	 * Uses keyset pagination, like find_expiring_product_ids(): a product drops out of the
+	 * results once it syncs and its errors are cleared, so an offset would skip products.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param int $from_id The lowest product ID to include.
+	 * @param int $limit   Maximum number of results to retrieve or -1 for unlimited.
+	 *
+	 * @return int[] Array of WooCommerce product IDs ordered by ID ASC.
+	 */
+	public function find_image_name_error_product_ids( int $from_id = 1, int $limit = -1 ): array {
+		global $wpdb;
+
+		// The error sits inside a serialized array, so match it anywhere in the meta value.
+		$pattern = '%' . $wpdb->esc_like( 'Product image "' ) . '%' . $wpdb->esc_like( '" is not a valid name.' ) . '%';
+		$limit   = $limit > 0 ? $wpdb->prepare( 'LIMIT %d', $limit ) : '';
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $limit is empty or built by $wpdb->prepare() above.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
+				WHERE meta_key = %s AND meta_value LIKE %s AND post_id >= %d
+				ORDER BY post_id ASC {$limit}",
+				$this->prefix_meta_key( ProductMetaHandler::KEY_ERRORS ),
+				$pattern,
+				$from_id
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		return array_map( 'intval', $ids );
 	}
 
 	/**

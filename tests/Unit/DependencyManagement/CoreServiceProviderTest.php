@@ -3,6 +3,9 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\DependencyManagement;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ScopesInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as SearchConsoleConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\NotificationController;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\AbandonedOnboardingEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\BadgeWidgetEvaluator;
@@ -18,9 +21,11 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\ProductI
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\ReadyButNoSalesEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\RecommendationsAvailableEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\SalesNotGrowingEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\SearchConsoleNotConnectedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\SkippedCampaignCreationEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\SmallProductImagesEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\PaidOrdersEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\TagManagerAvailableEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\TrackingOffEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService;
@@ -60,11 +65,22 @@ class CoreServiceProviderTest extends ContainerAwareUnitTest {
 		ReadyButNoSalesEvaluator::class,
 		RecommendationsAvailableEvaluator::class,
 		SalesNotGrowingEvaluator::class,
+		SearchConsoleNotConnectedEvaluator::class,
 		SkippedCampaignCreationEvaluator::class,
 		SmallProductImagesEvaluator::class,
 		PaidOrdersEvaluator::class,
+		TagManagerAvailableEvaluator::class,
 		TrackingOffEvaluator::class,
 	];
+
+	public function test_features_adding_google_scopes_resolve_from_container(): void {
+		$this->assertTrue( $this->container->has( ScopesInterface::class ) );
+
+		$feature_classes = array_map( 'get_class', $this->container->get( ScopesInterface::class ) );
+
+		$this->assertContains( SearchConsoleConnection::class, $feature_classes );
+		$this->assertContains( TagManagerConnection::class, $feature_classes );
+	}
 
 	public function test_notification_service_resolves_from_container(): void {
 		$service = $this->container->get( NotificationService::class );

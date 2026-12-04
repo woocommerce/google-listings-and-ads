@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\AttributeMapping\AttributeMappingHelper;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use DateInterval;
 use WC_DateTime;
 use WC_Product;
@@ -499,14 +500,14 @@ class WCProductInputAdapter {
 			unset( $gallery_image_ids[0] );
 		}
 
-		$image_link = wp_get_attachment_image_url( $image_id, self::IMAGE_SIZE_FULL, false );
+		$image_link = ImageUtility::encode_image_url( wp_get_attachment_image_url( $image_id, self::IMAGE_SIZE_FULL, false ) );
 		if ( ! empty( $image_link ) ) {
 			$this->attributes['imageLink'] = $image_link;
 		}
 
 		$gallery_links = array_map(
 			function ( $gallery_image_id ) {
-				return wp_get_attachment_image_url( $gallery_image_id, self::IMAGE_SIZE_FULL, false );
+				return ImageUtility::encode_image_url( wp_get_attachment_image_url( $gallery_image_id, self::IMAGE_SIZE_FULL, false ) );
 			},
 			$gallery_image_ids
 		);
