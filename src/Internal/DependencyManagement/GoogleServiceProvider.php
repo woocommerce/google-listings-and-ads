@@ -26,6 +26,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\BudgetRecommendations
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\JetpackAuthCircuitBreaker;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MerchantApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\TagManagerApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountBusinessInfoService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountHomepageService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountIssuesService;
@@ -45,12 +46,14 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantPriceBenchmar
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Middleware;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Settings;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\SiteVerification;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\SearchConsoleApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\AccountReconnect;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\WPError;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\WPErrorTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\Ads\GoogleAdsClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notes\ReconnectWordPress;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\MerchantAccountState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\Options;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\TransientsInterface;
@@ -155,6 +158,8 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		'connect_server_root'                     => true,
 		Connection::class                         => true,
 		MerchantApiClient::class                  => true,
+		SearchConsoleApiClient::class             => true,
+		TagManagerApiClient::class                => true,
 		MapiProductsService::class                => true,
 		MapiDataSourcesService::class             => true,
 		MapiProductInputsService::class           => true,
@@ -210,7 +215,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 
 		$this->share( MerchantPriceBenchmarks::class, MerchantApiClient::class );
 
-		$this->share( SiteVerification::class );
+		$this->share( SiteVerification::class, MerchantAccountState::class );
 
 		$this->getContainer()->add( 'connect_server_root', $this->get_connect_server_url_root() );
 	}
@@ -486,6 +491,11 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 			ClientInterface::class,
 			$this->get_connect_server_url_root( 'google/google-merchant' )
 		);
+		$this->share(
+			SearchConsoleApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/webmasters/v3' )
+		);
 		$this->share( MapiProductsService::class, MerchantApiClient::class );
 		$this->share( MapiDataSourcesService::class, MerchantApiClient::class );
 		$this->share( MapiProductInputsService::class, MerchantApiClient::class, MapiDataSourcesService::class );
@@ -498,6 +508,12 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		$this->share( MapiAccountShippingSettingsService::class, MerchantApiClient::class );
 		$this->share( MapiAccountRegionsService::class, MerchantApiClient::class );
 		$this->share( MapiAccountServicesService::class, MerchantApiClient::class );
+
+		$this->share(
+			TagManagerApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/google-gtm/v2' )
+		);
 	}
 
 	/**

@@ -36,6 +36,7 @@ const ConnectWPComAccountCard = () => {
 	const path = addQueryArgs( `${ API_NAMESPACE }/jetpack/connect`, query );
 	const [ fetchJetpackConnect, { loading, data } ] = useApiFetchCallback( {
 		path,
+		method: 'POST',
 	} );
 
 	const handleConnectClick = async () => {

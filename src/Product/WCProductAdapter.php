@@ -12,6 +12,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\Condition;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeSystem;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeType;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AgeGroup;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\GooglePriceConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\ImageUrlConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\Validatable;
@@ -85,7 +86,7 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 	 * @var float Fixed market exchange rate used to convert prices into the override currency when
 	 *            WPML cannot convert them; 0.0 when unset.
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 */
 	protected float $exchange_rate = 0.0;
 
@@ -409,13 +410,13 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 		}
 
 		// set main image
-		$image_link = wp_get_attachment_image_url( $image_id, $image_size, false );
+		$image_link = ImageUtility::encode_image_url( wp_get_attachment_image_url( $image_id, $image_size, false ) );
 		$this->setImageLink( $image_link );
 
 		// set additional images
 		$gallery_image_links = array_map(
 			function ( $gallery_image_id ) use ( $image_size ) {
-				return wp_get_attachment_image_url( $gallery_image_id, $image_size, false );
+				return ImageUtility::encode_image_url( wp_get_attachment_image_url( $gallery_image_id, $image_size, false ) );
 			},
 			$gallery_image_ids
 		);
@@ -717,7 +718,7 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 	 * Whether prices are converted into the override currency: an override is set and there is a
 	 * conversion source (WPML, or the market's fixed exchange rate).
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 *
 	 * @return bool
 	 */
@@ -730,7 +731,7 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 	 * regular price converted with the market's fixed exchange rate. Mirrors
 	 * WCProductInputAdapter::map_price() so validation and sync agree on whether a price exists.
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 *
 	 * @param WC_Product $product
 	 *
@@ -758,7 +759,7 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 	 * product's current sale price converted with the market's fixed exchange rate. Mirrors
 	 * WCProductInputAdapter::map_sale_price().
 	 *
-	 * @since x.x.x
+	 * @since 3.11.0
 	 *
 	 * @param WC_Product $product
 	 *
