@@ -623,6 +623,24 @@ class PostPublishTriggerTest extends UnitTest {
 		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
 	}
 
+	public function test_ignores_a_revision_saved_alongside_its_post() {
+		$post_id     = $this->factory()->post->create( [ 'post_status' => 'publish' ] );
+		$revision_id = $this->factory()->post->create(
+			[
+				'post_type'   => 'revision',
+				'post_status' => 'inherit',
+				'post_parent' => $post_id,
+			]
+		);
+		$revision    = get_post( $revision_id );
+
+		$this->local_post_service->expects( $this->never() )->method( 'get_sync_outcome' );
+		$this->local_post_service->expects( $this->never() )->method( 'clear_sync_outcome' );
+		$this->send_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$this->trigger->publish_to_business_profile( $revision_id, $revision, false, null );
+	}
+
 	/**
 	 * @dataProvider data_provider_outcomes_that_are_not_failures
 	 *

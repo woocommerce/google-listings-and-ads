@@ -69,7 +69,8 @@ class PostPublishTrigger implements Service, Registerable {
 	 * @param WP_Post|null $post_before
 	 */
 	public function publish_to_business_profile( $post_id, $post, $update, $post_before ): void {
-		if ( ! $post instanceof WP_Post ) {
+		// A revision is saved alongside its post and never holds an outcome of its own.
+		if ( ! $post instanceof WP_Post || wp_is_post_revision( $post ) ) {
 			return;
 		}
 
