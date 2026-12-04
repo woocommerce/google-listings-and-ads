@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { createInterpolateElement } from '@wordpress/element';
 
 /**
@@ -83,13 +83,9 @@ export default function AdsCampaign( {
 			'google-listings-and-ads'
 		);
 	} else if ( context === 'setup-ads-only' ) {
-		description = sprintf(
-			/* translators: %s: products or services */
-			__(
-				'You’re ready to set up a Performance Max campaign to drive more sales with ads. Your %s will be included in the campaign after they’re approved.',
-				'google-listings-and-ads'
-			),
-			__( 'services', 'google-listings-and-ads' )
+		description = __(
+			'You’re ready to set up a Performance Max campaign to drive more sales with ads. Your services will be included in the campaign after they’re approved.',
+			'google-listings-and-ads'
 		);
 	}
 
