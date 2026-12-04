@@ -344,7 +344,6 @@ class LocalPostImageServiceTest extends UnitTest {
 			imagejpeg( $image, $path, 90 );
 		}
 
-		imagedestroy( $image );
 		$this->source_files[] = $path;
 
 		return $path;

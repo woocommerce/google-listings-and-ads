@@ -5,7 +5,7 @@ Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 7.4
 Requires PHP Architecture: 64 Bits
-Stable tag: 3.11.0
+Stable tag: 3.11.1
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -140,6 +140,9 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 
 == Changelog ==
 
+= 3.11.1 - 2026-12-03 =
+* Fix - Security improvements.
+
 = 3.11.0 - 2026-11-25 =
 * Add - Generate and edit PMax campaign images with GenAI using free-text prompt.
 * Add - Ask eligible merchants for feedback on the Google Ads sign-up offer through Marketing notifications.
@@ -183,17 +186,5 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 * Tweak - Remove leading and trailing spaces from admin strings so translators control spacing and word order.
 * Tweak - Update Google Ads credit offer copy, including the WooCommerce Inbox notes.
 * Tweak - Update the WordPress.com logo on the account connection card.
-
-= 3.10.0 - 2026-10-20 =
-* Add - Let merchants collect Google Customer Reviews after purchase and display their aggregate Google rating on the storefront.
-* Update - Remove the US tax rate setting, as Google is retiring the US Sales Tax service.
-* Tweak - Improved account connection experience for service-based merchants.
-* Tweak - Remove unused phone verification routes and Content API product calls.
-* Tweak - Remove the remaining API Pull code.
-* Tweak - Harden the Connection Test debug page and add Merchant API Data Sources tools.
-* Fix - Prevent product and promotion sync from stalling when the plugin resolves a Merchant Center data source that only accepts file uploads or local products, and point the resulting error at data source guidance instead of a product attribute that doesn't exist.
-* Fix - Validate the product and coupon content language against Merchant Center supported languages, falling back to English, so unsupported locale or WPML codes no longer block syncing.
-* Fix - Translate Content API keys and drop unknown keys returned by the `woocommerce_gla_product_attribute_values` filter, so products still sync to Merchant Center.
-* Fix - Product status refresh failing with a TypeError when a variable product holds both its own and its variations' pre-sync errors.
 
 [See changelog for all versions](https://raw.githubusercontent.com/woocommerce/google-listings-and-ads/trunk/changelog.txt).

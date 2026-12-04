@@ -10,7 +10,29 @@ import {
 	addReferrerParams,
 	getAccountAwareUrl,
 	getAccountsSettingsUrl,
+	getReportsUrl,
+	getSearchConsolePropertyUrl,
+	getSearchConsolePerformanceReportUrl,
 } from '~/utils/urls';
+
+describe( 'getReportsUrl', () => {
+	it( 'returns the reports URL', () => {
+		expect( getQueryArgs( getReportsUrl() ) ).toEqual( {
+			page: 'wc-admin',
+			path: '/google/reports',
+		} );
+	} );
+
+	it( 'adds the given query args, such as the report to open', () => {
+		expect(
+			getQueryArgs( getReportsUrl( { reportKey: 'search-console' } ) )
+		).toEqual( {
+			page: 'wc-admin',
+			path: '/google/reports',
+			reportKey: 'search-console',
+		} );
+	} );
+} );
 
 describe( 'getAccountsSettingsUrl', () => {
 	it( 'returns the accounts settings URL', () => {
@@ -59,6 +81,55 @@ describe( 'getAccountAwareUrl', () => {
 		expect(
 			getAccountAwareUrl( undefined, 'merchant@example.com' )
 		).toBeUndefined();
+	} );
+} );
+
+describe( 'getSearchConsolePropertyUrl', () => {
+	it( "builds the Search Console URL for the property's siteUrl", () => {
+		expect( getSearchConsolePropertyUrl( 'https://example.com/' ) ).toBe(
+			'https://search.google.com/search-console?resource_id=https%3A%2F%2Fexample.com%2F'
+		);
+	} );
+
+	it( 'returns null when siteUrl is not set', () => {
+		expect( getSearchConsolePropertyUrl( undefined ) ).toBeNull();
+	} );
+} );
+
+describe( 'getSearchConsolePerformanceReportUrl', () => {
+	it( "builds the Search Console Performance report URL for the property's siteUrl", () => {
+		expect(
+			getSearchConsolePerformanceReportUrl( 'https://example.com/' )
+		).toBe(
+			'https://search.google.com/search-console/performance/search-analytics?resource_id=https%3A%2F%2Fexample.com%2F'
+		);
+	} );
+
+	it( 'scopes the report by breakdown and number of days when given', () => {
+		expect(
+			getSearchConsolePerformanceReportUrl( 'https://example.com/', {
+				breakdown: 'query',
+				days: 28,
+			} )
+		).toBe(
+			'https://search.google.com/search-console/performance/search-analytics?resource_id=https%3A%2F%2Fexample.com%2F&breakdown=query&num_of_days=28'
+		);
+	} );
+
+	it( 'filters the report to pages whose URL contains the given text', () => {
+		expect(
+			getSearchConsolePerformanceReportUrl( 'https://example.com/', {
+				breakdown: 'page',
+				days: 28,
+				pageContains: '/product/',
+			} )
+		).toBe(
+			'https://search.google.com/search-console/performance/search-analytics?resource_id=https%3A%2F%2Fexample.com%2F&breakdown=page&num_of_days=28&page=*%2Fproduct%2F'
+		);
+	} );
+
+	it( 'returns null when siteUrl is not set', () => {
+		expect( getSearchConsolePerformanceReportUrl( undefined ) ).toBeNull();
 	} );
 } );
 

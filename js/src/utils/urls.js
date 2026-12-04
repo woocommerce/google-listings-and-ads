@@ -38,6 +38,13 @@ const reportsPath = pagePaths.reports;
 const GOOGLE_ADS_OVERVIEW_URL = 'https://ads.google.com/aw/overview';
 const YOUTUBE_CHANNEL_BASE_URL = 'https://www.youtube.com/channel/';
 const GOOGLE_BUSINESS_PROFILE_CREATE_URL = 'https://business.google.com/create';
+const GOOGLE_TAG_MANAGER_CREATE_ACCOUNT_URL =
+	'https://tagmanager.google.com/#/admin/accounts/create';
+const GOOGLE_TAG_MANAGER_ACCOUNT_BASE_URL =
+	'https://tagmanager.google.com/#/accounts/';
+const GOOGLE_TAG_MANAGER_CONTAINER_BASE_URL =
+	'https://tagmanager.google.com/#/container/';
+const GOOGLE_TAG_MANAGER_HELP_URL = 'https://support.google.com/tagmanager';
 
 /**
  * Gets the path to the campaign editing page with given query parameters.
@@ -111,6 +118,37 @@ export const getGoogleBusinessProfileCreateUrl = () => {
 };
 
 /**
+ * The URL merchants use to create a new Google Tag Manager account, since the GTM API has no
+ * account-creation endpoint.
+ *
+ * @return {string} Google Tag Manager's own account-creation URL.
+ */
+export const getGoogleTagManagerCreateAccountUrl = () => {
+	return GOOGLE_TAG_MANAGER_CREATE_ACCOUNT_URL;
+};
+
+/**
+ * Build the URL to open a Google Tag Manager account, given its ID.
+ *
+ * @param {string} accountId The account's ID.
+ * @return {string} The account's Google Tag Manager URL.
+ */
+export const getGoogleTagManagerAccountUrl = ( accountId ) => {
+	return `${ GOOGLE_TAG_MANAGER_ACCOUNT_BASE_URL }${ accountId }`;
+};
+
+/**
+ * Build the URL to open a Google Tag Manager container, given its account and container IDs.
+ *
+ * @param {string} accountId The ID of the account the container belongs to.
+ * @param {string} containerId The container's ID (not its `GTM-XXXXXXX` public ID).
+ * @return {string} The container's Google Tag Manager URL.
+ */
+export const getGoogleTagManagerContainerUrl = ( accountId, containerId ) => {
+	return `${ GOOGLE_TAG_MANAGER_CONTAINER_BASE_URL }accounts/${ accountId }/containers/${ containerId }`;
+};
+
+/**
  * Wraps a destination URL in Google's own account-selection redirect, so the link resolves
  * under a specific Google account rather than whichever one is currently active in the browser.
  *
@@ -129,6 +167,16 @@ export const getAccountAwareUrl = ( destinationUrl, email ) => {
 		continue: destinationUrl,
 		Email: email,
 	} );
+};
+
+/**
+ * The URL to Google Tag Manager's own Help Center, linked from the connection-failed notice's
+ * "Get help" action.
+ *
+ * @return {string} Google Tag Manager's Help Center URL.
+ */
+export const getGoogleTagManagerHelpUrl = () => {
+	return GOOGLE_TAG_MANAGER_HELP_URL;
 };
 
 /**
@@ -177,8 +225,8 @@ export const getShippingUrl = () => {
 	return getNewPath( null, pagePaths.shipping, null );
 };
 
-export const geReportsUrl = () => {
-	return getNewPath( null, reportsPath, null );
+export const getReportsUrl = ( query = null ) => {
+	return getNewPath( query, reportsPath, null );
 };
 
 export const getEditStoreAddressUrl = () => {
@@ -238,6 +286,61 @@ export const addReferrerParams = ( href, referrerType, referrerId ) => {
 		referrer_type: referrerType,
 		referrer_id: referrerId,
 	} );
+};
+
+/**
+ * Builds the outbound link to a property in Google Search Console itself (not this plugin's
+ * own Reports page).
+ *
+ * @param {string} [siteUrl] The property's raw Sites API identifier. `undefined` when not yet known.
+ * @return {string|null} The Google Search Console URL for that property, or `null` when `siteUrl` isn't set.
+ */
+export const getSearchConsolePropertyUrl = ( siteUrl ) => {
+	if ( ! siteUrl ) {
+		return null;
+	}
+
+	return `https://search.google.com/search-console?resource_id=${ encodeURIComponent(
+		siteUrl
+	) }`;
+};
+
+/**
+ * Builds the outbound link to the Performance > Search results report for a property in Google
+ * Search Console itself — the deeper link out of this plugin's own Organic search report.
+ *
+ * @param {string} [siteUrl] The property's raw Sites API identifier. `undefined` when not yet known.
+ * @param {Object} [options] Optional report scoping.
+ * @param {string} [options.breakdown] Dimension to break the report down by, e.g. `'query'`.
+ * @param {number} [options.days] Number of days the report covers.
+ * @param {string} [options.pageContains] Only include pages whose URL contains this text.
+ * @return {string|null} The Google Search Console Performance report URL for that property, or `null` when `siteUrl` isn't set.
+ */
+export const getSearchConsolePerformanceReportUrl = (
+	siteUrl,
+	{ breakdown, days, pageContains } = {}
+) => {
+	if ( ! siteUrl ) {
+		return null;
+	}
+
+	let url = `https://search.google.com/search-console/performance/search-analytics?resource_id=${ encodeURIComponent(
+		siteUrl
+	) }`;
+
+	if ( breakdown ) {
+		url += `&breakdown=${ encodeURIComponent( breakdown ) }`;
+	}
+
+	if ( days ) {
+		url += `&num_of_days=${ days }`;
+	}
+
+	if ( pageContains ) {
+		url += `&page=*${ encodeURIComponent( pageContains ) }`;
+	}
+
+	return url;
 };
 
 /**

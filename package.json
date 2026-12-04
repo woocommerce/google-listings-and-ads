@@ -1,7 +1,7 @@
 {
 	"name": "google-listings-and-ads",
 	"title": "Google for WooCommerce",
-	"version": "3.11.0",
+	"version": "3.11.1",
 	"description": "Google for WooCommerce",
 	"author": "Automattic",
 	"license": "GPL-3.0-or-later",
@@ -70,7 +70,8 @@
 		"@wordpress/eslint-plugin": "^27.1.0",
 		"@wordpress/jest-preset-default": "^14.2.0",
 		"@wordpress/prettier-config": "^4.57.0",
-		"@wordpress/scripts": "^36.1.0",
+		"@wordpress/scripts": "^37.3.0",
+		"@wordpress/stylelint-config": "^26.1.0",
 		"axios": "^1.20.0",
 		"babel-jest": "^30.5.2",
 		"bundlewatch": "^0.4.2",
@@ -91,7 +92,7 @@
 		"@woocommerce/dependency-extraction-webpack-plugin": {
 			"@wordpress/dependency-extraction-webpack-plugin": "^6.55.0"
 		},
-		"react-router-dom": "^7.18.4",
+		"react-router-dom": "^7.18.7",
 		"d3-scale": "^4.0.2",
 		"d3-scale-chromatic": "^3.0.0",
 		"qs": "^6.16.1",
@@ -176,7 +177,7 @@
 			},
 			{
 				"path": "./js/build/index.js",
-				"maxSize": "23.15 kB"
+				"maxSize": "24.6 kB"
 			},
 			{
 				"path": "./js/build/commons.js",
@@ -184,11 +185,11 @@
 			},
 			{
 				"path": "./js/build/business-profile-share.js",
-				"maxSize": "20.8 kB"
+				"maxSize": "21.9 kB"
 			},
 			{
 				"path": "./js/build/business-profile-share-meta-box.js",
-				"maxSize": "20.3 kB"
+				"maxSize": "21.4 kB"
 			},
 			{
 				"path": "./js/build/notifications-system.js",
@@ -196,7 +197,7 @@
 			},
 			{
 				"path": "./js/build/woo-marketing-notifications-slot.js",
-				"maxSize": "18.5 kB"
+				"maxSize": "19.6 kB"
 			},
 			{
 				"path": "./js/build/vendors.js",
@@ -224,7 +225,7 @@
 			},
 			{
 				"path": "./js/build/settings.js",
-				"maxSize": "11 kB"
+				"maxSize": "16 kB"
 			},
 			{
 				"path": "./js/build/price-benchmark.js",
@@ -252,7 +253,7 @@
 			},
 			{
 				"path": "./google-listings-and-ads.zip",
-				"maxSize": "9 mB",
+				"maxSize": "9.2 mB",
 				"compression": "none"
 			}
 		],

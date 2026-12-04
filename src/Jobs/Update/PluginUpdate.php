@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ActionSchedulerJobInterface
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\BatchedActionSchedulerJobInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ResyncImageNameErrorProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\UpdateAllProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterAwareTrait;
@@ -80,6 +81,14 @@ class PluginUpdate implements Service, Registerable, InstallableInterface, Optio
 			// Products in exchange-rate secondary markets were marked invalid with a null
 			// price and are excluded from the expiring-products resync; re-sync them once.
 			UpdateAllProducts::class,
+		],
+		// Image names with symbols such as ™ or € failed image URL validation; re-sync the
+		// products that failed, now that image URLs are encoded. Countries covered only by the
+		// "Rest of the World" shipping zone had no shipping synced; sync the shipping settings
+		// once for stores where that zone now adds rates.
+		'3.12.0' => [
+			ResyncImageNameErrorProducts::class,
+			SyncRestOfWorldShipping::class,
 		],
 	];
 
