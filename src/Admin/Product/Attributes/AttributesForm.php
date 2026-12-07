@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Form;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\FormException;
+use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Input;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\InputInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Select;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\SelectWithTextInput;
@@ -158,6 +159,29 @@ class AttributesForm extends Form {
 		}
 
 		return $input;
+	}
+
+	/**
+	 * Removes the values of read-only and hidden attributes from the given form data.
+	 *
+	 * The merchant can't change these attributes, and the submitted value of some of them is
+	 * not the stored one (a read-only select is disabled, so browsers don't submit it), so
+	 * saving them could wipe the stored value.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param array $data Form data keyed by attribute ID, as returned by `get_data()` after submission.
+	 *
+	 * @return array
+	 */
+	public function remove_non_editable_values( array $data ): array {
+		foreach ( $this->get_children() as $attribute_id => $input ) {
+			if ( $input instanceof Input && ( $input->is_readonly() || $input->is_hidden() ) ) {
+				unset( $data[ $attribute_id ] );
+			}
+		}
+
+		return $data;
 	}
 
 	/**

@@ -186,6 +186,28 @@ class AttributesFormTest extends ContainerAwareUnitTest {
 		];
 	}
 
+	public function test_remove_non_editable_values() {
+		$form = new AttributesForm( [] );
+		$form->add( ( new Text() )->set_id( 'editable' )->set_name( 'editable' ) );
+		$form->add( ( new Text() )->set_id( 'read_only' )->set_name( 'read_only' )->set_readonly( true ) );
+		$form->add( ( new Text() )->set_id( 'hidden' )->set_name( 'hidden' )->set_hidden( true ) );
+
+		$this->assertEquals(
+			[
+				'editable'    => 'a',
+				'not_in_form' => 'd',
+			],
+			$form->remove_non_editable_values(
+				[
+					'editable'    => 'a',
+					'read_only'   => 'b',
+					'hidden'      => 'c',
+					'not_in_form' => 'd',
+				]
+			)
+		);
+	}
+
 	public function test_get_attribute_product_types() {
 		$attribute_types       = $this->attribute_manager->get_attribute_types_for_product_types( [ 'simple' ] );
 		$bundle_attribute_type = $attribute_types['isBundle'];

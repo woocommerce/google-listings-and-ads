@@ -8,7 +8,11 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\Attribu
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\VariationsAttributes;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
+use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\SelectWithTextInput;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\Brand;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\Color;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\GTIN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\MPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\ContainerAwareUnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -33,6 +37,9 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 	/** @var MockObject|Admin $admin */
 	protected $admin;
 
+	/** @var OptionsInterface $options */
+	protected $options;
+
 	public function setUp(): void {
 		parent::setUp();
 
@@ -40,6 +47,11 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 		$this->admin             = $this->createMock( Admin::class );
 		$this->merchant_center   = $this->createMock( MerchantCenterService::class );
 		$this->merchant_center->method( 'is_setup_complete' )->willReturn( true );
+		$this->options = $this->container->get( OptionsInterface::class );
+
+		// Stores that installed Google for WooCommerce before the core MPN field existed: read-only GTIN and MPN.
+		$this->options->delete( OptionsInterface::INSTALL_VERSION );
+		$this->options->delete( OptionsInterface::INSTALL_WC_VERSION );
 
 		( new AttributesTab( $this->admin, $this->attribute_manager, $this->merchant_center ) )->register();
 		( new VariationsAttributes( $this->admin, $this->attribute_manager, $this->merchant_center ) )->register();
@@ -47,6 +59,9 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 
 	public function tearDown(): void {
 		$_POST = [];
+		// Clear the cached values, so the stored ones come back with the database rollback.
+		$this->options->delete( OptionsInterface::INSTALL_VERSION );
+		$this->options->delete( OptionsInterface::INSTALL_WC_VERSION );
 		parent::tearDown();
 	}
 
@@ -122,10 +137,10 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 		$variable     = WC_Helper_Product::create_variation_product();
 		$variation_id = $variable->get_children()[0];
 
-		$_POST['gla_variation_attributes'] = [ 0 => [ 'mpn' => 'QA-MPN' ] ];
+		$_POST['gla_variation_attributes'] = [ 0 => [ 'color' => 'QA-Color' ] ];
 		do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
 
-		$this->assertEquals( 'QA-MPN', $this->attribute_manager->get_value( wc_get_product( $variation_id ), MPN::get_id() ) );
+		$this->assertEquals( 'QA-Color', $this->attribute_manager->get_value( wc_get_product( $variation_id ), Color::get_id() ) );
 	}
 
 	public function test_admin_product_save_ignores_a_product_owned_by_someone_else() {
@@ -155,10 +170,10 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 		$variation_id = $this->create_variation_with_parent_owned_by( $owner );
 		wp_set_current_user( $this->create_own_products_editor() );
 
-		$_POST['gla_variation_attributes'] = [ 0 => [ 'mpn' => 'Fake' ] ];
+		$_POST['gla_variation_attributes'] = [ 0 => [ 'color' => 'Fake' ] ];
 		do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
 
-		$this->assertNull( $this->attribute_manager->get_value( wc_get_product( $variation_id ), MPN::get_id() ) );
+		$this->assertNull( $this->attribute_manager->get_value( wc_get_product( $variation_id ), Color::get_id() ) );
 	}
 
 	public function test_variation_save_checks_the_capability_on_the_parent_product() {
@@ -168,10 +183,10 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 		$variation_id = $this->create_variation_with_parent_owned_by( $editor );
 		wp_set_current_user( $editor );
 
-		$_POST['gla_variation_attributes'] = [ 0 => [ 'mpn' => 'QA-MPN' ] ];
+		$_POST['gla_variation_attributes'] = [ 0 => [ 'color' => 'QA-Color' ] ];
 		do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
 
-		$this->assertEquals( 'QA-MPN', $this->attribute_manager->get_value( wc_get_product( $variation_id ), MPN::get_id() ) );
+		$this->assertEquals( 'QA-Color', $this->attribute_manager->get_value( wc_get_product( $variation_id ), Color::get_id() ) );
 	}
 
 	public function test_variation_save_ignores_users_who_cannot_edit_the_variation() {
@@ -179,10 +194,170 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 		$variable     = WC_Helper_Product::create_variation_product();
 		$variation_id = $variable->get_children()[0];
 
-		$_POST['gla_variation_attributes'] = [ 0 => [ 'mpn' => 'Fake' ] ];
+		$_POST['gla_variation_attributes'] = [ 0 => [ 'color' => 'Fake' ] ];
 		do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
 
-		$this->assertNull( $this->attribute_manager->get_value( wc_get_product( $variation_id ), MPN::get_id() ) );
+		$this->assertNull( $this->attribute_manager->get_value( wc_get_product( $variation_id ), Color::get_id() ) );
+	}
+
+	public function test_admin_product_save_clears_an_editable_attribute() {
+		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$product = WC_Helper_Product::create_simple_product();
+		$this->attribute_manager->update( $product, new Brand( 'Old' ) );
+
+		$_POST['gla_attributes'] = [ 'brand' => '' ];
+		do_action( 'woocommerce_admin_process_product_object', $product );
+
+		$this->assertNull( $this->attribute_manager->get_value( wc_get_product( $product->get_id() ), Brand::get_id() ) );
+	}
+
+	public function test_admin_product_save_keeps_a_read_only_gtin_with_a_yoast_value_option() {
+		$this->add_yoast_style_value_options();
+		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
+
+		foreach ( [ '12345678', 'yoast_seo' ] as $stored ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$this->attribute_manager->update( $product, new GTIN( $stored ) );
+
+			$_POST['gla_attributes'] = $this->read_only_select_submission( 'gtin', $stored ) + [ 'brand' => 'Google' ];
+			do_action( 'woocommerce_admin_process_product_object', $product );
+
+			$saved = wc_get_product( $product->get_id() );
+			$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, GTIN::get_id() ) );
+			$this->assertEquals( 'Google', $this->attribute_manager->get_value( $saved, Brand::get_id() ) );
+		}
+	}
+
+	public function test_variation_save_keeps_a_read_only_gtin_with_a_yoast_value_option() {
+		$this->add_yoast_style_value_options();
+		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
+
+		foreach ( [ '12345678', 'yoast_seo' ] as $stored ) {
+			$variable     = WC_Helper_Product::create_variation_product();
+			$variation_id = $variable->get_children()[0];
+			$this->attribute_manager->update( wc_get_product( $variation_id ), new GTIN( $stored ) );
+
+			$_POST['gla_variation_attributes'] = [ 0 => $this->read_only_select_submission( 'gtin', $stored ) + [ 'color' => 'Red' ] ];
+			do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
+
+			$saved = wc_get_product( $variation_id );
+			$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, GTIN::get_id() ) );
+			$this->assertEquals( 'Red', $this->attribute_manager->get_value( $saved, Color::get_id() ) );
+		}
+	}
+
+	public function test_admin_product_save_keeps_a_read_only_mpn() {
+		$this->skip_without_core_mpn();
+		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$product = WC_Helper_Product::create_simple_product();
+		$this->attribute_manager->update( $product, new MPN( 'XYZ' ) );
+
+		$_POST['gla_attributes'] = [ 'mpn' => 'Changed' ];
+		do_action( 'woocommerce_admin_process_product_object', $product );
+
+		$this->assertEquals( 'XYZ', $this->attribute_manager->get_value( wc_get_product( $product->get_id() ), MPN::get_id() ) );
+	}
+
+	public function test_admin_product_save_keeps_a_read_only_mpn_with_a_yoast_value_option() {
+		$this->skip_without_core_mpn();
+		$this->add_yoast_style_value_options();
+		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
+
+		foreach ( [ 'XYZ', 'yoast_seo' ] as $stored ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$this->attribute_manager->update( $product, new MPN( $stored ) );
+
+			$_POST['gla_attributes'] = $this->read_only_select_submission( 'mpn', $stored ) + [ 'brand' => 'Google' ];
+			do_action( 'woocommerce_admin_process_product_object', $product );
+
+			$saved = wc_get_product( $product->get_id() );
+			$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, MPN::get_id() ) );
+			$this->assertEquals( 'Google', $this->attribute_manager->get_value( $saved, Brand::get_id() ) );
+		}
+	}
+
+	public function test_variation_save_keeps_a_read_only_mpn_with_a_yoast_value_option() {
+		$this->skip_without_core_mpn();
+		$this->add_yoast_style_value_options();
+		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
+
+		foreach ( [ 'XYZ', 'yoast_seo' ] as $stored ) {
+			$variable     = WC_Helper_Product::create_variation_product();
+			$variation_id = $variable->get_children()[0];
+			$this->attribute_manager->update( wc_get_product( $variation_id ), new MPN( $stored ) );
+
+			$_POST['gla_variation_attributes'] = [ 0 => $this->read_only_select_submission( 'mpn', $stored ) + [ 'color' => 'Red' ] ];
+			do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
+
+			$saved = wc_get_product( $variation_id );
+			$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, MPN::get_id() ) );
+			$this->assertEquals( 'Red', $this->attribute_manager->get_value( $saved, Color::get_id() ) );
+		}
+	}
+
+	public function test_saves_keep_a_hidden_mpn() {
+		$this->skip_without_core_mpn();
+		$this->options->update( OptionsInterface::INSTALL_WC_VERSION, '11.4.0' );
+		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
+
+		$product = WC_Helper_Product::create_simple_product();
+		$this->attribute_manager->update( $product, new MPN( 'XYZ' ) );
+		$_POST['gla_attributes'] = [ 'mpn' => '' ];
+		do_action( 'woocommerce_admin_process_product_object', $product );
+		$this->assertEquals( 'XYZ', $this->attribute_manager->get_value( wc_get_product( $product->get_id() ), MPN::get_id() ) );
+
+		$variable     = WC_Helper_Product::create_variation_product();
+		$variation_id = $variable->get_children()[0];
+		$this->attribute_manager->update( wc_get_product( $variation_id ), new MPN( 'XYZ' ) );
+		$_POST['gla_variation_attributes'] = [ 0 => [ 'mpn' => '' ] ];
+		do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
+		$this->assertEquals( 'XYZ', $this->attribute_manager->get_value( wc_get_product( $variation_id ), MPN::get_id() ) );
+	}
+
+	public function test_admin_product_save_writes_mpn_only_without_core_mpn() {
+		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$product = WC_Helper_Product::create_simple_product();
+
+		$_POST['gla_attributes'] = [ 'mpn' => 'XYZ' ];
+		do_action( 'woocommerce_admin_process_product_object', $product );
+
+		// The field is editable only while WooCommerce has no core MPN field of its own.
+		$expected = method_exists( WC_Product::class, 'get_mpn' ) ? null : 'XYZ';
+		$this->assertEquals( $expected, $this->attribute_manager->get_value( wc_get_product( $product->get_id() ), MPN::get_id() ) );
+	}
+
+	/**
+	 * Adds a value option to the GTIN and MPN fields the way Yoast WooCommerce SEO does,
+	 * which renders them as a select with a custom text input.
+	 */
+	private function add_yoast_style_value_options(): void {
+		$add_option = function ( array $value_options ) {
+			$value_options['yoast_seo'] = 'From Yoast WooCommerce SEO';
+			return $value_options;
+		};
+		add_filter( 'woocommerce_gla_product_attribute_value_options_gtin', $add_option );
+		add_filter( 'woocommerce_gla_product_attribute_value_options_mpn', $add_option );
+	}
+
+	/**
+	 * What a browser submits for a read-only select with a custom text input: the select is
+	 * disabled and so not submitted, only the read-only text input is.
+	 *
+	 * @param string $attribute_id
+	 * @param string $stored       The stored value the field was rendered with.
+	 *
+	 * @return array
+	 */
+	private function read_only_select_submission( string $attribute_id, string $stored ): array {
+		$custom_value = 'yoast_seo' === $stored ? '' : $stored;
+
+		return [ $attribute_id => [ SelectWithTextInput::CUSTOM_INPUT_KEY => $custom_value ] ];
+	}
+
+	private function skip_without_core_mpn(): void {
+		if ( ! method_exists( WC_Product::class, 'get_mpn' ) ) {
+			$this->markTestSkipped( 'The MPN field is read-only only on WooCommerce versions with a core MPN field.' );
+		}
 	}
 
 	/**
