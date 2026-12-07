@@ -18,7 +18,11 @@ import BusinessProfileSharePanel from './business-profile-share-panel';
 import useBusinessProfileSharePost from './hooks/useBusinessProfileSharePost';
 import useBlockEditorSyncStatus from './hooks/useBlockEditorSyncStatus';
 import useBlockEditorPostCheck from './hooks/useBlockEditorPostCheck';
-import { glaBusinessProfileData } from '~/constants';
+import {
+	glaBusinessProfileData,
+	PREFERENCES_STORE_NAMESPACE,
+} from '~/constants';
+import { DISMISSED_SYNC_NOTICES_KEY } from '~/components/business-profile-share-control/constants';
 import { recordGlaEvent } from '~/utils/tracks';
 
 jest.mock(
@@ -85,7 +89,8 @@ function mockSyncStatus( overrides = {} ) {
  * @param {Object} [options]
  * @param {string} [options.title] The post's current title.
  * @param {Object[]} [options.blocks] The post's current blocks.
- * @return {{ getBlocks: Function }} The mocked `getBlocks`, so a test can assert on when it was called.
+ * @return {{ getBlocks: Function, registry: Object }} The mocked `getBlocks`, so a test can assert on
+ *     when it was called, and the registry the panel was rendered with.
  */
 function renderPanel( { title = '', blocks = [] } = {} ) {
 	const getBlocks = jest.fn().mockReturnValue( blocks );
@@ -120,7 +125,7 @@ function renderPanel( { title = '', blocks = [] } = {} ) {
 		</RegistryProvider>
 	);
 
-	return { getBlocks };
+	return { getBlocks, registry };
 }
 
 describe( 'BusinessProfileSharePanel', () => {
@@ -286,6 +291,41 @@ describe( 'BusinessProfileSharePanel', () => {
 		expect(
 			screen.getByText( 'Sending to Google Business Profile…' )
 		).toBeInTheDocument();
+	} );
+
+	it( "dismisses the post's send status message and saves the dismissal in the user's preferences", async () => {
+		const message =
+			'The post couldn’t be published to Google Business Profile.';
+		glaBusinessProfileData.businessProfileLocation = {
+			title: 'Trailmark Athletics',
+		};
+		mockPost();
+		mockSyncStatus( {
+			syncOutcome: {
+				id: 'outcome-1',
+				outcome: 'request-failure',
+				display_message: message,
+				display_status: 'error',
+			},
+		} );
+
+		const { registry } = renderPanel();
+		// The notice also announces its text to screen readers, so match the visible copy only.
+		const noticeText = { selector: '.components-notice__content' };
+		expect( screen.getByText( message, noticeText ) ).toBeInTheDocument();
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Close' } )
+		);
+
+		expect(
+			screen.queryByText( message, noticeText )
+		).not.toBeInTheDocument();
+		expect(
+			registry
+				.select( preferencesStore )
+				.get( PREFERENCES_STORE_NAMESPACE, DISMISSED_SYNC_NOTICES_KEY )
+		).toEqual( [ 'outcome-1' ] );
 	} );
 
 	it( 'links to the post on Google once its send has settled', () => {
