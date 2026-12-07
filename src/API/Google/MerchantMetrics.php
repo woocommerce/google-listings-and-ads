@@ -14,6 +14,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Options\TransientsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
 use DateTime;
 use Exception;
+use Google\Ads\GoogleAds\V23\Enums\CampaignServingStatusEnum\CampaignServingStatus;
 use Google\Ads\GoogleAds\V23\Services\GoogleAdsRow;
 use Google\ApiCore\PagedListResponse;
 
@@ -51,6 +52,13 @@ class MerchantMetrics implements OptionsAwareInterface {
 	 * @var TransientsInterface
 	 */
 	protected $transients;
+
+	/**
+	 * Whether the campaign count query failed earlier in this request, so it isn't run again.
+	 *
+	 * @var bool
+	 */
+	private $campaign_query_failed = false;
 
 	protected const MAX_QUERY_START_DATE = '2020-01-01';
 
@@ -206,28 +214,96 @@ class MerchantMetrics implements OptionsAwareInterface {
 			return 0;
 		}
 
-		$campaign_count = 0;
-		$cached_count   = $this->transients->get( TransientsInterface::ADS_CAMPAIGN_COUNT );
+		$cached_count = $this->transients->get( TransientsInterface::ADS_CAMPAIGN_COUNT );
 		if ( null !== $cached_count ) {
 			return (int) $cached_count;
 		}
 
 		try {
-			$query = ( new AdsCampaignQuery() )->set_client( $this->ads_client, $this->options->get_ads_id() );
-			$query->where( 'campaign.status', 'REMOVED', '!=' );
-
-			$campaign_results = $query->get_results();
-
-			// Iterate through all paged results (total results count is not set).
-			foreach ( $campaign_results->iterateAllElements() as $row ) {
-				++$campaign_count;
-			}
+			return $this->query_campaign_counts()['total'];
 		} catch ( Exception $e ) {
-			$campaign_count = 0;
+			$this->transients->set( TransientsInterface::ADS_CAMPAIGN_COUNT, 0, HOUR_IN_SECONDS * 12 );
+			return 0;
+		}
+	}
+
+	/**
+	 * Return the number of campaigns in the connected Ads account that are currently serving.
+	 *
+	 * A campaign is serving when it is enabled and Google reports its serving status as SERVING,
+	 * so paused, ended, pending, and suspended campaigns are not counted.
+	 * Cached for 12 hours, together with the campaign count from the same query.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return int|null Number of serving campaigns, 0 if no Ads account is connected, or null if the query failed.
+	 */
+	public function get_serving_campaign_count(): ?int {
+		if ( ! $this->options->get_ads_id() ) {
+			return 0;
 		}
 
-		$this->transients->set( TransientsInterface::ADS_CAMPAIGN_COUNT, $campaign_count, HOUR_IN_SECONDS * 12 );
-		return $campaign_count;
+		$cached_count = $this->transients->get( TransientsInterface::ADS_SERVING_CAMPAIGN_COUNT );
+		if ( null !== $cached_count ) {
+			return (int) $cached_count;
+		}
+
+		try {
+			return $this->query_campaign_counts()['serving'];
+		} catch ( Exception $e ) {
+			return null;
+		}
+	}
+
+	/**
+	 * Query the non-removed campaigns of the connected Ads account and cache their counts for 12 hours.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return array {
+	 *     @type int $total   Number of campaigns that are not removed.
+	 *     @type int $serving Number of enabled campaigns whose serving status is SERVING.
+	 * }
+	 *
+	 * @throws Exception When the campaign query fails, or already failed in this request. Nothing is cached in that case.
+	 */
+	private function query_campaign_counts(): array {
+		if ( $this->campaign_query_failed ) {
+			throw new Exception( 'The campaign count query already failed in this request.' );
+		}
+
+		$query = ( new AdsCampaignQuery() )->set_client( $this->ads_client, $this->options->get_ads_id() );
+		$query->add_columns( [ 'campaign.serving_status' ] );
+		$query->where( 'campaign.status', 'REMOVED', '!=' );
+
+		$total   = 0;
+		$serving = 0;
+
+		try {
+			// Iterate through all paged results (total results count is not set).
+			foreach ( $query->get_results()->iterateAllElements() as $row ) {
+				++$total;
+
+				$campaign = $row->getCampaign();
+				if (
+					CampaignStatus::ENABLED === CampaignStatus::label( $campaign->getStatus() ) &&
+					CampaignServingStatus::SERVING === $campaign->getServingStatus()
+				) {
+					++$serving;
+				}
+			}
+		} catch ( Exception $e ) {
+			$this->campaign_query_failed = true;
+			throw $e;
+		}
+
+		$this->transients->set( TransientsInterface::ADS_CAMPAIGN_COUNT, $total, HOUR_IN_SECONDS * 12 );
+		$this->transients->set( TransientsInterface::ADS_SERVING_CAMPAIGN_COUNT, $serving, HOUR_IN_SECONDS * 12 );
+
+		return [
+			'total'   => $total,
+			'serving' => $serving,
+		];
 	}
 
 	/**
