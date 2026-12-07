@@ -7,6 +7,7 @@ import { render } from '@testing-library/react';
 jest.mock( '~/hooks/useGoogleMCAccount' );
 jest.mock( '~/hooks/useMenuEffect' );
 jest.mock( '~/components/gtin-migration-banner', () => () => null );
+jest.mock( '~/components/mpn-migration-banner', () => () => null );
 jest.mock( '@woocommerce/navigation', () => ( {
 	getNewPath: ( _query, path ) => path,
 	getPath: jest.fn().mockReturnValue( '/google/dashboard' ),

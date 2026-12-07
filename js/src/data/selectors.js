@@ -656,6 +656,16 @@ export const getGtinMigrationStatus = ( state ) => {
 };
 
 /**
+ * Return the MPN Migration status.
+ *
+ * @param {Object} state The state
+ * @return {Object} The MPN Migration status.
+ */
+export const getMpnMigrationStatus = ( state ) => {
+	return state.mpnMigrationStatus;
+};
+
+/**
  * Retrieves the price benchmark summary from the state.
  *
  * @param {Object} state - The state object containing price benchmark data.

@@ -1359,6 +1359,18 @@ export function* receiveGtinMigrationStatus( status ) {
 	};
 }
 
+/**
+ * Action to receive the MPN Migration status.
+ *
+ * @param {string} status MPN Migration status
+ */
+export function* receiveMpnMigrationStatus( status ) {
+	return {
+		type: TYPES.RECEIVE_MPN_MIGRATION_STATUS,
+		data: status,
+	};
+}
+
 export function* fetchGoogleAdsAccountStatus() {
 	try {
 		const data = yield apiFetch( {
