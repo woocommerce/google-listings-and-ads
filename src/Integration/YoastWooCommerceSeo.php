@@ -20,6 +20,14 @@ class YoastWooCommerceSeo implements IntegrationInterface {
 	protected const VALUE_KEY = 'yoast_seo';
 
 	/**
+	 * The value stored for a product attribute when the merchant picks "From Yoast WooCommerce SEO" as its source.
+	 * Attribute mapping sources from this plugin start with it as well. Same value as `VALUE_KEY`.
+	 *
+	 * @since x.x.x
+	 */
+	public const SOURCE_VALUE = self::VALUE_KEY;
+
+	/**
 	 * @var array Meta values stored by Yoast WooCommerce SEO plugin (per product).
 	 */
 	protected $yoast_global_identifiers = [];
@@ -85,6 +93,23 @@ class YoastWooCommerceSeo implements IntegrationInterface {
 				}
 
 				return $gtin;
+			},
+			10,
+			2
+		);
+
+		add_filter(
+			'woocommerce_gla_mpn_migration_value',
+			function ( $mpn, $product ) {
+				if ( ! $product instanceof WC_Product ) {
+					return $mpn;
+				}
+
+				if ( ! $mpn || self::VALUE_KEY === $mpn ) {
+					return $this->get_mpn( self::VALUE_KEY, $product );
+				}
+
+				return $mpn;
 			},
 			10,
 			2

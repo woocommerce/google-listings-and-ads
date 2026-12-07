@@ -66,6 +66,38 @@ class YoastWooCommerceSeoTest extends UnitTest {
 		$this->assertEquals( self::TEST_MPN, $adapted_product->getMpn() );
 	}
 
+	public function test_mpn_migration_value_resolves_the_yoast_placeholder() {
+		$product = $this->create_product_with_yoast_mpn();
+
+		$this->assertEquals( self::TEST_MPN, apply_filters( 'woocommerce_gla_mpn_migration_value', 'yoast_seo', $product ) );
+	}
+
+	public function test_mpn_migration_value_resolves_an_empty_value() {
+		$product = $this->create_product_with_yoast_mpn();
+
+		$this->assertEquals( self::TEST_MPN, apply_filters( 'woocommerce_gla_mpn_migration_value', null, $product ) );
+		$this->assertEquals( self::TEST_MPN, apply_filters( 'woocommerce_gla_mpn_migration_value', '', $product ) );
+	}
+
+	public function test_mpn_migration_value_resolves_the_yoast_mpn_of_a_variation_parent() {
+		$variable = WC_Helper_Product::create_variation_product();
+		$variable->update_meta_data( 'wpseo_global_identifier_values', [ 'mpn' => self::TEST_MPN ] );
+		$variable->save();
+		$variation = wc_get_product( $variable->get_children()[0] );
+
+		$this->assertEquals( self::TEST_MPN, apply_filters( 'woocommerce_gla_mpn_migration_value', 'yoast_seo', $variation ) );
+	}
+
+	public function test_mpn_migration_value_keeps_a_real_value() {
+		$product = $this->create_product_with_yoast_mpn();
+
+		$this->assertEquals( 'XYZ', apply_filters( 'woocommerce_gla_mpn_migration_value', 'XYZ', $product ) );
+	}
+
+	public function test_mpn_migration_value_ignores_a_value_without_a_product() {
+		$this->assertEquals( 'yoast_seo', apply_filters( 'woocommerce_gla_mpn_migration_value', 'yoast_seo', null ) );
+	}
+
 	public function test_get_gtin() {
 		$product = WC_Helper_Product::create_simple_product( false );
 		$product->update_meta_data(
@@ -210,5 +242,16 @@ class YoastWooCommerceSeoTest extends UnitTest {
 
 		$this->assertEquals( self::TEST_GTIN, $adapted_one->getGtin() );
 		$this->assertEquals( '78901234', $adapted_two->getGtin() );
+	}
+
+	/**
+	 * @return \WC_Product A simple product with an MPN in Yoast WooCommerce SEO.
+	 */
+	private function create_product_with_yoast_mpn() {
+		$product = WC_Helper_Product::create_simple_product( false );
+		$product->update_meta_data( 'wpseo_global_identifier_values', [ 'mpn' => self::TEST_MPN ] );
+		$product->save();
+
+		return $product;
 	}
 }

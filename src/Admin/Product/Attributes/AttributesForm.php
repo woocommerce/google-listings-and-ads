@@ -9,6 +9,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\InputInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Select;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\SelectWithTextInput;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\Input\GTINInput;
+use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\Input\MPNInput;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\ValidateInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeInterface;
@@ -138,6 +139,13 @@ class AttributesForm extends Form {
 					$gtin_input = new GTINInput();
 					$new_input->set_hidden( $gtin_input->is_hidden() );
 					$new_input->set_readonly( $gtin_input->is_readonly() );
+				}
+
+				// When MPN uses the SelectWithTextInput field, copy the readonly/hidden attributes from the MPNInput field.
+				if ( $input->name === 'mpn' ) {
+					$mpn_input = new MPNInput();
+					$new_input->set_hidden( $mpn_input->is_hidden() );
+					$new_input->set_readonly( $mpn_input->is_readonly() );
 				}
 
 				return self::init_input( $new_input, $attribute );

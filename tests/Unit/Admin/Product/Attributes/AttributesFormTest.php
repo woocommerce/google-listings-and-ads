@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Admin\Product\A
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\SelectWithTextInput;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Text;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\AttributesForm;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\ContainerAwareUnitTest;
 
@@ -22,6 +23,11 @@ class AttributesFormTest extends ContainerAwareUnitTest {
 	public function setUp(): void {
 		parent::setUp();
 		$this->attribute_manager = $this->container->get( AttributeManager::class );
+	}
+
+	public function tearDown(): void {
+		$this->container->get( OptionsInterface::class )->delete( OptionsInterface::INSTALL_WC_VERSION );
+		parent::tearDown();
 	}
 
 	public function test_add_attribute_remove_attribute() {
@@ -128,6 +134,56 @@ class AttributesFormTest extends ContainerAwareUnitTest {
 		$this->assertEquals( $mpn_input->get_name(), $transformed_mpn_input->get_name() );
 		$this->assertEquals( $mpn_input->get_label(), $transformed_mpn_input->get_label() );
 		$this->assertEquals( $mpn_input->get_description(), $transformed_mpn_input->get_description() );
+	}
+
+	/**
+	 * @dataProvider mpn_select_with_text_visibility_provider
+	 *
+	 * @param string|null $install_wc_version
+	 * @param bool        $hidden_with_core_mpn
+	 */
+	public function test_init_input_copies_mpn_visibility_to_select_with_text_input( ?string $install_wc_version, bool $hidden_with_core_mpn ) {
+		$options = $this->container->get( OptionsInterface::class );
+		if ( null === $install_wc_version ) {
+			$options->delete( OptionsInterface::INSTALL_WC_VERSION );
+		} else {
+			$options->update( OptionsInterface::INSTALL_WC_VERSION, $install_wc_version );
+		}
+
+		add_filter(
+			'woocommerce_gla_product_attribute_value_options_mpn',
+			function ( array $value_options ) {
+				$value_options['yoast_seo'] = 'From Yoast WooCommerce SEO';
+				return $value_options;
+			}
+		);
+
+		$attribute_types    = $this->attribute_manager->get_attribute_types_for_product_types( [ 'simple', 'variation' ] );
+		$mpn_attribute_type = $attribute_types['mpn'];
+		$mpn_input_type     = call_user_func( [ $mpn_attribute_type, 'get_input_type' ] );
+
+		$mpn_input = AttributesForm::init_input( new $mpn_input_type(), new $mpn_attribute_type() );
+		$form      = new AttributesForm( $attribute_types );
+
+		$this->assertInstanceOf( SelectWithTextInput::class, $mpn_input );
+		if ( method_exists( \WC_Product::class, 'get_mpn' ) ) {
+			$this->assertSame( $hidden_with_core_mpn, $mpn_input->is_hidden() );
+			$this->assertSame( ! $hidden_with_core_mpn, $mpn_input->is_readonly() );
+			$this->assertSame( ! $hidden_with_core_mpn, $form->has( 'mpn' ) );
+		} else {
+			$this->assertFalse( $mpn_input->is_hidden() );
+			$this->assertFalse( $mpn_input->is_readonly() );
+			$this->assertTrue( $form->has( 'mpn' ) );
+		}
+	}
+
+	public function mpn_select_with_text_visibility_provider(): array {
+		return [
+			'installed on 11.4.0'        => [ '11.4.0', true ],
+			'installed on 11.4.0-beta.1' => [ '11.4.0-beta.1', true ],
+			'installed on 11.3.1'        => [ '11.3.1', false ],
+			'install version missing'    => [ null, false ],
+		];
 	}
 
 	public function test_get_attribute_product_types() {
