@@ -14,9 +14,10 @@ jest.mock(
 	{ virtual: true }
 );
 
-// Only the store reference is needed: the post has no send status to show, so nothing reads the
-// preferences. Loading the real package here registers `core/rich-text` a second time, from its own
-// copy of that package, which only happens under Jest.
+// Only the store reference is needed: this test checks that the panel is registered and never
+// renders it, so nothing reads the preferences. The panel's own test covers dismissing a notice
+// with the real preferences store. Loading the real package here registers `core/rich-text` a
+// second time, from its own copy of that package, which only happens under Jest.
 jest.mock( '@wordpress/preferences', () => ( {
 	store: 'core/preferences',
 } ) );
