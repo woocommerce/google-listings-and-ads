@@ -15,7 +15,10 @@ async function getAvailableProductAttributesWithTestValues(
 	const { dateInput: availabilityDate, timeInput: availabilityTime } =
 		funcGetDateAndTime( locator );
 
-	const mpn = locator.getByLabel( 'MPN' );
+	// Match GfW's own MPN field exactly, since WooCommerce 11.4+ adds a core field labelled "MPN".
+	const mpn = locator.getByLabel( 'Manufacturer Part Number (MPN)', {
+		exact: true,
+	} );
 	const brand = locator.getByLabel( 'Brand', { exact: true } );
 	const condition = locator.getByLabel( 'Condition', { exact: true } );
 	const gender = locator.getByLabel( 'Gender', { exact: true } );
