@@ -69,10 +69,7 @@ const MpnMigrationBanner = () => {
 			setShowModal( false );
 			createNotice(
 				'info',
-				__(
-					'MPN migration was successfully scheduled.',
-					'google-listings-and-ads'
-				)
+				__( 'MPN copy started.', 'google-listings-and-ads' )
 			);
 		} catch ( e ) {
 			recordGlaEvent( 'gla_mpn_migration_banner_migration_failed', {
@@ -82,7 +79,7 @@ const MpnMigrationBanner = () => {
 			createNotice(
 				'error',
 				__(
-					'Unable to start MPN migration.',
+					"We couldn't start copying your MPNs. Try again.",
 					'google-listings-and-ads'
 				)
 			);
@@ -95,12 +92,12 @@ const MpnMigrationBanner = () => {
 				<AppModal
 					className="gla-mpn-migration-banner-modal"
 					title={ __(
-						'Before you start the migration…',
+						'Copy MPNs to the inventory settings?',
 						'google-listings-and-ads'
 					) }
 					buttons={ [
 						<AppButton key="1" onClick={ closeModal } isSecondary>
-							{ __( 'Never mind', 'google-listings-and-ads' ) }
+							{ __( 'Cancel', 'google-listings-and-ads' ) }
 						</AppButton>,
 						<AppButton
 							key="2"
@@ -108,10 +105,7 @@ const MpnMigrationBanner = () => {
 							onClick={ handleStartMigrationClick }
 							isPrimary
 						>
-							{ __(
-								'Start migration',
-								'google-listings-and-ads'
-							) }
+							{ __( 'Copy MPNs', 'google-listings-and-ads' ) }
 						</AppButton>,
 					] }
 					onRequestClose={ closeModal }
@@ -119,7 +113,7 @@ const MpnMigrationBanner = () => {
 					<p>
 						{ createInterpolateElement(
 							__(
-								"This migration copies the MPNs set in the Google for WooCommerce product tab into the MPN field in the product's Inventory tab. Products that already have an MPN in the Inventory tab keep it. The MPNs in the Google for WooCommerce tab are not removed. The migration runs in the background and cannot be undone. You can check its progress on the <link>WooCommerce Scheduled Actions page</link>.",
+								"Each MPN in the Google for WooCommerce tab is copied to the product's inventory settings. Products that already have an MPN there keep it, and nothing is removed from the Google for WooCommerce tab. MPNs that come from Yoast WooCommerce SEO are copied once and won't follow later changes in Yoast. The copy runs in the background and can't be undone. Track progress on the <link>Scheduled Actions page</link>.",
 								'google-listings-and-ads'
 							),
 							{
@@ -133,7 +127,7 @@ const MpnMigrationBanner = () => {
 				<Notice isDismissible={ false }>
 					{ createInterpolateElement(
 						__(
-							"Google for WooCommerce now uses the MPN field in the product's Inventory section, managed by WooCommerce. It still supports the previous field and any mapping rules you have set up for MPN. To copy your existing MPNs to the new field, <link>start the migration</link>.",
+							"WooCommerce now has its own MPN field in each product's inventory settings, and Google for WooCommerce sends that value first. MPNs you entered in the Google for WooCommerce tab keep syncing where that field is empty. <link>Copy them to the inventory settings</link>.",
 							'google-listings-and-ads'
 						),
 						{
@@ -155,7 +149,7 @@ const MpnMigrationBanner = () => {
 				<Notice isDismissible={ false }>
 					{ createInterpolateElement(
 						__(
-							'Your MPN migration is running in the background. You can check its progress on the <link>WooCommerce Scheduled Actions page</link>.',
+							'Copying your MPNs to the inventory settings. Track progress on the <link>Scheduled Actions page</link>.',
 							'google-listings-and-ads'
 						),
 						{

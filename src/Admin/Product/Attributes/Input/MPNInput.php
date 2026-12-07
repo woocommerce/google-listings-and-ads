@@ -44,7 +44,7 @@ class MPNInput extends Text {
 				$this->set_hidden( true );
 			} else {
 				$this->set_readonly( true );
-				$this->set_description( __( 'The Manufacturer Part Number (MPN) for your item can now be entered on the "Inventory" tab', 'google-listings-and-ads' ) );
+				$this->set_description( __( 'Enter the MPN in the product\'s inventory settings. Google for WooCommerce sends that value first.', 'google-listings-and-ads' ) );
 			}
 		}
 	}

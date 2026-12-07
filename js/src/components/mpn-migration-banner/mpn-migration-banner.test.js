@@ -40,13 +40,15 @@ describe( 'MpnMigrationBanner', () => {
 
 	const openModal = async () => {
 		await userEvent.click(
-			screen.getByRole( 'button', { name: 'start the migration' } )
+			screen.getByRole( 'button', {
+				name: 'Copy them to the inventory settings',
+			} )
 		);
 	};
 
 	const clickStartMigration = async () => {
 		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Start migration' } )
+			screen.getByRole( 'button', { name: 'Copy MPNs' } )
 		);
 	};
 
@@ -77,7 +79,7 @@ describe( 'MpnMigrationBanner', () => {
 		await openModal();
 
 		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
-			'Before you start the migration…'
+			'Copy MPNs to the inventory settings?'
 		);
 		expect( recordGlaEvent ).toHaveBeenCalledWith(
 			'gla_mpn_migration_banner_click',
@@ -89,7 +91,7 @@ describe( 'MpnMigrationBanner', () => {
 		);
 
 		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Never mind' } )
+			screen.getByRole( 'button', { name: 'Cancel' } )
 		);
 
 		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
@@ -111,7 +113,7 @@ describe( 'MpnMigrationBanner', () => {
 		await waitFor( () =>
 			expect( createNotice ).toHaveBeenCalledWith(
 				'info',
-				'MPN migration was successfully scheduled.'
+				'MPN copy started.'
 			)
 		);
 		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
@@ -136,7 +138,7 @@ describe( 'MpnMigrationBanner', () => {
 		await waitFor( () =>
 			expect( createNotice ).toHaveBeenCalledWith(
 				'error',
-				'Unable to start MPN migration.'
+				"We couldn't start copying your MPNs. Try again."
 			)
 		);
 		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
@@ -153,7 +155,7 @@ describe( 'MpnMigrationBanner', () => {
 		await openModal();
 
 		expect(
-			screen.getByRole( 'button', { name: 'Start migration' } )
+			screen.getByRole( 'button', { name: 'Copy MPNs' } )
 		).toBeDisabled();
 	} );
 
@@ -162,14 +164,14 @@ describe( 'MpnMigrationBanner', () => {
 		const { container } = render( <MpnMigrationBanner /> );
 
 		expect( container ).toHaveTextContent(
-			'Your MPN migration is running in the background.'
+			'Copying your MPNs to the inventory settings.'
 		);
 		expect(
-			screen.queryByText( 'start the migration' )
+			screen.queryByText( 'Copy them to the inventory settings' )
 		).not.toBeInTheDocument();
 
 		const link = screen.getByRole( 'link', {
-			name: 'WooCommerce Scheduled Actions page',
+			name: 'Scheduled Actions page',
 		} );
 		expect( link ).toHaveAttribute( 'href', statusPageHref );
 

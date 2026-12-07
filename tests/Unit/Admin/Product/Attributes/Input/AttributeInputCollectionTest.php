@@ -496,7 +496,7 @@ class AttributeInputCollectionTest extends UnitTest {
 
 		// Without the install WooCommerce version, a store with the core MPN field gets a read-only field.
 		if ( method_exists( \WC_Product::class, 'get_mpn' ) ) {
-			$description                  = 'The Manufacturer Part Number (MPN) for your item can now be entered on the "Inventory" tab';
+			$description                  = 'Enter the MPN in the product\'s inventory settings. Google for WooCommerce sends that value first.';
 			$data['description']          = $description;
 			$data['custom_attributes']    = [ 'readonly' => 'readonly' ];
 			$block_attributes['tooltip']  = $description;

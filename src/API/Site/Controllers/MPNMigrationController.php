@@ -79,7 +79,7 @@ class MPNMigrationController extends BaseController {
 					return new Response(
 						[
 							'status'  => 'error',
-							'message' => __( 'MPN Migration cannot be scheduled.', 'google-listings-and-ads' ),
+							'message' => __( 'The MPN copy can\'t be scheduled. It may already be running, or this WooCommerce version has no MPN field.', 'google-listings-and-ads' ),
 						],
 						400
 					);
@@ -89,7 +89,7 @@ class MPNMigrationController extends BaseController {
 				return new Response(
 					[
 						'status'  => 'success',
-						'message' => __( 'MPN Migration successfully started.', 'google-listings-and-ads' ),
+						'message' => __( 'The MPN copy has started.', 'google-listings-and-ads' ),
 					],
 					200
 				);

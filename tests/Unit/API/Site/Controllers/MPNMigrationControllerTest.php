@@ -104,7 +104,7 @@ class MPNMigrationControllerTest extends RESTControllerUnitTest {
 		$this->assertEquals(
 			[
 				'status'  => 'success',
-				'message' => 'MPN Migration successfully started.',
+				'message' => 'The MPN copy has started.',
 			],
 			$response->get_data()
 		);
@@ -121,7 +121,7 @@ class MPNMigrationControllerTest extends RESTControllerUnitTest {
 		$this->assertEquals(
 			[
 				'status'  => 'error',
-				'message' => 'MPN Migration cannot be scheduled.',
+				'message' => 'The MPN copy can\'t be scheduled. It may already be running, or this WooCommerce version has no MPN field.',
 			],
 			$response->get_data()
 		);

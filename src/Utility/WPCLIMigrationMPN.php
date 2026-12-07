@@ -61,7 +61,7 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 */
 	public function mpn_migration_start(): void {
 		if ( ! $this->is_mpn_available_in_core() ) {
-			WP_CLI::warning( __( 'MPN migration needs a WooCommerce version with the MPN field in the Product Inventory tab.', 'google-listings-and-ads' ) );
+			WP_CLI::warning( __( 'This WooCommerce version has no MPN field. Update to WooCommerce 11.4 or later to copy MPNs.', 'google-listings-and-ads' ) );
 			return;
 		}
 
@@ -91,7 +91,7 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 
 		// Issue a warning if nothing is migrated.
 		if ( ! $processed ) {
-			WP_CLI::warning( __( 'No MPN were migrated.', 'google-listings-and-ads' ) );
+			WP_CLI::warning( __( 'No MPNs were copied.', 'google-listings-and-ads' ) );
 			return;
 		}
 
