@@ -10,6 +10,7 @@
  * REST field.
  *
  * @typedef {Object} SyncOutcome
+ * @property {string} id The outcome's own ID, new each time an outcome is stored. Empty for an outcome stored without one.
  * @property {SyncOutcomeValue} outcome The outcome of the send.
  * @property {string} message The message Google returned, if any.
  * @property {boolean} image_omitted Whether the post was sent without its image.

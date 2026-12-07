@@ -201,11 +201,12 @@ class LocalPostService implements Service, OptionsAwareInterface, Registerable {
 					return $this->get_sync_outcome_for_display( (int) $post['id'] );
 				},
 				'schema'       => [
-					'description' => __( 'The outcome of the last attempt to share this post to Google Business Profile, with the message Google returned, if any, and a ready-to-display message and status for a non-success outcome.', 'google-listings-and-ads' ),
+					'description' => __( 'The outcome of the last attempt to share this post to Google Business Profile, with an ID that is new for each attempt, the message Google returned, if any, and a ready-to-display message and status for a non-success outcome.', 'google-listings-and-ads' ),
 					'type'        => [ 'object', 'null' ],
 					'context'     => [ 'edit' ],
 					'readonly'    => true,
 					'properties'  => [
+						'id'              => [ 'type' => 'string' ],
 						'outcome'         => [
 							'type' => 'string',
 							'enum' => SyncOutcome::ALL,
@@ -308,7 +309,9 @@ class LocalPostService implements Service, OptionsAwareInterface, Registerable {
 	 *
 	 * @param int $post_id
 	 *
-	 * @return array|null Shaped `{ outcome, message, image_omitted }`, or null when the post has never been sent.
+	 * @return array|null Shaped `{ id, outcome, message, image_omitted }`, or null when the post has never been sent.
+	 *                    The `id` is new each time an outcome is stored, so it tells one attempt from the next
+	 *                    even when both end the same way. It's empty for an outcome stored without one.
 	 */
 	public function get_sync_outcome( int $post_id ): ?array {
 		$stored  = get_post_meta( $post_id, self::SYNC_OUTCOME_META_KEY, true );
@@ -319,6 +322,7 @@ class LocalPostService implements Service, OptionsAwareInterface, Registerable {
 		}
 
 		return [
+			'id'            => (string) ( $stored['id'] ?? '' ),
 			'outcome'       => $outcome,
 			'message'       => (string) ( $stored['message'] ?? '' ),
 			'image_omitted' => (bool) ( $stored['image_omitted'] ?? false ),
@@ -331,7 +335,7 @@ class LocalPostService implements Service, OptionsAwareInterface, Registerable {
 	 *
 	 * @param int $post_id
 	 *
-	 * @return array|null Shaped `{ outcome, message, image_omitted, display_message, display_status }`,
+	 * @return array|null Shaped `{ id, outcome, message, image_omitted, display_message, display_status }`,
 	 *                    or null when the post has never been sent.
 	 */
 	public function get_sync_outcome_for_display( int $post_id ): ?array {
@@ -350,7 +354,8 @@ class LocalPostService implements Service, OptionsAwareInterface, Registerable {
 	}
 
 	/**
-	 * Store the outcome of a post's attempt to reach Google, replacing the previous one.
+	 * Store the outcome of a post's attempt to reach Google, replacing the previous one, under a
+	 * new ID.
 	 *
 	 * @param int    $post_id
 	 * @param string $outcome One of the {@see SyncOutcome} values.
@@ -370,6 +375,7 @@ class LocalPostService implements Service, OptionsAwareInterface, Registerable {
 			self::SYNC_OUTCOME_META_KEY,
 			wp_slash(
 				[
+					'id'            => wp_generate_uuid4(),
 					'outcome'       => $outcome,
 					'message'       => $message,
 					'image_omitted' => $image_omitted,

@@ -22,7 +22,7 @@ final class SyncNotice {
 	/**
 	 * Get the notice for a sync outcome.
 	 *
-	 * @param array|null $sync_outcome Shaped `{ outcome, message, image_omitted }`, as returned by
+	 * @param array|null $sync_outcome Shaped `{ id, outcome, message, image_omitted }`, as returned by
 	 *                                 {@see LocalPostService::get_sync_outcome()}.
 	 *
 	 * @return array|null Shaped `{ status, message }`, or null when there's nothing to tell the
