@@ -116,6 +116,7 @@ class CleanupOrphanedMarketProductsJob extends AbstractContextualProductSyncerBa
 	 * @param array $context Contains `feed_labels`, as passed to `schedule()`.
 	 *
 	 * @throws ProductSyncerException If an error occurs. The exception will be logged by ActionScheduler.
+	 * @throws NonRetryableJobException If a product fails to delete for a reason that will not be retried.
 	 */
 	protected function process_items( array $items, array $context = [] ) {
 		$feed_labels = is_array( $context['feed_labels'] ?? null ) ? $context['feed_labels'] : [];
@@ -148,6 +149,6 @@ class CleanupOrphanedMarketProductsJob extends AbstractContextualProductSyncerBa
 
 		// The delete call also removes each deleted entry's Google ID from the
 		// product's tracked IDs, leaving other markets' entries untouched.
-		$this->product_syncer->delete_by_batch_requests( $request_entries );
+		NonRetryableJobException::throw_if_delete_failed( $this->product_syncer->delete_by_batch_requests( $request_entries ) );
 	}
 }
