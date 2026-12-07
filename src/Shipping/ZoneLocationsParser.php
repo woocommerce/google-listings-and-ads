@@ -93,6 +93,28 @@ class ZoneLocationsParser implements Service {
 	}
 
 	/**
+	 * Returns a country-level shipping location (with no states or postcodes) for the given country.
+	 *
+	 * @param string $country_code
+	 *
+	 * @return ShippingLocation|null The location, or null if the country is not supported by Merchant Center.
+	 *
+	 * @since x.x.x
+	 */
+	public function create_location_for_country( string $country_code ): ?ShippingLocation {
+		if ( ! $this->google_helper->is_country_supported( $country_code ) ) {
+			return null;
+		}
+
+		$google_id = $this->google_helper->find_country_id_by_code( $country_code );
+		if ( null === $google_id ) {
+			return null;
+		}
+
+		return new ShippingLocation( $google_id, $country_code );
+	}
+
+	/**
 	 * Returns the applicable postcodes for the given WooCommerce shipping zone.
 	 *
 	 * @param WC_Shipping_Zone $zone

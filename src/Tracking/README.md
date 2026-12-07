@@ -13,12 +13,19 @@ As in WooCommerce core, only non-sensitive data about how a store is set up and 
     -   WordPress.com account connection status
     -   Google Merchant Center account connection status and connected ID
     -   Google Ads account connected ID
+    -   Google Tag Manager container connection status
     -   Number of markets whose first language or currency differs from the store default
-    -   Feed issue counts from the last completed Merchant Center status check (counts only, no product data): blocking account issues, products disapproved in at least one market, products with error-level issues, products failing pre-sync validation, and total synced products. A variable product counts once, and can count as both failing pre-sync validation and synced when only some of its variations fail. The counts are empty when Merchant Center is not connected or no status check has completed.
+    -   Feed issue counts from the last completed Merchant Center status check (counts only, no product data): blocking account issues, products disapproved in at least one market, products with error-level issues, products failing pre-sync validation, and total synced products. Merchant Center account and product issues, and the product statuses behind the approved and disapproved counts, count only when they apply to Shopping ads or free listings; the Merchant API also returns them for other programs, such as Display ads and YouTube. A variable product counts once, and can count as both failing pre-sync validation and synced when only some of its variations fail. The counts are empty when Merchant Center is not connected or no status check has completed.
+    -   Feed issue details from the same status check (codes and counts only, no product data): when the check completed, the number of approved or partially approved products (a product disapproved in any market counts only as disapproved, so approved and disapproved products never add up to more than the synced products), the number of critical account issues, up to 10 Merchant Center account issue codes with their highest severity, whether critical account issues cover all, some, or none of the target countries of every syncing market (a country counts only where the issue is critical, not where it is only an error), which of GLA's own account issue codes are present (only `missing_contact_information`, `shipping_settings_sync_failed`, and `incompatible_google_product_feed`; codes other extensions add are never sent), and the 5 most common error-level Merchant Center product issue codes and pre-sync issue codes with the number of products that have each. Pre-sync codes built from unparsed issue text are grouped as `presync_error_other`. Each detail is empty on its own when it is missing or invalid, so a summary saved by an older version still sends its counts.
+    -   Number of Google Ads campaigns currently serving (enabled, and not ended, pending, or suspended)
+    -   Google Ads billing setup status, cached for 12 hours
+    -   Whether the Merchant Center account is a sub-account of Woo's manager account
+
+Feed issue counts and details describe the last completed status check, which can be several days older than the snapshot; the Ads and sub-account fields are read when the snapshot is built. `has_at_least_one_synced_product` is still sent, but it reads a cache that is usually expired when the snapshot is built, so use `synced_product_count` for analysis.
 
 Feed issue summaries are published only after all pages of a status check have been tracked. A check resumed partway through an upgrade keeps the previous summary (or reports unknown counts if none exists). Tracking state is stored separately from the legacy product statistics so older versions can finish an in-progress check after a rollback. Failed count queries or exceptions preserve the previous summary and emit a debug message.
 
-Issue counts use the stored source: `mc` for Merchant Center and `pre-sync` for validation. Custom issues added through `woocommerce_gla_custom_merchant_issues` should explicitly set `source` to `filter`; a row that omits it inherits the table's `mc` default and is included in the Merchant Center counts. Existing hook-provided sources are preserved.
+Merchant Center issue counts and codes are read from the Merchant API response during the status check, so custom issues added through `woocommerce_gla_custom_merchant_issues` never count toward them. Pre-sync counts use the stored `pre-sync` source, and GLA's own account issue codes are read from stored rows with the `filter` source.
 
 <!-- TODO: add more tracking information -->
 
@@ -463,33 +470,33 @@ Event fired when the "Cancel" button in the EditMarketModal is clicked.
 - [`ModalFooter`](../../js/src/pages/markets/components/add-market-modal/modal-footer.js#L37) when the cancel button is clicked with context of "add_market_modal"
 - [`ModalFooter`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L35) when the cancel button is clicked with context of "edit_market_modal"
 
-### [`gla_ces_feedback`](../../js/src/components/customer-effort-score-prompt/index.js#L30)
+### [`gla_ces_feedback`](../../js/src/components/customer-effort-score-prompt/index.js#L29)
 CES feedback recorded
 #### Emitters
-- [`CustomerEffortScorePrompt`](../../js/src/components/customer-effort-score-prompt/index.js#L55) whenever the CES feedback is recorded
+- [`CustomerEffortScorePrompt`](../../js/src/components/customer-effort-score-prompt/index.js#L50) whenever the CES feedback is recorded
 
-### [`gla_ces_modal_open`](../../js/src/components/customer-effort-score-prompt/index.js#L25)
+### [`gla_ces_modal_open`](../../js/src/components/customer-effort-score-prompt/index.js#L24)
 CES modal open
 #### Emitters
-- [`CustomerEffortScorePrompt`](../../js/src/components/customer-effort-score-prompt/index.js#L55) whenever the CES modal is open
+- [`CustomerEffortScorePrompt`](../../js/src/components/customer-effort-score-prompt/index.js#L50) whenever the CES modal is open
 
-### [`gla_ces_snackbar_closed`](../../js/src/components/customer-effort-score-prompt/index.js#L20)
+### [`gla_ces_snackbar_closed`](../../js/src/components/customer-effort-score-prompt/index.js#L19)
 CES prompt snackbar closed
 #### Emitters
-- [`CustomerEffortScorePrompt`](../../js/src/components/customer-effort-score-prompt/index.js#L55) whenever the CES snackbar (notice) is closed
+- [`CustomerEffortScorePrompt`](../../js/src/components/customer-effort-score-prompt/index.js#L50) whenever the CES snackbar (notice) is closed
 
-### [`gla_ces_snackbar_open`](../../js/src/components/customer-effort-score-prompt/index.js#L15)
+### [`gla_ces_snackbar_open`](../../js/src/components/customer-effort-score-prompt/index.js#L14)
 CES prompt snackbar open
 #### Emitters
-- [`CustomerEffortScorePrompt`](../../js/src/components/customer-effort-score-prompt/index.js#L55) whenever the CES snackbar (notice) is open
+- [`CustomerEffortScorePrompt`](../../js/src/components/customer-effort-score-prompt/index.js#L50) whenever the CES snackbar (notice) is open
 
 ### [`gla_chart_tab_click`](../../js/src/pages/reports/summary-section.js#L20)
 Triggered when a chart tab is clicked
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
-`report` | `string` | Name of the report (e.g. `"reports-programs" \| "reports-products"`)
-`context` | `string` | Metric key of the clicked tab (e.g. `"sales" \| "conversions" \| "clicks" \| "impressions" \| "spend"`).
+`report` | `string` | Name of the report (e.g. `"reports-programs" \| "reports-products" \| "reports-search-console"`)
+`context` | `string` | Metric key of the clicked tab (e.g. `"sales" \| "conversions" \| "clicks" \| "impressions" \| "spend" \| "ctr" \| "position"`).
 #### Emitters
 - [`SummarySection`](../../js/src/pages/reports/summary-section.js#L39)
 
@@ -533,7 +540,7 @@ Triggered when datepicker (date ranger picker) is updated,
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
-`report` | `string` | Name of the report (e.g. `"dashboard" \| "reports-programs" \| "reports-products" \| "product-feed"`)
+`report` | `string` | Name of the report (e.g. `"dashboard" \| "reports-programs" \| "reports-products" \| "reports-search-console" \| "product-feed"`)
 `compare` | `string` | Value selected in datepicker.
 `period` | `string` | Value selected in datepicker.
 `before` | `string` | Value selected in datepicker.
@@ -542,15 +549,16 @@ Triggered when datepicker (date ranger picker) is updated,
 - [`AppDateRangeFilterPicker`](../../js/src/pages/dashboard/app-date-range-filter-picker/index.js#L27) with `report: props.trackEventReportId` and `data` given by `DateRangeFilterPicker`'s `onRangeSelect` callback.
 - [`ProductsReportFilters`](../../js/src/pages/reports/products/products-report-filters.js#L39)
 - [`ProgramsReportFilters`](../../js/src/pages/reports/programs/programs-report-filters.js#L38)
+- [`SearchConsoleReportFilters`](../../js/src/pages/reports/search-console/search-console-report-filters.js#L32)
 
-### [`gla_disconnected_accounts`](../../js/src/pages/settings/accounts/index.js#L34)
+### [`gla_disconnected_accounts`](../../js/src/pages/settings/accounts/index.js#L37)
 Accounts are disconnected from the Settings > Accounts subtab.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
-`context` | `string` | (`all-accounts`\|`youtube-account`) - indicate which accounts have been disconnected.
+`context` | `string` | (`all-accounts`\|`youtube-account`\|`google-tag-manager-account`\|`search-console-account`) - indicate which accounts have been disconnected.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/accounts/index.js#L49)
+- [`exports`](../../js/src/pages/settings/accounts/index.js#L52)
 
 ### [`gla_documentation_link_click`](../../js/src/components/app-documentation-link/index.js#L6)
 When a documentation link is clicked.
@@ -582,7 +590,7 @@ When a documentation link is clicked.
 	- with `{ context: 'edit-ads', link_id: 'eu-political-content', href: 'https://support.google.com/adspolicy/answer/6014595' }`
 - [`FaqLink`](../../js/src/pages/price-benchmark/faq-link.js#L20) with `{ context: 'price-benchmark-suggestions', link_id: 'price-benchmark-suggestions-faq' }` and the URL.
 - [`Faqs`](../../js/src/components/paid-ads/asset-group/faqs.js#L22) with `{ context: 'assets-faq', linkId: 'assets-faq-about-ad-formats-available-in-different-campaign-types', href: 'https://support.google.com/google-ads/answer/1722124' }`.
-- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L447)
+- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L448)
 	- with `{ context: 'faqs', linkId: 'general-requirements', href: 'https://woocommerce.com/document/google-for-woocommerce/get-started/requirements/#general-requirements' }`.
 	- with `{ context: 'faqs', linkId: 'claiming-urls', href: 'https://support.google.com/merchants/answer/7527436' }`.
 	- with `{ context: 'faqs', linkId: 'google-merchant-center-requirements', href: 'https://woocommerce.com/document/google-for-woocommerce/get-started/requirements/#google-merchant-center-requirements' }`.
@@ -613,8 +621,8 @@ When a documentation link is clicked.
 - [`UnsupportedCountry`](../../js/src/pages/get-started/unsupported-notices/index.js#L73) with `{ context: "get-started", link_id: "supported-countries" }`
 - [`UnsupportedLanguage`](../../js/src/pages/get-started/unsupported-notices/index.js#L30) with `{ context: 'get-started', link_id: 'supported-languages', href: 'https://support.google.com/merchants/answer/160637' }`
 - [`exports`](../../js/src/components/paid-ads/ads-campaign/ads-campaign.js#L42) with `{ context: 'edit-ads' | 'setup-ads' | 'setup-ads-only', link_id: 'see-what-ads-look-like', href: 'https://support.google.com/google-ads/answer/6275294' }`
-- [`exports`](../../js/src/pages/settings/accounts/merchant-center-account-card/confirm-supported-products-modal.js#L42) with `{ context: 'settings-merchant-center-supported-products', link_id: 'supported-product-types' }` and the URL.
-- [`exports`](../../js/src/pages/settings/accounts/merchant-center-account-card/service-based-content.js#L37) with `{ context: 'settings-merchant-center-supported-products', link_id: 'unsupported-product-types' }` and the URL.
+- [`exports`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/confirm-supported-products-modal.js#L42) with `{ context: 'settings-merchant-center-supported-products', link_id: 'supported-product-types' }` and the URL.
+- [`exports`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/service-based-content.js#L37) with `{ context: 'settings-merchant-center-supported-products', link_id: 'unsupported-product-types' }` and the URL.
 
 ### [`gla_edit_mc_store_address`](../../js/src/components/contact-information/store-address-card.js#L166)
 Trigger when store address edit button is clicked.
@@ -637,7 +645,7 @@ Triggered when edit links are clicked from product feed table.
 #### Emitters
 - [`ProductFeedTableCard`](../../js/src/pages/product-feed/product-feed-table-card/index.js#L65)
 
-### [`gla_edit_product_issue_click`](../../js/src/pages/product-feed/issues-table-card/index.js#L43)
+### [`gla_edit_product_issue_click`](../../js/src/pages/product-feed/issues-table-card/index.js#L44)
 Triggered when edit links are clicked from Issues to resolve table.
 #### Properties
 | name | type | description |
@@ -696,7 +704,7 @@ Clicking on faq item to collapse or expand it.
 	- with `{ context: 'campaign-management', id: 'what-will-my-ads-look-like', action: 'expand' | 'collapse' }`.
 	- with `{ context: 'campaign-management', id: 'what-makes-these-ads-different-from-service-ads', action: 'expand' | 'collapse' }`.
 	- with `{ context: 'campaign-management', id: 'what-makes-these-ads-different-from-product-ads', action: 'expand' | 'collapse' }`.
-- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L447)
+- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L448)
 	- with `{ context: 'get-started', id: 'what-do-i-need-to-get-started', action: 'expand' }`.
 	- with `{ context: 'get-started', id: 'what-do-i-need-to-get-started', action: 'collapse' }`.
 	- with `{ context: 'get-started', id: 'what-if-i-already-have-free-listings', action: 'expand' }`.
@@ -738,7 +746,107 @@ Triggered when changing products & variations filter,
 - [`ProductsReportFilters`](../../js/src/pages/reports/products/products-report-filters.js#L39)
 - [`ProgramsReportFilters`](../../js/src/pages/reports/programs/programs-report-filters.js#L38)
 
-### [`gla_gen_ai_image_picker_add_selected_images_click`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/index.js#L22)
+### [`gla_gen_ai_edit_image_confirmation_cancel_button_click`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L54)
+Triggered when the "Cancel" button in the replace confirmation is clicked.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`asset_key` | `string` | The asset key the image belongs to.
+`prompt_length` | `number` | The number of characters in the submitted, trimmed prompt.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L81) with `{ asset_key, prompt_length }` when the "Cancel" button in the confirmation is clicked.
+
+### [`gla_gen_ai_edit_image_confirmation_replace_button_click`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L46)
+Triggered when the "Replace image" button in the replace confirmation is clicked.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`asset_key` | `string` | The asset key the image belongs to.
+`prompt_length` | `number` | The number of characters in the submitted, trimmed prompt.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L81) with `{ asset_key, prompt_length }` when the "Replace image" button in the confirmation is clicked.
+
+### [`gla_gen_ai_edit_image_modal_close`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L21)
+Triggered when the "Edit image" modal is dismissed.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`asset_key` | `string` | The asset key the image belongs to.
+`prompt_length` | `number` | The number of characters in the trimmed prompt when the modal was dismissed.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L81) with `{ asset_key, prompt_length }` when the modal is dismissed.
+
+### [`gla_gen_ai_edit_image_modal_generate_button_click`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L29)
+Triggered when the "Generate" button in the "Edit image" modal is clicked.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`asset_key` | `string` | The asset key the image belongs to.
+`prompt_length` | `number` | The number of characters in the submitted, trimmed prompt.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L81) with `{ asset_key, prompt_length }` when the "Generate" button is clicked.
+
+### [`gla_gen_ai_edit_image_modal_generation_completed`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L37)
+Triggered when a generation request from the "Edit image" modal completes.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`asset_key` | `string` | The asset key the image belongs to.
+`prompt_length` | `number` | The number of characters in the submitted, trimmed prompt.
+`is_successful` | `boolean` | Whether an edited image was returned and replaced the source image.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L81) with `{ asset_key, prompt_length, is_successful }` when a generation request completes.
+
+### [`gla_gen_ai_generate_with_prompt_button_click`](../../js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/index.js#L14)
+Triggered when the "Generate with prompt" button of an image section is clicked.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`asset_key` | `string` | The asset key of the image section.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/index.js#L32) with `{ asset_key }` when the "Generate with prompt" button is clicked.
+
+### [`gla_gen_ai_generate_with_prompt_modal_close`](../../js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/generate-with-prompt-modal.js#L27)
+Triggered when the "Generate with prompt" modal is dismissed.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`asset_key` | `string` | The asset key the image is generated for.
+`prompt_length` | `number` | The number of characters in the trimmed prompt when the modal was dismissed.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/generate-with-prompt-modal.js#L65) with `{ asset_key, prompt_length }` when the modal is dismissed.
+
+### [`gla_gen_ai_generate_with_prompt_modal_generate_button_click`](../../js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/generate-with-prompt-modal.js#L35)
+Triggered when the "Generate" button in the "Generate with prompt" modal is clicked.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`asset_key` | `string` | The asset key the image is generated for.
+`prompt_length` | `number` | The number of characters in the submitted, trimmed prompt.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/generate-with-prompt-modal.js#L65) with `{ asset_key, prompt_length }` when the "Generate" button is clicked.
+
+### [`gla_gen_ai_generate_with_prompt_modal_generation_completed`](../../js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/generate-with-prompt-modal.js#L43)
+Triggered when a generation request from the "Generate with prompt" modal completes.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`asset_key` | `string` | The asset key the image is generated for.
+`prompt_length` | `number` | The number of characters in the submitted, trimmed prompt.
+`num_generated_images` | `number` | The number of images generated.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/generate-with-prompt-modal.js#L65) with `{ asset_key, prompt_length, num_generated_images }` when a generation request completes.
+
+### [`gla_gen_ai_generate_with_prompt_modal_shown`](../../js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/generate-with-prompt-modal.js#L20)
+Triggered when the "Generate with prompt" modal is shown.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`asset_key` | `string` | The asset key the image is generated for.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/generate-with-prompt/generate-with-prompt-modal.js#L65) with `{ asset_key }` when the modal is shown.
+
+### [`gla_gen_ai_image_picker_add_selected_images_click`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/index.js#L24)
 Triggered when the "Add selected images" button is clicked.
 #### Properties
 | name | type | description |
@@ -747,7 +855,17 @@ Triggered when the "Add selected images" button is clicked.
 `asset_key` | `string` | The asset key for which the images were generated.
 `num_selected_images` | `number` | The number of images that were selected to be added.
 #### Emitters
-- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/index.js#L42) when the "Add selected images" button is clicked.
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/index.js#L53) when the "Add selected images" button is clicked.
+
+### [`gla_gen_ai_image_picker_edit_button_click`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/index.js#L33)
+Triggered when the per-image Edit button is clicked.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`final_url` | `string` | The final URL for which the image was generated.
+`asset_key` | `string` | The asset key the image belongs to.
+#### Emitters
+- [`exports`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/index.js#L53) when the per-image Edit button is clicked.
 
 ### [`gla_gen_ai_progress_skip_button_click`](../../js/src/components/paid-ads/gen-ai-progress/skip-button.js#L12)
 Triggered when the skip button is clicked during Gen AI asset generation progress.
@@ -843,9 +961,193 @@ Clicking on a Google Merchant Center link.
 `context` | `string` | Indicates which page / module the link is in
 `href` | `string` | Link's URL
 #### Emitters
-- [`ConnectedAccountDetail`](../../js/src/pages/settings/accounts/merchant-center-account-card/connected-account-detail.js#L24) with `{ context: 'settings-linked-accounts', href }`
+- [`ConnectedAccountDetail`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/connected-account-detail.js#L24) with `{ context: 'settings-linked-accounts', href }`
 - [`FreePerformanceCard`](../../js/src/pages/dashboard/summary-section/index.js#L24) with `{ context: 'dashboard' }`
 - [`MetricNumber`](../../js/src/pages/reports/metric-number.js#L42) with `{ context: 'reports' }`
+
+### [`gla_google_search_console_account_connect_button_click`](../../js/src/pages/settings/accounts/google-search-console-account-card/connect-google-search-console-account-card.js#L27)
+Clicking on the button to connect the Google Search Console account.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible values: 'settings-search-console', 'reports-search-console'.
+#### Emitters
+- [`ConnectGoogleSearchConsoleAccountCard`](../../js/src/pages/settings/accounts/google-search-console-account-card/connect-google-search-console-account-card.js#L41)
+- [`ConnectPrompt`](../../js/src/pages/reports/search-console/connect-prompt/index.js#L93) with `{ context: 'reports-search-console' }`.
+
+### [`gla_google_search_console_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L150)
+Clicking on the button to disconnect the Google Search Console account.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-search-console'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L170) When the user confirms the disconnection of the Google Search Console account.
+
+### [`gla_google_search_console_connect_button_click`](../../js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/indicator.js#L36)
+Clicking on the button to (re)connect the Google Search Console account — covers reconnecting after
+ expiry, retrying after a failed attempt, and resuming a generic abandoned flow.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-search-console'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/indicator.js#L52)
+
+### [`gla_google_search_console_property_create_button_click`](../../js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/detail/property-selection.js#L34)
+Clicking on the button to create a new Google Search Console property.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-search-console'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/detail/property-selection.js#L55)
+
+### [`gla_google_search_console_property_select_button_click`](../../js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/detail/property-selection.js#L27)
+Clicking on the button to select an existing Google Search Console property.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-search-console'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/detail/property-selection.js#L55)
+
+### [`gla_google_search_console_settings_button_click`](../../js/src/pages/reports/search-console/connect-prompt/index.js#L77)
+Clicking on the button to go to the Search Console card in the accounts settings.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'reports-search-console'.
+#### Emitters
+- [`ConnectPrompt`](../../js/src/pages/reports/search-console/connect-prompt/index.js#L93) with `{ context: 'reports-search-console' }`.
+
+### [`gla_google_search_console_verify_button_click`](../../js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/detail/verification.js#L24)
+Clicking on the button to verify the site for the selected Google Search Console property.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-search-console'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/detail/verification.js#L41)
+
+### [`gla_google_search_console_view_all_product_pages_link_click`](../../js/src/pages/reports/search-console/view-all-in-search-console-link.js#L24)
+Clicking on the link to view all product pages in Google Search Console.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the link was clicked. Possible value: 'reports-search-console'.
+#### Emitters
+- [`ViewAllInSearchConsoleLink`](../../js/src/pages/reports/search-console/view-all-in-search-console-link.js#L54)
+
+### [`gla_google_search_console_view_all_queries_link_click`](../../js/src/pages/reports/search-console/view-all-in-search-console-link.js#L17)
+Clicking on the link to view all search queries in Google Search Console.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the link was clicked. Possible value: 'reports-search-console'.
+#### Emitters
+- [`ViewAllInSearchConsoleLink`](../../js/src/pages/reports/search-console/view-all-in-search-console-link.js#L54)
+
+### [`gla_google_search_console_view_all_store_pages_link_click`](../../js/src/pages/reports/search-console/view-all-in-search-console-link.js#L31)
+Clicking on the link to view all store pages in Google Search Console.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the link was clicked. Possible value: 'reports-search-console'.
+#### Emitters
+- [`ViewAllInSearchConsoleLink`](../../js/src/pages/reports/search-console/view-all-in-search-console-link.js#L54)
+### [`gla_google_tag_manager_account_connect_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/indicator.js#L14)
+Clicking on the button to connect the selected Google Tag Manager account.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/indicator.js#L36)
+
+### [`gla_google_tag_manager_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L150)
+Clicking on the button to disconnect the Google Tag Manager account.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L170) When the user confirms the disconnection of the Google Tag Manager account.
+
+### [`gla_google_tag_manager_allow_access_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/allow-access-google-tag-manager-account-card.js#L20)
+Clicking the button to grant the Google Tag Manager scope.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
+#### Emitters
+- [`AllowAccessGoogleTagManagerAccountCard`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/allow-access-google-tag-manager-account-card.js#L37)
+
+### [`gla_google_tag_manager_check_connection_again_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/account-selection/no-tag-manager-account-notice.js#L17)
+Clicking on the button to re-check for a newly created Google Tag Manager account.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/account-selection/no-tag-manager-account-notice.js#L32)
+
+### [`gla_google_tag_manager_connection_retry_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/connection-error-notice.js#L29)
+Clicking on the button to start a fresh Google Tag Manager connection attempt after a failed one.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/connection-error-notice.js#L46)
+
+### [`gla_google_tag_manager_container_connected`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/hooks/useRefreshGoogleTagManagerConnection.js#L17)
+A Google Tag Manager container has been connected.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the container was connected. Possible value: 'settings-tag-manager'.
+`gtm_account_id` | `string` | The connected Google Tag Manager account ID.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/hooks/useRefreshGoogleTagManagerConnection.js#L49)
+
+### [`gla_google_tag_manager_container_select_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/incomplete-google-tag-manager-account-card/select-container/index.js#L18)
+Clicking on the button to save the selected Google Tag Manager container.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/incomplete-google-tag-manager-account-card/select-container/index.js#L33)
+
+### [`gla_google_tag_manager_create_account_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/account-selection/create-new-account-link.js#L15)
+Clicking the link to create a new Google Tag Manager account off-site.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/account-selection/create-new-account-link.js#L38)
+
+### [`gla_google_tag_manager_create_container_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/incomplete-google-tag-manager-account-card/create-new-container-button/index.js#L15)
+Clicking the link that opens the modal to create a new Google Tag Manager container. Fires when
+ the modal opens, not when a container has been created.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/incomplete-google-tag-manager-account-card/create-new-container-button/index.js#L33)
+
+### [`gla_google_tag_manager_injection_failure`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/hooks/useRefreshGoogleTagManagerConnection.js#L25)
+A connected Google Tag Manager container has no public ID, so its snippet can't be injected.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the container was connected. Possible value: 'settings-tag-manager'.
+`gtm_account_id` | `string` | The connected Google Tag Manager account ID.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/hooks/useRefreshGoogleTagManagerConnection.js#L49)
 
 ### [`gla_help_click`](../../js/src/components/help-icon-button/index.js#L13)
 "Help" button is clicked.
@@ -939,10 +1241,12 @@ Clicking on the "Yes, I want a new account" button in the warning modal for crea
 `product_id` | `number` | The ID of the product whose price is being changed.
 `action` | `string` | The action taken to close the modal.
 #### Emitters
-- [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L59) When any of the modals is closed
+- [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal', action }`
 - [`ChangePrice`](../../js/src/pages/price-benchmark/change-price.js#L36) with `{ context: 'price-benchmark-change-price-modal', action: 'change-price' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal', action: 'close' }` and the product ID.
 - [`Dashboard`](../../js/src/pages/dashboard/index.js#L43) when CES modal is closed.
+- [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal', action }`
+- [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal', action }`
 - [`ReviewRequest`](../../js/src/pages/product-feed/review-request/index.js#L30) with `action: 'request-review-success' | 'maybe-later' | 'dismiss', context: REQUEST_REVIEW`
 - [`SubmissionSuccessGuide`](../../js/src/pages/product-feed/submission-success-guide/index.js#L259) with `action: 'create-paid-campaign' | 'maybe-later' | 'view-product-feed' | 'dismiss' | 'view-enhanced-conversions-settings'`
 
@@ -954,10 +1258,12 @@ A modal is closed.
 `context` | `string` | Indicates which modal is closed
 `action` | `string` | Indicates the modal is closed by what action (e.g. `maybe-later`\|`dismiss` \| `create-another-campaign`)    - `maybe-later` is used when the "Maybe later" button on the modal is clicked    - `dismiss` is used when the modal is dismissed by clicking on "X" icon, overlay, generic "Cancel" button, or pressing ESC    - `create-another-campaign` is used when the button "Create another campaign" is clicked    - `create-paid-campaign` is used when the button "Create paid campaign" is clicked    - `confirm` is used when the button "Confirm", "Save"  or similar generic "Accept" button is clicked
 #### Emitters
-- [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L59) When any of the modals is closed
+- [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal', action }`
 - [`ChangePrice`](../../js/src/pages/price-benchmark/change-price.js#L36) with `{ context: 'price-benchmark-change-price-modal', action: 'change-price' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal', action: 'close' }` and the product ID.
 - [`Dashboard`](../../js/src/pages/dashboard/index.js#L43) when CES modal is closed.
+- [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal', action }`
+- [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal', action }`
 - [`ReviewRequest`](../../js/src/pages/product-feed/review-request/index.js#L30) with `action: 'request-review-success' | 'maybe-later' | 'dismiss', context: REQUEST_REVIEW`
 - [`SubmissionSuccessGuide`](../../js/src/pages/product-feed/submission-success-guide/index.js#L259) with `action: 'create-paid-campaign' | 'maybe-later' | 'view-product-feed' | 'dismiss' | 'view-enhanced-conversions-settings'`
 
@@ -979,8 +1285,10 @@ Clicking on a text link within the modal content
 `context` | `string` | The context in which the event is triggered.
 `product_id` | `number` | The ID of the product whose price is being changed.
 #### Emitters
-- [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L59) When any of the modals is open with `{ context: 'attribute-mapping-manage-rule-modal' | 'attribute-mapping-create-rule-modal' }`
+- [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal' }` and the product ID.
+- [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal' }`
+- [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal' }`
 - [`ReviewRequest`](../../js/src/pages/product-feed/review-request/index.js#L30) with `context: REQUEST_REVIEW`
 - [`SubmissionSuccessGuide`](../../js/src/pages/product-feed/submission-success-guide/index.js#L259) with `context: GUIDE_NAMES.SUBMISSION_SUCCESS`
 
@@ -991,8 +1299,10 @@ A modal is open
 | ---- | ---- | ----------- |
 `context` | `string` | Indicates which modal is open
 #### Emitters
-- [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L59) When any of the modals is open with `{ context: 'attribute-mapping-manage-rule-modal' | 'attribute-mapping-create-rule-modal' }`
+- [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal' }` and the product ID.
+- [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal' }`
+- [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal' }`
 - [`ReviewRequest`](../../js/src/pages/product-feed/review-request/index.js#L30) with `context: REQUEST_REVIEW`
 - [`SubmissionSuccessGuide`](../../js/src/pages/product-feed/submission-success-guide/index.js#L259) with `context: GUIDE_NAMES.SUBMISSION_SUCCESS`
 
@@ -1281,7 +1591,12 @@ Event fired when the "Save" button in the EditMarketModal is clicked.
 #### Emitters
 - [`ModalFooter`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L35) when the save button is clicked with context of "edit_market_modal"
 
-### [`gla_set_up_merchant_center_click`](../../js/src/pages/settings/accounts/merchant-center-account-card/connect-button.js#L12)
+### [`gla_search_console_report_viewed`](../../js/src/pages/reports/search-console/index.js#L15)
+The Organic search report is viewed.
+#### Emitters
+- [`SearchConsoleReport`](../../js/src/pages/reports/search-console/index.js#L26) each time the Organic search tab is opened.
+
+### [`gla_set_up_merchant_center_click`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/connect-button.js#L12)
 The Merchant Center "Connect" button is clicked from Settings > Accounts.
  Formerly labelled "Set up Merchant Center"; event name kept for analytics continuity.
 #### Properties
@@ -1289,7 +1604,7 @@ The Merchant Center "Connect" button is clicked from Settings > Accounts.
 | ---- | ---- | ----------- |
 `context` | `string` | The page context. Possible value: 'settings-linked-accounts'.
 #### Emitters
-- [`ConnectButton`](../../js/src/pages/settings/accounts/merchant-center-account-card/connect-button.js#L28) with `{ context: 'settings-linked-accounts' }`
+- [`ConnectButton`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/connect-button.js#L28) with `{ context: 'settings-linked-accounts' }`
 
 ### [`gla_setup_ads`](../../js/src/utils/tracks.js#L242)
 Triggered on events during ads onboarding
@@ -1394,7 +1709,7 @@ Clicking on the submit button on the campaign creation or editing page.
 #### Emitters
 - [`exports`](../../js/src/components/paid-ads/asset-group/asset-group.js#L73)
 
-### [`gla_supported_products_confirmation`](../../js/src/pages/settings/accounts/merchant-center-account-card/confirm-supported-products-modal.js#L24)
+### [`gla_supported_products_confirmation`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/confirm-supported-products-modal.js#L24)
 Confirming that the merchant sells products supported by Google.
 #### Properties
 | name | type | description |
@@ -1402,16 +1717,16 @@ Confirming that the merchant sells products supported by Google.
 `action` | `string` | (`confirm`\|`cancel`\|`success`\|`error`) Confirmation action.
 `context` | `string` | Page context. Always `settings-merchant-center-supported-products`.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/accounts/merchant-center-account-card/confirm-supported-products-modal.js#L42) with `{ action: 'confirm'|'cancel'|'success'|'error', context: 'settings-merchant-center-supported-products' }`
+- [`exports`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/confirm-supported-products-modal.js#L42) with `{ action: 'confirm'|'cancel'|'success'|'error', context: 'settings-merchant-center-supported-products' }`
 
-### [`gla_supported_products_confirmation_button_click`](../../js/src/pages/settings/accounts/merchant-center-account-card/service-based-content.js#L21)
+### [`gla_supported_products_confirmation_button_click`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/service-based-content.js#L21)
 The "Confirm that I sell supported products" button is clicked from Settings > Accounts.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
 `context` | `string` | Page context. Always `settings-merchant-center-supported-products`.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/accounts/merchant-center-account-card/service-based-content.js#L37) with `{ context: 'settings-merchant-center-supported-products' }`
+- [`exports`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/service-based-content.js#L37) with `{ context: 'settings-merchant-center-supported-products' }`
 
 ### [`gla_table_go_to_page`](../../js/src/utils/tracks.js#L82)
 When table pagination is changed by entering page via "Go to page" input.
@@ -1429,7 +1744,7 @@ Toggling display of table columns
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
-`report` | `string` | Name of the report table (e.g. `"dashboard" \| "reports-programs" \| "reports-products" \| "product-feed"`)
+`report` | `string` | Name of the report table (e.g. `"dashboard" \| "reports-programs" \| "reports-products" \| "reports-search-queries" \| "reports-product-pages" \| "product-feed"`)
 `column` | `string` | Name of the column
 `status` | `'on' \| 'off'` | Indicates if the column was toggled on or off.
 #### Emitters
@@ -1452,7 +1767,7 @@ Sorting table
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
-`report` | `string` | Name of the report table (e.g. `"dashboard" \| "reports-programs" \| "reports-products" \| "product-feed"`)
+`report` | `string` | Name of the report table (e.g. `"dashboard" \| "reports-programs" \| "reports-products" \| "reports-search-queries" \| "reports-product-pages" \| "product-feed"`)
 `column` | `string` | Name of the column
 `direction` | `string` | (`asc`\|`desc`)
 #### Emitters
@@ -1513,14 +1828,14 @@ Clicking on the button to connect YouTube account.
 #### Emitters
 - [`ConnectYouTubeAccountCard`](../../js/src/pages/settings/accounts/youtube-account-card/connect-youtube-account-card.js#L35)
 
-### [`gla_youtube_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L86)
+### [`gla_youtube_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L143)
 Clicking on the button to disconnect the YouTube account.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
 `context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-youtube'.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L105) When the user confirms the disconnection of the YouTube account.
+- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L170) When the user confirms the disconnection of the YouTube account.
 
 ### [`gla_youtube_shopping_tour_close_button_click`](../../js/src/components/tours/youtube-shopping-tour.js#L26)
 When the tour is closed.
