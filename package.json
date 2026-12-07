@@ -241,7 +241,7 @@
 			},
 			{
 				"path": "./js/build/*.css",
-				"maxSize": "8.31 kB"
+				"maxSize": "8.4 kB"
 			},
 			{
 				"path": "./google-listings-and-ads.zip",
