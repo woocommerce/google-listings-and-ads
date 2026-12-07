@@ -140,6 +140,7 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 		$this->map_attribute_mapping_rules( $mapping_rules );
 		$this->map_gla_attributes( $gla_attributes );
 		$this->map_gtin();
+		$this->map_mpn();
 
 		// Allow users to override the product's attributes using a WordPress filter.
 		$this->override_attributes();
@@ -1128,6 +1129,31 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 
 		if ( ! empty( $global_unique_id ) ) {
 			$this->setGtin( $global_unique_id );
+		}
+
+		return $this;
+	}
+
+	/**
+	 * Map the WooCommerce core MPN value if it's available.
+	 *
+	 * The core value takes precedence over the attribute mapping rules and the
+	 * Google for WooCommerce MPN attribute. The override filter still runs after it.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return $this
+	 */
+	protected function map_mpn(): WCProductAdapter {
+		// compatibility-code "WC < 11.4" -- Core MPN field was added in 11.4
+		if ( ! method_exists( $this->wc_product, 'get_mpn' ) ) {
+			return $this;
+		}
+
+		$mpn = trim( (string) $this->wc_product->get_mpn() );
+
+		if ( '' !== $mpn ) {
+			$this->setMpn( $mpn );
 		}
 
 		return $this;
