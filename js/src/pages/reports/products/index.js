@@ -2,7 +2,13 @@
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
-import { getQuery } from '@woocommerce/navigation';
+import { useLayoutEffect } from '@wordpress/element';
+import {
+	getQuery,
+	getHistory,
+	getNewPath,
+	getPath,
+} from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
@@ -24,6 +30,7 @@ import SummarySection from '../summary-section';
 import ChartSection from '../chart-section';
 import CompareProductsTableCard from './compare-products-table-card';
 import ReportsNavigation from '../reports-navigation';
+import { sanitizeProductsQuery } from './sanitizeProductsQuery';
 
 /**
  * Available metrics and their human-readable labels.
@@ -118,6 +125,22 @@ const ProductsReportPage = () => {
 	const { loaded, data: campaigns } = useAdsCampaigns();
 	const hasPaidSource =
 		loaded && campaigns.some( ( { status } ) => status === 'enabled' );
+
+	// Remove an invalid `products` value from the URL before anything reads it.
+	// Code outside this plugin reads it straight from the URL and uses it in REST paths.
+	const hasInvalidProducts = sanitizeProductsQuery( getQuery() ) !== null;
+
+	useLayoutEffect( () => {
+		const sanitized = sanitizeProductsQuery( getQuery() );
+
+		if ( sanitized ) {
+			getHistory().replace( getNewPath( sanitized, getPath(), {} ) );
+		}
+	}, [ hasInvalidProducts ] );
+
+	if ( hasInvalidProducts ) {
+		return <AppSpinner />;
+	}
 
 	return (
 		<>

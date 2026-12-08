@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\Jetpa
 
 use Automattic\Jetpack\Connection\Manager;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\BaseOptionsController;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\InteractiveSessionTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\ReferrerParamsTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TransportMethods;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Middleware;
@@ -22,6 +23,7 @@ defined( 'ABSPATH' ) || exit;
  */
 class AccountController extends BaseOptionsController {
 
+	use InteractiveSessionTrait;
 	use ReferrerParamsTrait;
 
 	/**
@@ -74,9 +76,9 @@ class AccountController extends BaseOptionsController {
 			'jetpack/connect',
 			[
 				[
-					'methods'             => TransportMethods::READABLE,
+					'methods'             => TransportMethods::CREATABLE,
 					'callback'            => $this->get_connect_callback(),
-					'permission_callback' => $this->get_permission_callback(),
+					'permission_callback' => $this->get_interactive_permission_callback(),
 					'args'                => $this->get_connect_params(),
 				],
 				[
@@ -107,11 +109,14 @@ class AccountController extends BaseOptionsController {
 	 */
 	protected function get_connect_callback(): callable {
 		return function ( Request $request ) {
-			// Register the site to WPCOM.
-			if ( $this->manager->is_connected() ) {
-				$result = $this->manager->reconnect();
-			} else {
+			// Register the site to WPCOM, or repair a broken connection.
+			// A healthy connection is left untouched: only the user authorization is needed.
+			// Keep in sync with the `connect` action in ConnectionTest::handle_actions().
+			$result = true;
+			if ( ! $this->manager->is_connected() ) {
 				$result = $this->manager->register();
+			} elseif ( ! $this->manager->get_tokens()->validate_blog_token() ) {
+				$result = $this->manager->reconnect();
 			}
 
 			if ( is_wp_error( $result ) ) {
@@ -186,13 +191,21 @@ class AccountController extends BaseOptionsController {
 	 * @return callable
 	 */
 	protected function get_connected_callback(): callable {
-		return function () {
-			if ( $this->is_jetpack_connected() && ! $this->options->get( OptionsInterface::WP_TOS_ACCEPTED ) ) {
+		return function ( Request $request ) {
+			// Only record ToS acceptance for a user acting in the admin UI,
+			// not for requests authenticated by API keys or application passwords.
+			if (
+				$this->is_jetpack_connected() &&
+				! $this->options->get( OptionsInterface::WP_TOS_ACCEPTED ) &&
+				$this->is_interactive_session( $request )
+			) {
 				$this->log_wp_tos_accepted();
 			}
 
-			// Update connection status.
-			$this->options->update( OptionsInterface::JETPACK_CONNECTED, $this->is_jetpack_connected() );
+			// Update connection status when it changed.
+			if ( (bool) $this->options->get( OptionsInterface::JETPACK_CONNECTED ) !== $this->is_jetpack_connected() ) {
+				$this->options->update( OptionsInterface::JETPACK_CONNECTED, $this->is_jetpack_connected() );
+			}
 
 			$user_data = $this->get_jetpack_user_data();
 			return [

@@ -20,6 +20,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\CleanupSyncedProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\AdsAccountState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\MerchantAccountState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
@@ -259,6 +260,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 	public function disconnect() {
 		$this->options->delete( OptionsInterface::CONTACT_INFO_SETUP );
 		$this->options->delete( OptionsInterface::MAPI_DATA_SOURCES );
+		$this->options->delete( OptionsInterface::MAPI_FAILED_DATA_SOURCES );
 		$this->options->delete( OptionsInterface::MAPI_RECREATED_DATA_SOURCES );
 		$this->options->delete( OptionsInterface::MC_SETUP_COMPLETED_AT );
 		$this->options->delete( OptionsInterface::MERCHANT_ACCOUNT_STATE );
@@ -266,6 +268,8 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		$this->options->delete( OptionsInterface::SITE_VERIFICATION );
 		$this->options->delete( OptionsInterface::MERCHANT_ID );
 		$this->options->delete( OptionsInterface::CLAIMED_URL_HASH );
+		// Nothing synced is left to migrate, and setting up again runs a full sync.
+		$this->options->delete( OptionsInterface::PLUGIN_UPDATE_PENDING_JOBS );
 
 		$this->container->get( MarketService::class )->reset_markets();
 		$this->container->get( MerchantStatuses::class )->delete();
@@ -281,6 +285,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		$this->container->get( TransientsInterface::class )->delete( TransientsInterface::MC_IS_SUBACCOUNT );
 
 		$this->container->get( ServiceBasedMerchantState::class )->reset_service_based_merchant_status();
+		$this->container->get( NotificationService::class )->clear_cached_results();
 	}
 
 	/**
@@ -352,8 +357,8 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 						// Continue to next step if Ads account is not connected yet.
 						if ( ! $this->options->get_ads_id() ) {
 							// Save step as pending and continue the foreach loop with `continue 2`.
-							$state[ $name ]['status'] = MerchantAccountState::STEP_PENDING;
-							$this->state->update( $state );
+							$step['status'] = MerchantAccountState::STEP_PENDING;
+							$this->state->update_steps( [ $name => $step ] );
 							continue 2;
 						}
 
@@ -370,10 +375,11 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 				}
 				$step['status']  = MerchantAccountState::STEP_DONE;
 				$step['message'] = '';
-				$this->state->update( $state );
+				$this->state->update_steps( [ $name => $step ] );
 			} catch ( Exception $e ) {
 				$step['status']  = MerchantAccountState::STEP_ERROR;
 				$step['message'] = $e->getMessage();
+				$changed_steps   = [];
 
 				// URL already claimed.
 				if ( 'claim' === $name && 403 === $e->getCode() ) {
@@ -403,11 +409,13 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 				} elseif ( 'link' === $name && 401 === $e->getCode() ) {
 					// New sub-account not yet manipulable.
 					$state['set_id']['data']['created_timestamp'] = time();
+					$changed_steps['set_id']                      = $state['set_id'];
 
 					$e = ApiNotReady::retry_after( MerchantAccountState::MC_DELAY_AFTER_CREATE );
 				}
 
-				$this->state->update( $state );
+				$changed_steps[ $name ] = $step;
+				$this->state->update_steps( $changed_steps );
 				throw $e;
 			}
 		}

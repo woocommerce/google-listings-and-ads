@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Google;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\Assets\AssetsHandlerInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Assets\ScriptWithBuiltDependenciesAsset;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Conditional;
@@ -42,6 +43,9 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 	/** @var string Meta key used to mark orders as converted */
 	protected const ORDER_CONVERSION_META_KEY = '_gla_tracked';
 
+	/** @var string Google Analytics for WooCommerce script handle */
+	private const WCGA_SCRIPT_HANDLE = 'woocommerce-google-analytics-integration';
+
 	/**
 	 * @var AssetsHandlerInterface
 	 */
@@ -68,11 +72,34 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 	protected $wp;
 
 	/**
+	 * @var TagManagerConnection
+	 */
+	protected $tag_manager_connection;
+
+	/**
 	 * Additional product data used for tracking add_to_cart events.
 	 *
 	 * @var array
 	 */
 	protected $products = [];
+
+	/** @var bool Whether registered tracking is waiting for its Ads configuration. */
+	private $defer_events = false;
+
+	/** @var callable[] Events waiting for the Ads configuration, keyed by order ID for purchases. */
+	private $pending_events = [];
+
+	/** @var bool|null Whether Ads configuration was attached to Woo Analytics; null before activation. */
+	private $use_wcga_handle = null;
+
+	/**
+	 * Whether this request printed GLA's own consent default or gtag.js snippet.
+	 * Set in activate_consent_defaults() and where display_global_site_tag() is called,
+	 * so an override that skips the parent keeps the consent bridge.
+	 *
+	 * @var bool
+	 */
+	private $printed_global_site_tag = false;
 
 	/**
 	 * Global Site Tag constructor.
@@ -82,66 +109,163 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 	 * @param ProductHelper          $product_helper
 	 * @param WC                     $wc
 	 * @param WP                     $wp
+	 * @param TagManagerConnection   $tag_manager_connection
 	 */
 	public function __construct(
 		AssetsHandlerInterface $assets_handler,
 		GoogleGtagJs $gtag_js,
 		ProductHelper $product_helper,
 		WC $wc,
-		WP $wp
+		WP $wp,
+		TagManagerConnection $tag_manager_connection
 	) {
-		$this->assets_handler = $assets_handler;
-		$this->gtag_js        = $gtag_js;
-		$this->product_helper = $product_helper;
-		$this->wc             = $wc;
-		$this->wp             = $wp;
+		$this->assets_handler         = $assets_handler;
+		$this->gtag_js                = $gtag_js;
+		$this->product_helper         = $product_helper;
+		$this->wc                     = $wc;
+		$this->wp                     = $wp;
+		$this->tag_manager_connection = $tag_manager_connection;
 	}
 
 	/**
 	 * Register the service.
 	 */
 	public function register(): void {
-		$conversion_action = $this->options->get( OptionsInterface::ADS_CONVERSION_ACTION );
+		$is_native_ads_tag_enabled = $this->is_native_ads_tag_enabled();
 
-		// No snippets without conversion action info.
-		if ( ! $conversion_action ) {
+		// Ads gtag.js snippets need conversion_action; the GTM dataLayer pushes need a connected
+		// Tag Manager container instead — either on its own is reason enough to hook in, since the
+		// two are otherwise independent of each other.
+		if ( ! $is_native_ads_tag_enabled && ! $this->is_tag_manager_connected() ) {
 			return;
 		}
 
-		$ads_conversion_id    = $conversion_action['conversion_id'];
-		$ads_conversion_label = $conversion_action['conversion_label'];
+		$this->defer_events = true;
 
+		// See activate_consent_defaults()'s own docblock for why this runs at priority 999998.
+		// The Tag-Manager-only path (no native Ads tag) has no later wp_head step, so this is
+		// also where its buffered events get flushed.
 		add_action(
 			'wp_head',
-			function () use ( $ads_conversion_id ) {
-				$this->activate_global_site_tag( $ads_conversion_id );
+			function () use ( $is_native_ads_tag_enabled ) {
+				$this->activate_consent_defaults();
+
+				if ( ! $is_native_ads_tag_enabled ) {
+					$this->flush_pending_events();
+				}
 			},
-			999999
+			999998
+		);
+
+		$conversion_action    = $this->options->get( OptionsInterface::ADS_CONVERSION_ACTION );
+		$ads_conversion_id    = $is_native_ads_tag_enabled ? $conversion_action['conversion_id'] : '';
+		$ads_conversion_label = $is_native_ads_tag_enabled ? $conversion_action['conversion_label'] : '';
+
+		if ( $is_native_ads_tag_enabled ) {
+			add_action(
+				'wp_head',
+				function () use ( $ads_conversion_id ) {
+					$this->activate_global_site_tag( $ads_conversion_id );
+					$this->flush_pending_events();
+				},
+				999999
+			);
+
+			add_action(
+				'wp_body_open',
+				function () {
+					$this->display_page_view_event_snippet();
+				}
+			);
+		}
+
+		add_action(
+			'wp_footer',
+			function () use ( $ads_conversion_id ) {
+				if ( $this->defer_events && $this->pending_events ) {
+					// A custom template may omit wp_head, including Woo Analytics' framework output.
+					$this->printed_global_site_tag = true;
+					$this->display_global_site_tag( $ads_conversion_id );
+					$this->use_wcga_handle = false;
+					$this->flush_pending_events();
+				}
+			}
 		);
 
 		add_action(
 			'woocommerce_before_thankyou',
 			function ( $order_id ) use ( $ads_conversion_id, $ads_conversion_label ) {
+				// Themes and other plugins can fire this hook with a string order ID.
+				$order_id = is_numeric( $order_id ) ? (int) $order_id : 0;
+				if ( $order_id <= 0 ) {
+					return;
+				}
+
 				$this->maybe_display_purchase_event_snippet( $ads_conversion_id, $ads_conversion_label, $order_id );
 			},
 		);
 
 		add_action(
 			'woocommerce_after_single_product',
-			function () {
-				$this->display_view_item_event_snippet();
-			}
-		);
-
-		add_action(
-			'wp_body_open',
-			function () {
-				$this->display_page_view_event_snippet();
+			function () use ( $is_native_ads_tag_enabled ) {
+				$this->display_view_item_event_snippet( $is_native_ads_tag_enabled );
 			}
 		);
 
 		$this->product_data_hooks();
-		$this->register_assets();
+		$this->register_assets( $is_native_ads_tag_enabled );
+	}
+
+	/**
+	 * Whether a Google Ads conversion action is configured and should fire — false when the
+	 * connected Tag Manager container's own snippet already tracks the same conversion.
+	 *
+	 * @return bool
+	 */
+	private function is_native_ads_tag_enabled(): bool {
+		$conversion_action = $this->options->get( OptionsInterface::ADS_CONVERSION_ACTION );
+
+		return self::should_fire_native_ads_tag(
+			$conversion_action['conversion_id'] ?? null,
+			$conversion_action['conversion_label'] ?? null,
+			$this->is_tag_manager_connected() && $this->tag_manager_connection->has_ads_conversion_conflict()
+		);
+	}
+
+	/**
+	 * Whether a configured native Ads conversion tag should fire. The single source of truth for
+	 * this, shared with {@see \Automattic\WooCommerce\GoogleListingsAndAds\Ads\AccountService},
+	 * so the Ads connection card's indicator never disagrees with what actually fires.
+	 *
+	 * @param string|null $conversion_id The stored `ADS_CONVERSION_ACTION` option's conversion ID.
+	 * @param string|null $conversion_label The stored `ADS_CONVERSION_ACTION` option's conversion label.
+	 * @param bool        $container_tracks_same_conversion Whether the connected Tag Manager container's own snippet is
+	 *   live on the storefront and already tracks the same conversion.
+	 *
+	 * @return bool
+	 */
+	public static function should_fire_native_ads_tag( ?string $conversion_id, ?string $conversion_label, bool $container_tracks_same_conversion ): bool {
+		if ( empty( $conversion_id ) || empty( $conversion_label ) ) {
+			return false;
+		}
+
+		/**
+		 * Filters whether the Google Ads tag and event snippets are disabled. Doesn't affect a
+		 * connected Tag Manager container's own shim, consent state, or ecommerce events.
+		 *
+		 * This is read once per request, early (from `register()`, on `plugins_loaded`), and that
+		 * one decision is reused everywhere else the request needs it. Add this filter from a
+		 * plugin or mu-plugin so it's in place by then — a callback added later (e.g. from a theme
+		 * hook, or one that depends on conditional tags not yet available at `plugins_loaded`) won't
+		 * affect this request.
+		 *
+		 * @param bool $disable True to disable the Google Ads tag and event snippets. Default false.
+		 */
+		if ( apply_filters( 'woocommerce_gla_disable_gtag_tracking', false ) ) {
+			return false;
+		}
+
+		return ! $container_tracks_same_conversion;
 	}
 
 	/**
@@ -159,11 +283,13 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			2
 		);
 
-		// Add display name for an available variation.
+		// A variation has no categories of its own — carry the parent's, so add_to_cart reports
+		// the same value view_item does.
 		add_filter(
 			'woocommerce_available_variation',
 			function ( $data, $instance, $variation ) {
-				$data['display_name'] = $variation->get_name();
+				$data['display_name'] = self::to_plain_text( $variation->get_name() );
+				$data['category']     = $this->get_item_category( $instance );
 				return $data;
 			},
 			10,
@@ -173,8 +299,12 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 
 	/**
 	 * Register and enqueue assets for gtag events in blocks.
+	 *
+	 * @param bool $is_native_ads_tag_enabled The value register() already computed, so this request
+	 *             uses one consistent decision instead of re-reading a filter that may have since
+	 *             changed (e.g. a theme adding it conditionally after plugins_loaded).
 	 */
-	protected function register_assets() {
+	protected function register_assets( bool $is_native_ads_tag_enabled ) {
 		$gtag_events = new ScriptWithBuiltDependenciesAsset(
 			'gla-gtag-events',
 			'js/build/gtag-events',
@@ -208,19 +338,26 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 
 		add_action(
 			'wp_footer',
-			function () use ( $gtag_events, $wp_consent_api ) {
+			function () use ( $gtag_events, $wp_consent_api, $is_native_ads_tag_enabled ) {
 				$gtag_events->add_localization(
 					'glaGtagData',
 					[
-						'currency_minor_unit' => wc_get_price_decimals(),
-						'products'            => $this->products,
+						'currency_minor_unit'       => wc_get_price_decimals(),
+						'currency_code'             => get_woocommerce_currency(),
+						'products'                  => $this->products,
+						'developer_id'              => self::DEVELOPER_ID,
+						'tag_manager_connected'     => $this->is_tag_manager_connected(),
+						'ads_conversion_configured' => $is_native_ads_tag_enabled,
 					]
 				);
 
 				$this->register_js_for_fast_refresh_dev();
 				$this->assets_handler->enqueue( $gtag_events );
 
-				if ( ! class_exists( '\WC_Google_Gtag_JS' ) && function_exists( 'wp_has_consent' ) ) {
+				// Woo Analytics may be active without printing its tag, so follow GLA's own output:
+				// this bridge is the only GLA script that lifts the consent default it prints,
+				// with or without GLA's own Google Ads tag.
+				if ( $this->printed_global_site_tag && function_exists( 'wp_has_consent' ) ) {
 					$this->assets_handler->enqueue( $wp_consent_api );
 				}
 			}
@@ -235,16 +372,23 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 	 * @param string $ads_conversion_id Google Ads account conversion ID.
 	 */
 	public function activate_global_site_tag( string $ads_conversion_id ) {
+		$this->use_wcga_handle = false;
 		if ( $this->gtag_js->is_adding_framework() ) {
 			if ( $this->gtag_js->ga4w_v2 ) {
 				$inline_script  = $this->get_gtag_config( $ads_conversion_id );
 				$inline_script .= "\n" . $this->get_enhanced_conversion_tag();
 
-				$this->wp->wp_add_inline_script(
-					'woocommerce-google-analytics-integration',
-					$inline_script
-				);
+				if ( $this->wp->wp_script_is( self::WCGA_SCRIPT_HANDLE, 'enqueued' ) ) {
+					if ( $this->wp->wp_script_is( self::WCGA_SCRIPT_HANDLE, 'done' ) ) {
+						$this->wp->wp_print_inline_script_tag( $inline_script );
+						return;
+					}
 
+					if ( $this->wp->wp_add_inline_script( self::WCGA_SCRIPT_HANDLE, $inline_script ) ) {
+						$this->use_wcga_handle = true;
+						return;
+					}
+				}
 			} else {
 				// Legacy code to support Google Analytics for WooCommerce version < 2.0.0.
 				add_filter(
@@ -257,14 +401,64 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 						);
 					}
 				);
+				return;
 			}
-		} else {
-			$this->display_global_site_tag( $ads_conversion_id );
 		}
+
+		$this->printed_global_site_tag = true;
+		$this->display_global_site_tag( $ads_conversion_id );
 	}
 
 	/**
-	 * Display the JavaScript code to load the Global Site Tag framework.
+	 * Publish the shared `window.dataLayer`/`gtag()` shim and default consent state, ahead of
+	 * anything that reads either. Tag Manager's own container snippet (`TagManagerSiteTag`,
+	 * a separate service) and, when configured, the Ads conversion tag both depend on this
+	 * having already run.
+	 */
+	protected function activate_consent_defaults(): void {
+		if ( $this->is_google_analytics_printing_google_tag() ) {
+			return;
+		}
+
+		// The WP Consent API bridge lifts this default, so it must follow it.
+		$this->printed_global_site_tag = true;
+
+		// phpcs:disable WordPress.WP.EnqueuedResources.NonEnqueuedScript
+		?>
+
+		<script>
+			window.dataLayer = window.dataLayer || [];
+			function gtag() { dataLayer.push(arguments); }
+			<?php
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				echo $this->get_consent_mode_config();
+			?>
+		</script>
+
+		<?php
+		// phpcs:enable WordPress.WP.EnqueuedResources.NonEnqueuedScript
+	}
+
+	/**
+	 * Whether Google Analytics for WooCommerce prints the Google tag and shim itself, and
+	 * `activate_global_site_tag()` hands the Ads config over to it. That's the case for
+	 * version 2.0 and later with its script enqueued, and for any version before 2.0.
+	 * When its script isn't on the page, this plugin prints the shim and consent default.
+	 *
+	 * @return bool
+	 */
+	private function is_google_analytics_printing_google_tag(): bool {
+		if ( ! $this->gtag_js->is_adding_framework() ) {
+			return false;
+		}
+
+		return ! $this->gtag_js->ga4w_v2 || $this->wp->wp_script_is( self::WCGA_SCRIPT_HANDLE, 'enqueued' );
+	}
+
+	/**
+	 * Display the JavaScript code to load the Global Site Tag framework. The `window.dataLayer`/
+	 * `gtag()` shim and consent defaults are already published by `activate_consent_defaults()`
+	 * by the time this runs — this only adds the Ads-specific config on top of it.
 	 *
 	 * @param string $ads_conversion_id Google Ads account conversion ID.
 	 */
@@ -275,13 +469,6 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 		<!-- Global site tag (gtag.js) - Google Ads: <?php echo esc_js( $ads_conversion_id ); ?> - Google for WooCommerce -->
 		<script async src="https://www.googletagmanager.com/gtag/js?id=<?php echo esc_js( $ads_conversion_id ); ?>"></script>
 		<script>
-			window.dataLayer = window.dataLayer || [];
-			function gtag() { dataLayer.push(arguments); }
-			<?php
-				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-				echo $this->get_consent_mode_config();
-			?>
-
 			gtag('js', new Date());
 			gtag('set', 'developer_id.<?php echo esc_js( self::DEVELOPER_ID ); ?>', true);
 			<?php
@@ -313,46 +500,57 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 	 * Get the default consent mode configuration.
 	 */
 	protected function get_consent_mode_config() {
-		$consent_mode_snippet = "gtag( 'consent', 'default', {
-				analytics_storage: 'denied',
-				ad_storage: 'denied',
-				ad_user_data: 'denied',
-				ad_personalization: 'denied',
-				region: ['AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IS', 'IE', 'IT', 'LV', 'LI', 'LT', 'LU', 'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', 'GB', 'CH'],
-				wait_for_update: 500,
-			} );";
-		/**
-		 * Filters the default gtag consent mode configuration.
-		 *
-		 * @param string $consent_mode_snippet Default configuration with all the parameters `denied` for the EEA region.
-		 */
-		return apply_filters( 'woocommerce_gla_gtag_consent', $consent_mode_snippet );
+		return ConsentModeSnippet::get_config();
 	}
 
 	/**
-	 * Add inline JavaScript to the page either as a standalone script or
-	 * attach it to Google Analytics for WooCommerce if it's installed
+	 * Attach inline JavaScript to the Google Analytics for WooCommerce script when
+	 * its framework is available and the script is enqueued but not yet printed.
+	 * Otherwise, or if attachment fails, print it as a standalone script.
+	 * After register(), events arriving before Ads configuration are buffered until wp_head.
 	 *
 	 * @param string $inline_script The JavaScript code to display
 	 *
 	 * @return void
 	 */
 	public function add_inline_event_script( string $inline_script ) {
-		if ( class_exists( '\WC_Google_Gtag_JS' ) ) {
-			$this->wp->wp_add_inline_script(
-				'woocommerce-google-analytics-integration',
-				$inline_script
-			);
-		} else {
-			$this->wp->wp_print_inline_script_tag( $inline_script );
+		if ( $this->defer_events ) {
+			$this->pending_events[] = function () use ( $inline_script ) {
+				$this->add_inline_event_script( $inline_script );
+			};
+			return;
+		}
+
+		if (
+			( $this->use_wcga_handle ?? $this->gtag_js->is_adding_framework() )
+			&& $this->wp->wp_script_is( self::WCGA_SCRIPT_HANDLE, 'enqueued' )
+			&& ! $this->wp->wp_script_is( self::WCGA_SCRIPT_HANDLE, 'done' )
+			&& $this->wp->wp_add_inline_script( self::WCGA_SCRIPT_HANDLE, $inline_script )
+		) {
+			return;
+		}
+
+		$this->wp->wp_print_inline_script_tag( $inline_script );
+	}
+
+	/**
+	 * Emit buffered events after configuration. Keep an event queued if output throws.
+	 */
+	private function flush_pending_events(): void {
+		$this->defer_events = false;
+		foreach ( $this->pending_events as $key => $event ) {
+			$event();
+			unset( $this->pending_events[ $key ] );
 		}
 	}
 
 	/**
 	 * Display the JavaScript code to track purchase on the order confirmation page.
 	 *
-	 * @param string $ads_conversion_id Google Ads account conversion ID.
-	 * @param string $ads_conversion_label Google Ads conversion label.
+	 * @param string $ads_conversion_id Google Ads account conversion ID, or an empty string when
+	 *   no conversion action is configured (registered purely for a Tag Manager connection instead).
+	 * @param string $ads_conversion_label Google Ads conversion label, or an empty string — see
+	 *   $ads_conversion_id.
 	 * @param int    $order_id The order id.
 	 */
 	public function maybe_display_purchase_event_snippet( string $ads_conversion_id, string $ads_conversion_label, int $order_id ): void {
@@ -367,76 +565,134 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			return;
 		}
 
-		// Mark the order as tracked, to avoid double-reporting if the confirmation page is reloaded.
-		$order->update_meta_data( self::ORDER_CONVERSION_META_KEY, 1 );
-		$order->save_meta_data();
+		if ( $this->defer_events ) {
+			// Queue each order once, and leave its tracked marker untouched until output completes.
+			$this->pending_events[ 'purchase_' . $order_id ] = function () use ( $ads_conversion_id, $ads_conversion_label, $order_id ) {
+				$this->maybe_display_purchase_event_snippet( $ads_conversion_id, $ads_conversion_label, $order_id );
+			};
+			return;
+		}
 
 		// Get the item info in the order
-		$item_info = [];
+		$item_info     = [];
+		$ga4_item_info = [];
 		foreach ( $order->get_items() as $item_id => $item ) {
 			$product_id   = $item->get_variation_id() ?: $item->get_product_id();
-			$product_name = $item->get_name();
+			$product_name = self::to_plain_text( $item->get_name() );
 			$quantity     = $item->get_quantity();
 			$price        = $order->get_item_total( $item );
 			$item_info [] = sprintf(
 				'{
 				id: "gla_%s",
-				price: %f,
+				price: %F,
 				google_business_vertical: "retail",
-				name: "%s",
+				name: %s,
 				quantity: %d,
 				}',
 				esc_js( $product_id ),
 				$price,
-				esc_js( $product_name ),
+				self::to_js_string( $product_name ),
+				$quantity,
+			);
+
+			$product         = wc_get_product( $product_id );
+			$category        = $product instanceof WC_Product ? $this->get_item_category( $product ) : '';
+			$ga4_item_info[] = sprintf(
+				'{
+				item_id: "gla_%s",
+				item_name: %s,
+				price: %F,
+				item_category: %s,
+				quantity: %d,
+				}',
+				esc_js( $product_id ),
+				self::to_js_string( $product_name ),
+				$price,
+				self::to_js_string( $category ),
 				$quantity,
 			);
 		}
 
-		// Check if this is the first time customer
-		$is_new_customer = $this->is_first_time_customer( $order->get_billing_email() );
+		if ( $ads_conversion_id && $ads_conversion_label ) {
+			// Check if this is the first time customer
+			$is_new_customer = $this->is_first_time_customer( $order->get_billing_email() );
 
-		// Track the purchase page
-		$language = $this->wp->get_locale();
-		if ( 'en_US' === $language ) {
-			$language = 'English';
+			// Track the purchase page
+			$language = $this->wp->get_locale();
+			if ( 'en_US' === $language ) {
+				$language = 'English';
+			}
+			$purchase_page_gtag =
+			sprintf(
+				'gtag("event", "purchase", {
+				ecomm_pagetype: "purchase",
+				send_to: "%s",
+				"developer_id.%s": true,
+				transaction_id: "%s",
+				currency: "%s",
+				country: "%s",
+				value: %F,
+				new_customer: %s,
+				tax: %F,
+				shipping: %F,
+				delivery_postal_code: "%s",
+				aw_feed_country: "%s",
+				aw_feed_language: "%s",
+				items: [%s]});',
+				esc_js( "{$ads_conversion_id}/{$ads_conversion_label}" ),
+				esc_js( self::DEVELOPER_ID ),
+				esc_js( $order->get_id() ),
+				esc_js( $order->get_currency() ),
+				esc_js( $this->wc->get_base_country() ),
+				$order->get_total(),
+				$is_new_customer ? 'true' : 'false',
+				(float) $order->get_cart_tax(),
+				$order->get_total_shipping(),
+				esc_js( $order->get_billing_postcode() ),
+				esc_js( $this->wc->get_base_country() ),
+				esc_js( $language ),
+				join( ',', $item_info ),
+			);
+			$this->add_inline_event_script( $purchase_page_gtag );
 		}
-		$purchase_page_gtag =
-		sprintf(
-			'gtag("event", "purchase", {
-			ecomm_pagetype: "purchase",
-			send_to: "%s",
-			transaction_id: "%s",
-			currency: "%s",
-			country: "%s",
-			value: %f,
-			new_customer: %s,
-			tax: %f,
-			shipping: %f,
-			delivery_postal_code: "%s",
-			aw_feed_country: "%s",
-			aw_feed_language: "%s",
-			items: [%s]});',
-			esc_js( "{$ads_conversion_id}/{$ads_conversion_label}" ),
-			esc_js( $order->get_id() ),
-			esc_js( $order->get_currency() ),
-			esc_js( $this->wc->get_base_country() ),
-			$order->get_total(),
-			$is_new_customer ? 'true' : 'false',
-			esc_js( $order->get_cart_tax() ),
-			$order->get_total_shipping(),
-			esc_js( $order->get_billing_postcode() ),
-			esc_js( $this->wc->get_base_country() ),
-			esc_js( $language ),
-			join( ',', $item_info ),
-		);
-		$this->add_inline_event_script( $purchase_page_gtag );
+
+		if ( $this->is_tag_manager_connected() ) {
+			// Parallel GA4-schema push to window.dataLayer for the merchant's own GTM tags.
+			$purchase_data_layer = sprintf(
+				'window.dataLayer = window.dataLayer || [];
+				dataLayer.push({
+				event: "purchase",
+				ecommerce: {
+					transaction_id: "%s",
+					currency: "%s",
+					value: %F,
+					tax: %F,
+					shipping: %F,
+					items: [%s]
+				}});',
+				esc_js( $order->get_id() ),
+				esc_js( $order->get_currency() ),
+				$order->get_total(),
+				(float) $order->get_cart_tax(),
+				$order->get_total_shipping(),
+				join( ',', $ga4_item_info ),
+			);
+			$this->add_inline_event_script( $purchase_data_layer );
+		}
+
+		// Mark the order as tracked, to avoid double-reporting if the confirmation page is reloaded.
+		$order->update_meta_data( self::ORDER_CONVERSION_META_KEY, 1 );
+		$order->save_meta_data();
 	}
 
 	/**
 	 * Display the JavaScript code to track the product view page.
+	 *
+	 * @param bool $is_native_ads_tag_enabled The value register() already computed, so this request
+	 *             uses one consistent decision instead of re-reading a filter that may have since
+	 *             changed (e.g. a theme adding it conditionally after plugins_loaded).
 	 */
-	private function display_view_item_event_snippet(): void {
+	private function display_view_item_event_snippet( bool $is_native_ads_tag_enabled ): void {
 		$product = wc_get_product( get_the_ID() );
 		if ( ! $product instanceof WC_Product ) {
 			return;
@@ -444,25 +700,58 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 
 		$this->add_product_data( $product );
 
-		$view_item_gtag = sprintf(
-			'gtag("event", "view_item", {
-			send_to: "GLA",
-			ecomm_pagetype: "product",
-			value: %f,
-			items:[{
-				id: "gla_%s",
-				price: %f,
-				google_business_vertical: "retail",
-				name: "%s",
-				category: "%s",
-			}]});',
+		if ( $is_native_ads_tag_enabled ) {
+			$view_item_gtag = sprintf(
+				'gtag("event", "view_item", {
+				send_to: "GLA",
+				"developer_id.%s": true,
+				ecomm_pagetype: "product",
+				value: %F,
+				items:[{
+					id: "gla_%s",
+					price: %F,
+					google_business_vertical: "retail",
+					name: %s,
+					category: %s,
+				}]});',
+				esc_js( self::DEVELOPER_ID ),
+				wc_get_price_to_display( $product ),
+				esc_js( $product->get_id() ),
+				wc_get_price_to_display( $product ),
+				self::to_js_string( self::to_plain_text( $product->get_name() ) ),
+				self::to_js_string( $this->get_item_category( $product ) ),
+			);
+			$this->add_inline_event_script( $view_item_gtag );
+		}
+
+		if ( ! $this->is_tag_manager_connected() ) {
+			return;
+		}
+
+		// Parallel GA4-schema push to window.dataLayer for the merchant's own GTM tags.
+		$view_item_data_layer = sprintf(
+			'window.dataLayer = window.dataLayer || [];
+			dataLayer.push({
+			event: "view_item",
+			ecommerce: {
+				currency: "%s",
+				value: %F,
+				items: [{
+					item_id: "gla_%s",
+					item_name: %s,
+					price: %F,
+					item_category: %s,
+					quantity: 1,
+				}]
+			}});',
+			esc_js( get_woocommerce_currency() ),
 			wc_get_price_to_display( $product ),
 			esc_js( $product->get_id() ),
+			self::to_js_string( self::to_plain_text( $product->get_name() ) ),
 			wc_get_price_to_display( $product ),
-			esc_js( $product->get_name() ),
-			esc_js( join( ' & ', $this->product_helper->get_categories( $product ) ) ),
+			self::to_js_string( $this->get_item_category( $product ) ),
 		);
-		$this->add_inline_event_script( $view_item_gtag );
+		$this->add_inline_event_script( $view_item_data_layer );
 	}
 
 	/**
@@ -471,7 +760,10 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 	private function display_page_view_event_snippet(): void {
 		if ( ! is_cart() ) {
 			$this->add_inline_event_script(
-				'gtag("event", "page_view", {send_to: "GLA"});'
+				sprintf(
+					'gtag("event", "page_view", {send_to: "GLA", "developer_id.%s": true});',
+					esc_js( self::DEVELOPER_ID )
+				)
 			);
 			return;
 		}
@@ -492,7 +784,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			$item_info[] = sprintf(
 				'{
 				id: "gla_%s",
-				price: %f,
+				price: %F,
 				google_business_vertical: "retail",
 				name:"%s",
 				quantity: %d,
@@ -507,9 +799,11 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 		$page_view_gtag = sprintf(
 			'gtag("event", "page_view", {
 			send_to: "GLA",
+			"developer_id.%s": true,
 			ecomm_pagetype: "cart",
-			value: %f,
+			value: %F,
 			items: [%s]});',
+			esc_js( self::DEVELOPER_ID ),
 			$value,
 			join( ',', $item_info ),
 		);
@@ -525,21 +819,63 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 	 */
 	protected function add_product_data( $product ) {
 		$this->products[ $product->get_id() ] = [
-			'name'  => $product->get_name(),
-			'price' => wc_get_price_to_display( $product ),
+			'name'     => self::to_plain_text( $product->get_name() ),
+			'price'    => wc_get_price_to_display( $product ),
+			'category' => $this->get_item_category( $product ),
 		];
 	}
 
 	/**
-	 * Controls whether the Google Ads tag and event snippets should be included on the page.
+	 * Get the category value the tracking events report for a product: its category names as
+	 * plain text, joined with ` & `.
 	 *
-	 * @return bool True if the Global Site Tag framework should be included.
+	 * @param WC_Product $product
+	 *
+	 * @return string
+	 */
+	private function get_item_category( WC_Product $product ): string {
+		return join( ' & ', array_map( [ self::class, 'to_plain_text' ], $this->product_helper->get_categories( $product ) ) );
+	}
+
+	/**
+	 * Decode the HTML entities WordPress may store in product and category names, such as
+	 * `&amp;`, so the tracking events report them as plain text.
+	 *
+	 * @param string $value
+	 *
+	 * @return string
+	 */
+	private static function to_plain_text( string $value ): string {
+		return html_entity_decode( $value, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	}
+
+	/**
+	 * Encode a value as a quoted JS string for an inline event script. `<` and `>` are encoded too,
+	 * so text entered for a product can't end or alter the surrounding `<script>` element.
+	 *
+	 * @param string $value
+	 *
+	 * @return string
+	 */
+	private static function to_js_string( string $value ): string {
+		// An empty string rather than invalid JS if encoding fails, so the rest of the script still runs.
+		return wp_json_encode( $value, JSON_HEX_TAG ) ?: '""';
+	}
+
+	/**
+	 * Whether a Tag Manager container is connected. Checks the public ID, since that's what the storefront snippet needs.
+	 *
+	 * @return bool
+	 */
+	private function is_tag_manager_connected(): bool {
+		return $this->tag_manager_connection->has_container_public_id();
+	}
+
+	/**
+	 * @return bool True — gating happens inside register(), not here. See
+	 *              {@see self::should_fire_native_ads_tag()} for the Ads-tag-specific filter.
 	 */
 	public static function is_needed(): bool {
-		if ( apply_filters( 'woocommerce_gla_disable_gtag_tracking', false ) ) {
-			return false;
-		}
-
 		return true;
 	}
 
