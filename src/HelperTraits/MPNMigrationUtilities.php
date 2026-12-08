@@ -80,7 +80,17 @@ trait MPNMigrationUtilities {
 	protected function migrate_product_mpn( WC_Product $product ): int {
 		if ( $product instanceof \WC_Product_Variable ) {
 			$migrated = 0;
-			foreach ( $this->find_mpn_migration_products( $product->get_children() ) as $variation ) {
+			// Not get_children(): it leaves out draft, pending and scheduled variations.
+			$variations = $this->product_repository->find(
+				[
+					'parent'  => $product->get_id(),
+					'type'    => 'variation',
+					'status'  => $this->get_mpn_migration_statuses(),
+					'orderby' => 'ID',
+					'order'   => 'ASC',
+				]
+			);
+			foreach ( $variations as $variation ) {
 				$migrated += $this->migrate_product_mpn( $variation );
 			}
 
@@ -216,6 +226,9 @@ trait MPNMigrationUtilities {
 	 *
 	 * A variation without its own value uses its parent's value, the same way
 	 * the parent's attributes are merged into a variation when it is synced.
+	 * By default the MPN attribute doesn't apply to variable products, so the parent has
+	 * no value; this only applies when a site adds `variable` through the
+	 * `woocommerce_gla_attribute_applicable_product_types_mpn` filter.
 	 *
 	 * @param WC_Product $product The product
 	 *

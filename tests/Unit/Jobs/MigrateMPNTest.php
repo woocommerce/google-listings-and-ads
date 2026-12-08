@@ -33,7 +33,7 @@ class MigrateMPNTest extends UnitTest {
 	/** @var AttributeManager $attribute_manager */
 	protected $attribute_manager;
 
-	/** @var MockObject|ProductRepository $product_repository */
+	/** @var ProductRepository $product_repository */
 	protected $product_repository;
 
 	/** @var MockObject|OptionsInterface $options */
@@ -55,15 +55,11 @@ class MigrateMPNTest extends UnitTest {
 	public function setUp(): void {
 		parent::setUp();
 
-		$this->action_scheduler   = $this->createMock( ActionScheduler::class );
-		$this->options            = $this->createMock( OptionsInterface::class );
-		$this->monitor            = $this->createMock( ActionSchedulerJobMonitor::class );
-		$this->product_repository = $this->createMock( ProductRepository::class );
-		$this->product_repository->method( 'find_by_ids' )->willReturnCallback(
-			function ( array $ids ) {
-				return array_values( array_filter( array_map( 'wc_get_product', $ids ) ) );
-			}
-		);
+		$this->action_scheduler = $this->createMock( ActionScheduler::class );
+		$this->options          = $this->createMock( OptionsInterface::class );
+		$this->monitor          = $this->createMock( ActionSchedulerJobMonitor::class );
+		// The real repository, so product loading applies the same status and type filters as in production.
+		$this->product_repository = woogle_get_container()->get( ProductRepository::class );
 
 		$this->create_job( new AttributeManager() );
 
@@ -83,12 +79,39 @@ class MigrateMPNTest extends UnitTest {
 	}
 
 	public function test_completed_job_updates_status_to_completed() {
-		$this->product_repository->method( 'find_ids' )->willReturn( [] );
+		$this->skip_without_core_mpn();
+		$this->use_product_repository_mock()->method( 'find_ids' )->willReturn( [] );
+		$this->options->method( 'get' )->willReturn( MigrateMPN::MPN_MIGRATION_STARTED );
 		$this->options->expects( $this->once() )
 			->method( 'update' )
 			->with( OptionsInterface::MPN_MIGRATION_STATUS, MigrateMPN::MPN_MIGRATION_COMPLETED );
 
 		do_action( self::CREATE_BATCH_HOOK, 2 );
+	}
+
+	public function test_completed_job_offers_the_migration_again_after_skipped_batches() {
+		$this->skip_without_core_mpn();
+		$this->use_product_repository_mock()->method( 'find_ids' )->willReturn( [] );
+		// A batch that ran while WooCommerce was rolled back set the status back to ready.
+		$this->options->method( 'get' )->willReturn( MigrateMPN::MPN_MIGRATION_READY );
+		$this->options->expects( $this->once() )
+			->method( 'update' )
+			->with( OptionsInterface::MPN_MIGRATION_STATUS, MigrateMPN::MPN_MIGRATION_READY );
+
+		do_action( self::CREATE_BATCH_HOOK, 2 );
+	}
+
+	public function test_create_batch_without_core_mpn_ends_the_job_and_offers_it_again() {
+		if ( method_exists( WC_Product::class, 'get_mpn' ) ) {
+			$this->markTestSkipped( 'Covers a batch that runs after WooCommerce is rolled back to a version without a core MPN field.' );
+		}
+		$this->create_simple_product_with_mpn( 'XYZ' );
+		$this->action_scheduler->expects( $this->never() )->method( 'schedule_immediate' );
+		$this->options->expects( $this->once() )
+			->method( 'update' )
+			->with( OptionsInterface::MPN_MIGRATION_STATUS, MigrateMPN::MPN_MIGRATION_READY );
+
+		do_action( self::CREATE_BATCH_HOOK, 1 );
 	}
 
 	public function test_can_schedule_only_with_core_mpn() {
@@ -107,7 +130,7 @@ class MigrateMPNTest extends UnitTest {
 		$this->skip_without_core_mpn();
 		$batch = [ 1, 2, 3 ];
 
-		$this->product_repository->expects( $this->once() )
+		$this->use_product_repository_mock()->expects( $this->once() )
 			->method( 'find_ids' )
 			->with(
 				$this->callback(
@@ -280,17 +303,14 @@ class MigrateMPNTest extends UnitTest {
 		$this->assertSame( 'XYZ', wc_get_product( $product->get_id() )->get_mpn() );
 	}
 
-	public function test_process_items_loads_scheduled_products() {
+	public function test_process_items_copies_a_scheduled_product() {
 		$this->skip_without_core_mpn();
-		$product = $this->create_simple_product_with_mpn( 'XYZ' );
-
 		// WooCommerce leaves scheduled products out of a query without an explicit status.
-		$this->product_repository = $this->createMock( ProductRepository::class );
-		$this->product_repository->expects( $this->once() )
-			->method( 'find_by_ids' )
-			->with( [ $product->get_id() ], [ 'status' => [ 'publish', 'draft', 'pending', 'private', 'future' ] ] )
-			->willReturn( [ $product ] );
-		$this->create_job( $this->attribute_manager );
+		$product = WC_Helper_Product::create_simple_product( true, [ 'date_created' => time() + DAY_IN_SECONDS ] );
+		$product->set_status( 'future' );
+		$product->save();
+		$this->attribute_manager->update( $product, new MPN( 'XYZ' ) );
+		$this->assertSame( 'future', get_post_status( $product->get_id() ) );
 
 		$this->job->handle_process_items_action( [ $product->get_id() ] );
 
@@ -320,9 +340,7 @@ class MigrateMPNTest extends UnitTest {
 		$fresh->set_mpn( 'NEW-EDIT' );
 		$fresh->save();
 
-		$this->product_repository = $this->createMock( ProductRepository::class );
-		$this->product_repository->method( 'find_by_ids' )->willReturn( [ $stale ] );
-		$this->create_job( $this->attribute_manager );
+		$this->use_product_repository_mock()->method( 'find_by_ids' )->willReturn( [ $stale ] );
 
 		$this->job->handle_process_items_action( [ $product->get_id() ] );
 
@@ -331,16 +349,27 @@ class MigrateMPNTest extends UnitTest {
 
 	public function test_process_items_skips_a_product_type_without_the_mpn_attribute() {
 		$this->skip_without_core_mpn();
+		// A site can sync product types the MPN attribute doesn't apply to.
+		add_filter(
+			'woocommerce_gla_supported_product_types',
+			function ( array $types ) {
+				$types[] = 'external';
+				return $types;
+			}
+		);
 		$external = new \WC_Product_External();
 		$external->set_name( 'External product' );
 		$external->save();
 		$external->update_meta_data( '_wc_gla_mpn', 'XYZ' );
 		$external->save();
+		$simple = $this->create_simple_product_with_mpn( 'SIMPLE-1' );
 
-		$this->job->handle_process_items_action( [ $external->get_id() ] );
+		$this->job->handle_process_items_action( [ $external->get_id(), $simple->get_id() ] );
 
 		$this->assertSame( '', wc_get_product( $external->get_id() )->get_mpn() );
 		$this->assertStringContainsString( 'No MPN was found', implode( "\n", $this->debug_messages ) );
+		// The rest of the batch is still copied.
+		$this->assertSame( 'SIMPLE-1', wc_get_product( $simple->get_id() )->get_mpn() );
 	}
 
 	public function test_process_items_copies_a_literal_value_starting_with_the_yoast_key() {
@@ -413,6 +442,37 @@ class MigrateMPNTest extends UnitTest {
 		$this->assertSame( '', get_post_meta( $variable->get_id(), '_mpn', true ) );
 	}
 
+	public function test_process_items_copies_a_draft_variation() {
+		$this->skip_without_core_mpn();
+		$variable     = WC_Helper_Product::create_variation_product();
+		$variation_id = $variable->get_children()[0];
+		$variation    = wc_get_product( $variation_id );
+		$this->attribute_manager->update( $variation, new MPN( 'DRAFT-MPN' ) );
+		// Saving through WooCommerce also clears the parent's cached list of children.
+		$variation->set_status( 'draft' );
+		$variation->save();
+		$this->assertSame( 'draft', get_post_status( $variation_id ) );
+
+		$this->job->handle_process_items_action( [ $variable->get_id() ] );
+
+		$this->assertSame( 'DRAFT-MPN', wc_get_product( $variation_id )->get_mpn() );
+	}
+
+	public function test_process_items_does_not_copy_a_parent_mpn_by_default() {
+		$this->skip_without_core_mpn();
+		// The MPN attribute doesn't apply to variable products, so sync never sends a value stored on the parent.
+		$variable = WC_Helper_Product::create_variation_product();
+		update_post_meta( $variable->get_id(), '_wc_gla_mpn', 'PAR' );
+		$variation_ids = array_slice( $variable->get_children(), 0, 2 );
+
+		$this->job->handle_process_items_action( [ $variable->get_id() ] );
+
+		foreach ( $variation_ids as $variation_id ) {
+			$this->assertSame( '', wc_get_product( $variation_id )->get_mpn() );
+		}
+		$this->assertSame( '', get_post_meta( $variable->get_id(), '_mpn', true ) );
+	}
+
 	public function test_process_items_migrates_the_parent_mpn_into_variations() {
 		$this->skip_without_core_mpn();
 		// The parent can only hold an MPN when a site makes the attribute available for variable products.
@@ -466,6 +526,10 @@ class MigrateMPNTest extends UnitTest {
 		$product = WC_Helper_Product::create_simple_product();
 		$product->update_meta_data( '_wc_gla_mpn', 'XYZ' );
 		$product->save();
+		// The skipped products still need copying once WooCommerce has the field again.
+		$this->options->expects( $this->once() )
+			->method( 'update' )
+			->with( OptionsInterface::MPN_MIGRATION_STATUS, MigrateMPN::MPN_MIGRATION_READY );
 
 		$this->job->handle_process_items_action( [ $product->get_id() ] );
 
@@ -485,6 +549,21 @@ class MigrateMPNTest extends UnitTest {
 		);
 		$this->job->set_options_object( $this->options );
 		$this->job->init();
+	}
+
+	/**
+	 * Replaces the real product repository with a mock and recreates the job with it.
+	 *
+	 * @return MockObject|ProductRepository
+	 */
+	private function use_product_repository_mock(): MockObject {
+		// Drop the hooks of the job created in setUp(), so only the new job handles them.
+		remove_all_actions( self::CREATE_BATCH_HOOK );
+		remove_all_actions( self::PROCESS_ITEM_HOOK );
+		$this->product_repository = $this->createMock( ProductRepository::class );
+		$this->create_job( $this->attribute_manager );
+
+		return $this->product_repository;
 	}
 
 	/**

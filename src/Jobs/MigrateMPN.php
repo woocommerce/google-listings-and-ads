@@ -84,7 +84,9 @@ class MigrateMPN extends AbstractBatchedActionSchedulerJob implements OptionsAwa
 	 */
 	protected function process_items( array $items ) {
 		// A batch queued before WooCommerce was rolled back to a version without the core MPN field.
+		// Its products are skipped, so offer the migration again once WooCommerce has the field.
 		if ( ! $this->is_mpn_available_in_core() ) {
+			$this->options->update( OptionsInterface::MPN_MIGRATION_STATUS, self::MPN_MIGRATION_READY );
 			return;
 		}
 
@@ -109,6 +111,12 @@ class MigrateMPN extends AbstractBatchedActionSchedulerJob implements OptionsAwa
 	 * @param int $final_batch_number
 	 */
 	public function handle_complete( int $final_batch_number ) {
+		// Products were skipped while WooCommerce had no core MPN field, so the migration isn't complete.
+		if ( ! $this->is_mpn_available_in_core() || self::MPN_MIGRATION_READY === $this->options->get( OptionsInterface::MPN_MIGRATION_STATUS ) ) {
+			$this->options->update( OptionsInterface::MPN_MIGRATION_STATUS, self::MPN_MIGRATION_READY );
+			return;
+		}
+
 		$this->options->update( OptionsInterface::MPN_MIGRATION_STATUS, self::MPN_MIGRATION_COMPLETED );
 	}
 
@@ -124,6 +132,11 @@ class MigrateMPN extends AbstractBatchedActionSchedulerJob implements OptionsAwa
 	 * @throws Exception If an error occurs. The exception will be logged by ActionScheduler.
 	 */
 	protected function get_batch( int $batch_number ): array {
+		// End the job while WooCommerce has no core MPN field; handle_complete() offers it again.
+		if ( ! $this->is_mpn_available_in_core() ) {
+			return [];
+		}
+
 		return $this->get_mpn_migration_product_ids( $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
 	}
 

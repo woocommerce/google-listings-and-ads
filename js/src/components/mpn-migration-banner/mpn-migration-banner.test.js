@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { getQuery, getHistory } from '@woocommerce/navigation';
+import { getQuery, getHistory, getNewPath } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
@@ -89,6 +89,9 @@ describe( 'MpnMigrationBanner', () => {
 			'gla_modal_open',
 			context
 		);
+		expect( getNewPath ).toHaveBeenCalledWith( {
+			'mpn-migration': undefined,
+		} );
 		expect( replace ).toHaveBeenCalledWith( 'path-without-mpn-migration' );
 	} );
 
@@ -109,6 +112,9 @@ describe( 'MpnMigrationBanner', () => {
 			render( <MpnMigrationBanner /> );
 
 			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+			expect( getNewPath ).toHaveBeenCalledWith( {
+				'mpn-migration': undefined,
+			} );
 			expect( replace ).toHaveBeenCalledWith(
 				'path-without-mpn-migration'
 			);

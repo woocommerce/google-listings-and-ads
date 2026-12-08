@@ -6,7 +6,6 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Notification\Ev
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\MigrateMPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\MpnMigrationAvailableEvaluator;
-use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationPriorities;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SiteScopedNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
@@ -67,10 +66,6 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 
 	public function test_get_id() {
 		$this->assertEquals( 'mpn-migration-available', $this->evaluator->get_id() );
-	}
-
-	public function test_get_priority() {
-		$this->assertEquals( NotificationPriorities::MPN_MIGRATION_AVAILABLE, $this->evaluator->get_priority() );
 	}
 
 	public function test_state_is_stored_per_site() {
@@ -173,6 +168,110 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		WC_Helper_Product::create_simple_product();
 
 		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	public function test_should_show_when_only_a_variation_has_an_mpn() {
+		$this->skip_without_core_mpn();
+		$variable  = WC_Helper_Product::create_variation_product();
+		$variation = wc_get_product( $variable->get_children()[0] );
+		$variation->update_meta_data( '_wc_gla_mpn', 'VAR-1' );
+		$variation->save();
+
+		$this->assertTrue( $this->evaluator->should_show() );
+	}
+
+	public function test_should_not_show_when_the_product_already_has_a_core_mpn() {
+		$this->skip_without_core_mpn();
+		$product = WC_Helper_Product::create_simple_product();
+		$product->update_meta_data( '_wc_gla_mpn', 'G4W-1' );
+		$product->set_mpn( 'CORE-1' );
+		$product->save();
+
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	public function test_should_show_when_the_core_mpn_is_only_whitespace() {
+		$this->skip_without_core_mpn();
+		$product = WC_Helper_Product::create_simple_product();
+		$product->update_meta_data( '_wc_gla_mpn', 'G4W-1' );
+		$product->save();
+		update_post_meta( $product->get_id(), '_mpn', '   ' );
+
+		$this->assertTrue( $this->evaluator->should_show() );
+	}
+
+	/**
+	 * @dataProvider yoast_source_value_provider
+	 *
+	 * @param string $value
+	 */
+	public function test_should_not_show_for_a_yoast_source_without_yoast( string $value ) {
+		$this->skip_without_core_mpn();
+		$this->create_product_with_g4w_mpn( $value );
+
+		$this->assertFalse( $this->create_evaluator_with_yoast( false )->should_show() );
+	}
+
+	public function yoast_source_value_provider(): array {
+		return [
+			'from yoast'     => [ 'yoast_seo' ],
+			'mapping source' => [ 'yoast_seo:mpn' ],
+		];
+	}
+
+	public function test_should_show_for_a_literal_value_starting_with_the_yoast_key() {
+		$this->skip_without_core_mpn();
+		$this->create_product_with_g4w_mpn( 'yoast_seo-123' );
+
+		$this->assertTrue( $this->create_evaluator_with_yoast( false )->should_show() );
+	}
+
+	/**
+	 * @dataProvider yoast_meta_key_provider
+	 *
+	 * @param string $meta_key
+	 * @param bool   $on_variation
+	 */
+	public function test_should_show_for_yoast_identifiers_with_yoast_active( string $meta_key, bool $on_variation ) {
+		$this->skip_without_core_mpn();
+		$variable = WC_Helper_Product::create_variation_product();
+		$post_id  = $on_variation ? $variable->get_children()[0] : $variable->get_id();
+		update_post_meta( $post_id, $meta_key, [ 'mpn' => 'Y-1' ] );
+
+		$this->assertTrue( $this->create_evaluator_with_yoast( true )->should_show() );
+		$this->assertFalse( $this->create_evaluator_with_yoast( false )->should_show() );
+	}
+
+	public function yoast_meta_key_provider(): array {
+		return [
+			'product'   => [ 'wpseo_global_identifier_values', false ],
+			'variation' => [ 'wpseo_variation_global_identifiers_values', true ],
+		];
+	}
+
+	public function test_should_not_show_with_yoast_active_and_no_identifiers() {
+		$this->skip_without_core_mpn();
+		WC_Helper_Product::create_simple_product();
+
+		$this->assertFalse( $this->create_evaluator_with_yoast( true )->should_show() );
+	}
+
+	/**
+	 * @param bool $yoast_active
+	 *
+	 * @return MpnMigrationAvailableEvaluator
+	 */
+	private function create_evaluator_with_yoast( bool $yoast_active ): MpnMigrationAvailableEvaluator {
+		global $wpdb;
+		$evaluator = $this->getMockBuilder( MpnMigrationAvailableEvaluator::class )
+			->setConstructorArgs( [ $wpdb, $this->service_based_merchant_state ] )
+			->onlyMethods( [ 'is_yoast_active' ] )
+			->getMock();
+		$evaluator->method( 'is_yoast_active' )->willReturn( $yoast_active );
+		$evaluator->set_merchant_center_object( $this->merchant_center );
+		$evaluator->set_options_object( $this->options );
+
+		return $evaluator;
 	}
 
 	private function create_product_with_g4w_mpn( string $mpn ): void {

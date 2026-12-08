@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits\MPNMigrationUtilities;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
+use Automattic\WooCommerce\GoogleListingsAndAds\Integration\YoastWooCommerceSeo;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\MigrateMPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterAwareTrait;
@@ -112,17 +113,19 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 
 	/**
 	 * Whether any product has a value the migration could copy: a Google for WooCommerce MPN,
-	 * or, with Yoast WooCommerce SEO active, Yoast identifiers. The Yoast check doesn't look
-	 * inside the stored identifiers, so a store with only Yoast GTINs also counts.
+	 * or, with Yoast WooCommerce SEO active, Yoast identifiers. Products that already have a
+	 * core MPN don't count. The Yoast check doesn't look inside the stored identifiers, so a
+	 * store with only Yoast GTINs also counts.
 	 *
 	 * @return bool
 	 */
 	protected function has_mpn_to_migrate(): bool {
-		if ( $this->has_meta_value( $this->prefix_meta_key( 'mpn' ) ) ) {
+		// A "From Yoast WooCommerce SEO" value is resolved from the Yoast meta, which is checked below.
+		if ( $this->has_meta_value( $this->prefix_meta_key( 'mpn' ), true ) ) {
 			return true;
 		}
 
-		if ( ! defined( 'WPSEO_WOO_VERSION' ) ) {
+		if ( ! $this->is_yoast_active() ) {
 			return false;
 		}
 
@@ -136,28 +139,45 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 	}
 
 	/**
-	 * Whether any product or variation the migration covers has a non-empty value for the given meta key.
-	 *
-	 * @param string $meta_key
+	 * Whether Yoast WooCommerce SEO is active.
 	 *
 	 * @return bool
 	 */
-	protected function has_meta_value( string $meta_key ): bool {
+	protected function is_yoast_active(): bool {
+		return defined( 'WPSEO_WOO_VERSION' );
+	}
+
+	/**
+	 * Whether any product or variation the migration covers has a non-empty value for the given
+	 * meta key and no core MPN yet.
+	 *
+	 * @param string $meta_key
+	 * @param bool   $skip_yoast_source Whether to ignore values that select Yoast WooCommerce SEO as the source.
+	 *
+	 * @return bool
+	 */
+	protected function has_meta_value( string $meta_key, bool $skip_yoast_source = false ): bool {
 		// Same statuses as the migration job, so trashed products don't count.
 		$statuses = $this->get_mpn_migration_statuses();
+		$args     = [ $this->wpdb->postmeta, $this->wpdb->posts, $this->wpdb->postmeta, $meta_key ];
 
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $this->wpdb is the injected wpdb instance; only one %s placeholder per status is interpolated, and the query is prepared inline.
+		$yoast_source_clause = '';
+		if ( $skip_yoast_source ) {
+			$yoast_source_clause = 'AND pm.meta_value <> %s AND pm.meta_value NOT LIKE %s';
+			$args[]              = YoastWooCommerceSeo::SOURCE_VALUE;
+			$args[]              = $this->wpdb->esc_like( YoastWooCommerceSeo::SOURCE_VALUE . ':' ) . '%';
+		}
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $this->wpdb is the injected wpdb instance; the interpolated clauses hold only %s placeholders, and the query is prepared inline.
 		$status_placeholders = implode( ', ', array_fill( 0, count( $statuses ), '%s' ) );
 		$found               = $this->wpdb->get_var(
 			$this->wpdb->prepare(
 				"SELECT 1 FROM %i AS pm INNER JOIN %i AS p ON p.ID = pm.post_id
-				WHERE pm.meta_key = %s AND pm.meta_value <> ''
+				WHERE NOT EXISTS ( SELECT 1 FROM %i AS core WHERE core.post_id = pm.post_id AND core.meta_key = '_mpn' AND TRIM( core.meta_value ) <> '' )
+				AND pm.meta_key = %s AND pm.meta_value <> '' {$yoast_source_clause}
 				AND p.post_type IN ( 'product', 'product_variation' ) AND p.post_status IN ( {$status_placeholders} )
 				LIMIT 1",
-				$this->wpdb->postmeta,
-				$this->wpdb->posts,
-				$meta_key,
-				...$statuses
+				...array_merge( $args, $statuses )
 			)
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber

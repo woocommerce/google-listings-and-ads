@@ -7,7 +7,9 @@ import { render } from '@testing-library/react';
 jest.mock( '~/hooks/useGoogleMCAccount' );
 jest.mock( '~/hooks/useMenuEffect' );
 jest.mock( '~/components/gtin-migration-banner', () => () => null );
-jest.mock( '~/components/mpn-migration-banner', () => () => null );
+jest.mock( '~/components/mpn-migration-banner', () => () => (
+	<div data-testid="mpn-migration-banner" />
+) );
 jest.mock( '@woocommerce/navigation', () => ( {
 	getNewPath: ( _query, path ) => path,
 	getPath: jest.fn().mockReturnValue( '/google/dashboard' ),
@@ -155,6 +157,12 @@ describe( 'MainTabNav', () => {
 		expect( renderedTabKeys( container ) ).toEqual(
 			ALL_TABS.map( ( t ) => t.key )
 		);
+	} );
+
+	it( 'renders the MPN migration banner, which handles the notification link', () => {
+		const { getByTestId } = render( <MainTabNav /> );
+
+		expect( getByTestId( 'mpn-migration-banner' ) ).toBeInTheDocument();
 	} );
 
 	it( 'marks the tab matching the current URL path as selected', () => {
