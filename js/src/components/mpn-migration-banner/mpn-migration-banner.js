@@ -113,7 +113,7 @@ const MpnMigrationBanner = () => {
 					<p>
 						{ createInterpolateElement(
 							__(
-								"Each MPN in the Google for WooCommerce tab is copied to the product's inventory settings. Products that already have an MPN there keep it, and nothing is removed from the Google for WooCommerce tab. MPNs that come from Yoast WooCommerce SEO are copied once and won't follow later changes in Yoast. The copy runs in the background and can't be undone. Track progress on the <link>Scheduled Actions page</link>.",
+								"Each MPN in the Google for WooCommerce tab is copied to the product's inventory settings. Products that already have an MPN there keep it, and nothing is removed from the Google for WooCommerce tab. The copy runs in the background and can't be undone. Track progress on the <link>Scheduled Actions page</link>.",
 								'google-listings-and-ads'
 							),
 							{

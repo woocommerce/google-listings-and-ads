@@ -105,8 +105,11 @@ class YoastWooCommerceSeo implements IntegrationInterface {
 					return $mpn;
 				}
 
-				// Only resolve products set to "From Yoast WooCommerce SEO", using the same rule as product sync,
-				// so the migration copies the MPN that Google already receives.
+				// Like the GTIN migration, use the Yoast MPN when no MPN is set in Google for WooCommerce.
+				if ( null === $mpn || ( is_string( $mpn ) && '' === trim( $mpn ) ) ) {
+					return $this->get_mpn( self::VALUE_KEY, $product );
+				}
+
 				if ( is_string( $mpn ) && 0 === strpos( $mpn, self::VALUE_KEY ) ) {
 					return $this->get_mpn( $mpn, $product );
 				}

@@ -352,7 +352,7 @@ class MigrateMPNTest extends UnitTest {
 		$this->assertSame( 'yoast_seo-123', wc_get_product( $product->get_id() )->get_mpn() );
 	}
 
-	public function test_process_items_does_not_copy_a_yoast_mpn_the_merchant_did_not_pick() {
+	public function test_process_items_copies_the_yoast_mpn_when_no_mpn_is_set() {
 		$this->skip_without_core_mpn();
 		( new YoastWooCommerceSeo() )->init();
 		$product = WC_Helper_Product::create_simple_product();
@@ -361,7 +361,19 @@ class MigrateMPNTest extends UnitTest {
 
 		$this->job->handle_process_items_action( [ $product->get_id() ] );
 
-		$this->assertSame( '', wc_get_product( $product->get_id() )->get_mpn() );
+		$this->assertSame( 'Y-1', wc_get_product( $product->get_id() )->get_mpn() );
+	}
+
+	public function test_process_items_prefers_the_google_for_woocommerce_mpn_over_yoast() {
+		$this->skip_without_core_mpn();
+		( new YoastWooCommerceSeo() )->init();
+		$product = $this->create_simple_product_with_mpn( 'G4W-1' );
+		$product->update_meta_data( 'wpseo_global_identifier_values', [ 'mpn' => 'Y-1' ] );
+		$product->save();
+
+		$this->job->handle_process_items_action( [ $product->get_id() ] );
+
+		$this->assertSame( 'G4W-1', wc_get_product( $product->get_id() )->get_mpn() );
 	}
 
 	public function test_process_items_copies_the_mpn_from_a_yoast_mapping_source_value() {
