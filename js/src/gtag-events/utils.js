@@ -181,6 +181,42 @@ export const trackAddToCartEvent = ( product, quantity = 1 ) => {
 };
 
 /**
+ * Returns the quantity a catalog Add to Cart button adds to the cart.
+ *
+ * Catalog buttons can add more than one unit: WooCommerce 11.4 and later add the
+ * product's minimum purchase quantity, and filters can change it on any version.
+ * Classic loop buttons carry it in `data-quantity`. The Product Button block has
+ * no such attribute and adds the `quantityToAdd` from its Interactivity API
+ * context (`data-wp-context`) instead. That context is WooCommerce's internal
+ * markup, so a value that can't be read, or isn't a positive number, falls back
+ * to 1.
+ *
+ * @param {HTMLElement} button The clicked Add to Cart button.
+ * @return {number} The quantity the button adds, at least 1.
+ */
+export const getLoopAddToCartQuantity = ( button ) => {
+	const fromData = parseInt( button.dataset.quantity, 10 );
+
+	if ( fromData > 0 ) {
+		return fromData;
+	}
+
+	const context = button.closest( '[data-wp-context]' )?.dataset.wpContext;
+
+	try {
+		const fromContext = parseInt( JSON.parse( context ).quantityToAdd, 10 );
+
+		if ( fromContext > 0 ) {
+			return fromContext;
+		}
+	} catch {
+		// No readable block context: the button adds a single unit.
+	}
+
+	return 1;
+};
+
+/**
  * Formats a regular price into a price object.
  *
  * @param {number} price

@@ -7,9 +7,14 @@ import { test, expect } from '@playwright/test';
  * Internal dependencies
  */
 import {
+	createMinimumQuantityProduct,
 	createSimpleProduct,
+	deleteProduct,
 	setConversionID,
 	clearConversionID,
+	setTagManagerContainer,
+	clearTagManagerContainer,
+	switchTheme,
 } from '../../utils/api';
 import {
 	blockProductAddToCart,
@@ -22,6 +27,7 @@ import {
 	createRelatedProductsPage,
 } from '../../utils/block-page';
 import {
+	getDataLayerEcommerce,
 	getDataLayerEventParams,
 	getEventData,
 	persistDataLayerEvents,
@@ -251,5 +257,94 @@ test.describe( 'GTag events', () => {
 
 		const params = await getDataLayerEventParams( page, 'purchase' );
 		expect( params ).toHaveProperty( [ DEVELOPER_ID_PARAM ], true );
+	} );
+
+	test.describe( 'Catalog add to cart quantity', () => {
+		const MINIMUM_QUANTITY = 3;
+		const DEFAULT_THEME = 'twentytwentytwo';
+		const themes = {
+			classic: 'storefront',
+			block: 'twentytwentyfive',
+		};
+
+		let minimumQuantityProductID;
+
+		test.beforeAll( async () => {
+			await setTagManagerContainer();
+			minimumQuantityProductID =
+				await createMinimumQuantityProduct( MINIMUM_QUANTITY );
+		} );
+
+		test.afterAll( async () => {
+			await deleteProduct( minimumQuantityProductID );
+			await clearTagManagerContainer();
+			await switchTheme( DEFAULT_THEME );
+		} );
+
+		for ( const [ themeType, theme ] of Object.entries( themes ) ) {
+			test( `Add to cart events from the ${ themeType } theme shop page send the quantity the button adds`, async ( {
+				page,
+			} ) => {
+				await switchTheme( theme );
+
+				// Before WooCommerce 11.4 the button adds 1, but the Store API raises a new
+				// cart line below the minimum up to it, so from an empty cart the cart would
+				// grow by the minimum anyway. With the product already in the cart, the cart
+				// grows by exactly what the button adds.
+				await page.goto(
+					`?add-to-cart=${ minimumQuantityProductID }&quantity=${ MINIMUM_QUANTITY }`
+				);
+
+				const getCartQuantity = () =>
+					page.evaluate( async ( id ) => {
+						const response = await fetch(
+							'/wp-json/wc/store/v1/cart'
+						);
+						const cart = await response.json();
+						return (
+							cart.items.find( ( item ) => item.id === id )
+								?.quantity ?? 0
+						);
+					}, minimumQuantityProductID );
+
+				// Newest first, so the product is on the first page.
+				await page.goto( 'shop?orderby=date' );
+				const quantityBefore = await getCartQuantity();
+
+				await page
+					.locator(
+						`.add_to_cart_button[data-product_id="${ minimumQuantityProductID }"]`
+					)
+					.first()
+					.click();
+
+				await expect
+					.poll( getCartQuantity )
+					.toBeGreaterThan( quantityBefore );
+				const quantityAdded =
+					( await getCartQuantity() ) - quantityBefore;
+
+				const params = await getDataLayerEventParams(
+					page,
+					'add_to_cart'
+				);
+				expect( params.items[ 0 ] ).toMatchObject( {
+					id: `gla_${ minimumQuantityProductID }`,
+					quantity: quantityAdded,
+				} );
+
+				const ecommerce = await getDataLayerEcommerce(
+					page,
+					'add_to_cart'
+				);
+				expect( ecommerce.items[ 0 ] ).toMatchObject( {
+					item_id: `gla_${ minimumQuantityProductID }`,
+					quantity: quantityAdded,
+				} );
+				expect( ecommerce.value ).toBeCloseTo(
+					productPrice * quantityAdded
+				);
+			} );
+		}
 	} );
 } );

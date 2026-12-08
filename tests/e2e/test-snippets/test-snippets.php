@@ -82,3 +82,23 @@ add_filter(
 	},
 	PHP_INT_MAX
 );
+
+/*
+ * Give products with the `gla_e2e_minimum_quantity` meta that minimum purchase quantity.
+ * WooCommerce 11.4 and later make catalog Add to Cart buttons add this minimum instead of
+ * a single unit, and the add_to_cart events must report the quantity the button adds.
+ */
+add_filter(
+	'woocommerce_quantity_input_min',
+	function ( $min, $product ) {
+		if ( ! $product instanceof \WC_Product ) {
+			return $min;
+		}
+
+		$minimum = absint( $product->get_meta( 'gla_e2e_minimum_quantity' ) );
+
+		return $minimum > 0 ? $minimum : $min;
+	},
+	10,
+	2
+);

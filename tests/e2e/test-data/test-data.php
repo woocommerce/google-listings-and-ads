@@ -10,6 +10,9 @@
 namespace Automattic\WooCommerce\GoogleListingsAndAds\TestData;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
+use WP_Error;
+use WP_REST_Request;
+use WP_REST_Response;
 
 add_action( 'rest_api_init', __NAMESPACE__ . '\register_routes' );
 
@@ -156,6 +159,82 @@ function register_routes() {
 			],
 		],
 	);
+
+	register_rest_route(
+		'wc/v3',
+		'gla-test/tag-manager',
+		[
+			[
+				'methods'             => 'POST',
+				'callback'            => __NAMESPACE__ . '\set_tag_manager_container',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+			],
+			[
+				'methods'             => 'DELETE',
+				'callback'            => __NAMESPACE__ . '\clear_tag_manager_container',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+			],
+		],
+	);
+
+	register_rest_route(
+		'wc/v3',
+		'gla-test/theme',
+		[
+			[
+				'methods'             => 'POST',
+				'callback'            => __NAMESPACE__ . '\switch_test_theme',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+				'args'                => [
+					'stylesheet' => [
+						'type'     => 'string',
+						'required' => true,
+					],
+				],
+			],
+		],
+	);
+}
+
+/**
+ * Connect a fake Tag Manager container, so the storefront pushes the GA4-schema
+ * data layer events. It only sets the public ID the storefront snippet needs.
+ */
+function set_tag_manager_container() {
+	/** @var OptionsInterface $options */
+	$options = woogle_get_container()->get( OptionsInterface::class );
+	$options->update(
+		OptionsInterface::TAG_MANAGER,
+		[ 'container_public_id' => 'GTM-ABC1234' ]
+	);
+}
+
+/**
+ * Clear a previously set fake Tag Manager container.
+ */
+function clear_tag_manager_container() {
+	/** @var OptionsInterface $options */
+	$options = woogle_get_container()->get( OptionsInterface::class );
+	$options->delete( OptionsInterface::TAG_MANAGER );
+}
+
+/**
+ * Switch to an installed theme, so tests can check classic and block theme markup.
+ *
+ * @param WP_REST_Request $request The request with the `stylesheet` of the theme to activate.
+ *
+ * @return WP_REST_Response|WP_Error
+ */
+function switch_test_theme( WP_REST_Request $request ) {
+	$theme = wp_get_theme( $request->get_param( 'stylesheet' ) );
+
+	if ( ! $theme->exists() ) {
+		return new WP_Error( 'gla_test_theme_missing', 'Theme is not installed.', [ 'status' => 400 ] );
+	}
+
+	switch_theme( $theme->get_stylesheet() );
+
+	return new WP_REST_Response( [ 'stylesheet' => get_stylesheet() ] );
 }
 
 /**
