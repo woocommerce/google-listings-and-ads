@@ -11,7 +11,9 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiDat
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiProductInputsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Exception\ConnectException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Promise\Create;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Psr7\Request;
 use PHPUnit\Framework\MockObject\MockObject;
 
 defined( 'ABSPATH' ) || exit;
@@ -26,6 +28,8 @@ class MapiProductInputsServiceTest extends UnitTest {
 	protected const MERCHANT_ID = 12345;
 	protected const DS_EN_US    = 'accounts/12345/dataSources/777';
 	protected const DS_FR_CA    = 'accounts/12345/dataSources/888';
+	protected const DS_NB_NO    = 'accounts/12345/dataSources/601';
+	protected const DS_NO_NO    = 'accounts/12345/dataSources/602';
 
 	/** @var MockObject|MerchantApiClient */
 	protected $client;
@@ -38,6 +42,9 @@ class MapiProductInputsServiceTest extends UnitTest {
 
 	/** @var MapiProductInputsService */
 	protected $service;
+
+	/** @var string[] Paths requested through record_deletes(), in order. */
+	protected $delete_paths = [];
 
 	public function setUp(): void {
 		parent::setUp();
@@ -1056,5 +1063,542 @@ class MapiProductInputsServiceTest extends UnitTest {
 		$this->assertEqualsCanonicalizing( [ 1, 3 ], array_keys( $result['failures'] ) );
 		$this->assertSame( 400, $result['failures'][1]->get_http_status() );
 		$this->assertSame( 400, $result['failures'][3]->get_http_status() );
+	}
+
+	public function test_delete_many_deletes_a_no_id_from_the_cached_nb_source() {
+		$service = $this->service_with_cached_sources( [ 'nb|NO' => self::DS_NB_NO ], 0 );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_deletes( [ 200 ] );
+
+		$result = $service->delete_many( [ $input ] );
+
+		$this->assertSame( [ $this->expected_delete_path( $input, self::DS_NB_NO ) ], $this->delete_paths );
+		$this->assertSame( [ 0 ], array_keys( $result['successes'] ) );
+		$this->assertSame( [], $result['failures'] );
+	}
+
+	public function test_delete_many_prefers_the_nb_source_over_a_cached_no_source() {
+		// An empty `no` source, e.g. one an earlier delete resolved for the stored language.
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NO_NO,
+			],
+			0
+		);
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_deletes( [ 200 ] );
+
+		$service->delete_many( [ $input ] );
+
+		$this->assertSame( [ $this->expected_delete_path( $input, self::DS_NB_NO ) ], $this->delete_paths );
+	}
+
+	public function test_delete_many_uses_the_no_source_when_no_nb_source_is_cached() {
+		// A store inserting as `no` (e.g. WPML's Bokmal code) only has the `no` source cached.
+		$service = $this->service_with_cached_sources( [ 'no|NO' => self::DS_NO_NO ], 1 );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_deletes( [ 200 ] );
+
+		$result = $service->delete_many( [ $input ] );
+
+		$this->assertSame( [ $this->expected_delete_path( $input, self::DS_NO_NO ) ], $this->delete_paths );
+		$this->assertSame( [ 0 ], array_keys( $result['successes'] ) );
+	}
+
+	public function test_delete_many_keeps_an_nb_ids_own_source() {
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NO_NO,
+			],
+			1
+		);
+		$input   = $this->make_input( 'gla_1', 'nb', 'NO' );
+
+		$this->record_deletes( [ 200 ] );
+
+		$service->delete_many( [ $input ] );
+
+		$this->assertSame( [ $this->expected_delete_path( $input, self::DS_NB_NO ) ], $this->delete_paths );
+	}
+
+	public function test_delete_many_resolves_the_stored_language_when_neither_source_is_cached() {
+		$service = $this->service_with_cached_sources( [], 1 );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_deletes( [ 200 ] );
+
+		$service->delete_many( [ $input ] );
+
+		$this->assertSame( [ $this->expected_delete_path( $input, 'accounts/12345/dataSources/created' ) ], $this->delete_paths );
+	}
+
+	public function test_delete_deletes_a_no_id_from_the_cached_nb_source() {
+		$service = $this->service_with_cached_sources( [ 'nb|NO' => self::DS_NB_NO ], 0 );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->client->expects( $this->once() )
+			->method( 'delete' )
+			->with( $this->expected_delete_path( $input, self::DS_NB_NO ) );
+
+		$service->delete( $input );
+	}
+
+	public function test_delete_uses_the_no_source_when_no_nb_source_is_cached() {
+		$service = $this->service_with_cached_sources( [ 'no|NO' => self::DS_NO_NO ], 1 );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->client->expects( $this->once() )
+			->method( 'delete' )
+			->with( $this->expected_delete_path( $input, self::DS_NO_NO ) );
+
+		$service->delete( $input );
+	}
+
+	public function test_delete_retries_a_not_found_no_id_in_the_no_source() {
+		// A product inserted as `no` (e.g. by WPML) into a `no` source, while an `nb` source is cached.
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NO_NO,
+			],
+			1
+		);
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_single_deletes( [ 404, 200 ] );
+
+		$service->delete( $input );
+
+		$this->assertSame(
+			[
+				$this->expected_delete_path( $input, self::DS_NB_NO ),
+				$this->expected_delete_path( $input, self::DS_NO_NO ),
+			],
+			$this->delete_paths
+		);
+	}
+
+	public function test_delete_throws_the_no_sources_not_found() {
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NO_NO,
+			],
+			1
+		);
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_single_deletes( [ [ 404, 'Not in nb' ], [ 404, 'Not in no' ] ] );
+
+		try {
+			$service->delete( $input );
+			$this->fail( 'Expected a MerchantApiException.' );
+		} catch ( MerchantApiException $exception ) {
+			$this->assertSame( 404, $exception->get_http_status() );
+			$this->assertSame( 'Not in no', $exception->getMessage() );
+		}
+
+		$this->assertCount( 2, $this->delete_paths );
+	}
+
+	public function test_delete_does_not_retry_when_the_no_source_is_the_nb_source() {
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NB_NO,
+			],
+			1
+		);
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_single_deletes( [ 404 ] );
+
+		try {
+			$service->delete( $input );
+			$this->fail( 'Expected a MerchantApiException.' );
+		} catch ( MerchantApiException $exception ) {
+			$this->assertSame( 404, $exception->get_http_status() );
+		}
+
+		$this->assertSame( [ $this->expected_delete_path( $input, self::DS_NB_NO ) ], $this->delete_paths );
+	}
+
+	public function test_delete_does_not_retry_a_failure_other_than_not_found() {
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NO_NO,
+			],
+			0
+		);
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_single_deletes( [ 400 ] );
+
+		try {
+			$service->delete( $input );
+			$this->fail( 'Expected a MerchantApiException.' );
+		} catch ( MerchantApiException $exception ) {
+			$this->assertSame( 400, $exception->get_http_status() );
+		}
+
+		$this->assertCount( 1, $this->delete_paths );
+	}
+
+	public function test_delete_throws_the_resolution_error_when_the_no_source_cannot_be_resolved() {
+		$service = $this->service_with_unresolvable_own_sources( [ 'nb|NO' => self::DS_NB_NO ] );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_single_deletes( [ 404 ] );
+
+		try {
+			$service->delete( $input );
+			$this->fail( 'Expected a MerchantApiException.' );
+		} catch ( MerchantApiException $exception ) {
+			$this->assertSame( 503, $exception->get_http_status() );
+		}
+
+		$this->assertCount( 1, $this->delete_paths );
+	}
+
+	public function test_delete_reports_a_not_found_resolution_as_retryable() {
+		$service = $this->service_with_unresolvable_own_sources( [ 'nb|NO' => self::DS_NB_NO ], 404 );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_single_deletes( [ 404 ] );
+
+		try {
+			$service->delete( $input );
+			$this->fail( 'Expected a MerchantApiException.' );
+		} catch ( MerchantApiException $exception ) {
+			// A 404 would read as "product not found" and the product would be forgotten.
+			$this->assertSame( 500, $exception->get_http_status() );
+			$this->assertSame( 404, $exception->getPrevious()->get_http_status() );
+		}
+	}
+
+	public function test_delete_many_retries_not_found_no_ids_in_the_no_source() {
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NO_NO,
+			],
+			1
+		);
+		$inputs  = [
+			$this->make_input( 'gla_1', 'no', 'NO' ),
+			$this->make_input( 'gla_2', 'no', 'NO' ),
+		];
+
+		// gla_1 is in the `nb` source, gla_2 in the `no` source.
+		$this->record_deletes( [ 200, 404, 200 ] );
+
+		$result = $service->delete_many( $inputs );
+
+		$this->assertSame(
+			[
+				$this->expected_delete_path( $inputs[0], self::DS_NB_NO ),
+				$this->expected_delete_path( $inputs[1], self::DS_NB_NO ),
+				$this->expected_delete_path( $inputs[1], self::DS_NO_NO ),
+			],
+			$this->delete_paths
+		);
+		$this->assertEqualsCanonicalizing( [ 0, 1 ], array_keys( $result['successes'] ) );
+		$this->assertSame( [], $result['failures'] );
+	}
+
+	public function test_delete_many_returns_the_no_sources_not_found() {
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NO_NO,
+			],
+			1
+		);
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_deletes( [ [ 404, 'Not in nb' ], [ 404, 'Not in no' ] ] );
+
+		$result = $service->delete_many( [ $input ] );
+
+		$this->assertCount( 2, $this->delete_paths );
+		$this->assertSame( [], $result['successes'] );
+		$this->assertSame( 404, $result['failures'][0]->get_http_status() );
+		$this->assertSame( 'Not in no', $result['failures'][0]->getMessage() );
+	}
+
+	public function test_delete_many_does_not_retry_when_the_no_source_is_the_nb_source() {
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NB_NO,
+			],
+			1
+		);
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_deletes( [ 404 ] );
+
+		$result = $service->delete_many( [ $input ] );
+
+		$this->assertSame( [ $this->expected_delete_path( $input, self::DS_NB_NO ) ], $this->delete_paths );
+		$this->assertSame( 404, $result['failures'][0]->get_http_status() );
+	}
+
+	public function test_delete_many_does_not_retry_failures_other_than_not_found() {
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NO_NO,
+			],
+			0
+		);
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_deletes( [ 400 ] );
+
+		$result = $service->delete_many( [ $input ] );
+
+		$this->assertCount( 1, $this->delete_paths );
+		$this->assertSame( 400, $result['failures'][0]->get_http_status() );
+	}
+
+	public function test_delete_many_does_not_retry_a_not_found_nb_id() {
+		$service = $this->service_with_cached_sources(
+			[
+				'nb|NO' => self::DS_NB_NO,
+				'no|NO' => self::DS_NO_NO,
+			],
+			1
+		);
+		$input   = $this->make_input( 'gla_1', 'nb', 'NO' );
+
+		$this->record_deletes( [ 404 ] );
+
+		$result = $service->delete_many( [ $input ] );
+
+		$this->assertCount( 1, $this->delete_paths );
+		$this->assertSame( 404, $result['failures'][0]->get_http_status() );
+	}
+
+	public function test_delete_many_fails_with_the_resolution_error_when_the_no_source_cannot_be_resolved() {
+		$service = $this->service_with_unresolvable_own_sources( [ 'nb|NO' => self::DS_NB_NO ] );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_deletes( [ 404 ] );
+
+		$result = $service->delete_many( [ $input ] );
+
+		$this->assertCount( 1, $this->delete_paths );
+		$this->assertSame( [], $result['successes'] );
+		$this->assertSame( 503, $result['failures'][0]->get_http_status() );
+	}
+
+	public function test_delete_many_reports_a_not_found_resolution_as_retryable() {
+		$service = $this->service_with_unresolvable_own_sources( [ 'nb|NO' => self::DS_NB_NO ], 404 );
+		$input   = $this->make_input( 'gla_1', 'no', 'NO' );
+
+		$this->record_deletes( [ 404 ] );
+
+		$result = $service->delete_many( [ $input ] );
+
+		$this->assertSame( 500, $result['failures'][0]->get_http_status() );
+		$this->assertSame( 404, $result['failures'][0]->getPrevious()->get_http_status() );
+	}
+
+	public function test_delete_many_keeps_successes_when_the_no_source_lookup_cannot_connect() {
+		$data_sources = $this->createMock( MapiDataSourcesService::class );
+		$data_sources->method( 'get_cached_data_source_for' )->willReturn( self::DS_NB_NO );
+		$data_sources->method( 'ensure_data_source_for' )
+			->willThrowException( new ConnectException( 'Connection timed out', new Request( 'GET', 'https://example.test' ) ) );
+
+		$service = new MapiProductInputsService( $this->client, $data_sources );
+		$service->set_options_object( $this->options );
+
+		$inputs = [
+			$this->make_input( 'gla_1', 'no', 'NO' ),
+			$this->make_input( 'gla_2', 'no', 'NO' ),
+		];
+
+		$this->record_deletes( [ 200, 404 ] );
+
+		$result = $service->delete_many( $inputs );
+
+		$this->assertSame( [ 0 ], array_keys( $result['successes'] ) );
+		$this->assertInstanceOf( ConnectException::class, $result['failures'][1] );
+	}
+
+	public function test_delete_many_retries_when_another_pair_refreshes_the_nb_source() {
+		// The `nb` input re-resolves `nb|NO` to a new source after the `no` input was routed to the old one.
+		$cached       = [
+			'nb|NO' => self::DS_NB_NO,
+			'no|NO' => self::DS_NO_NO,
+		];
+		$data_sources = $this->createMock( MapiDataSourcesService::class );
+		$data_sources->method( 'get_cached_data_source_for' )
+			->willReturnCallback(
+				function ( string $language, string $feed ) use ( &$cached ) {
+					return $cached[ $language . '|' . $feed ] ?? null;
+				}
+			);
+		$data_sources->method( 'ensure_data_source_for' )
+			->willReturnCallback(
+				function ( string $language, string $feed ) use ( &$cached ) {
+					if ( 'nb' === $language ) {
+						$cached['nb|NO'] = 'accounts/12345/dataSources/603';
+					}
+					return $cached[ $language . '|' . $feed ];
+				}
+			);
+
+		$service = new MapiProductInputsService( $this->client, $data_sources );
+		$service->set_options_object( $this->options );
+
+		$inputs = [
+			$this->make_input( 'gla_1', 'no', 'NO' ),
+			$this->make_input( 'gla_2', 'nb', 'NO' ),
+		];
+
+		$this->record_deletes( [ 404, 200, 200 ] );
+
+		$result = $service->delete_many( $inputs );
+
+		$this->assertSame( $this->expected_delete_path( $inputs[0], self::DS_NO_NO ), $this->delete_paths[2] );
+		$this->assertEqualsCanonicalizing( [ 0, 1 ], array_keys( $result['successes'] ) );
+		$this->assertSame( [], $result['failures'] );
+	}
+
+	/**
+	 * A service whose data source cache holds the given sources, keyed "language|feed", and whose
+	 * ensure_data_source_for() always fails with the given status.
+	 *
+	 * @param array<string, string> $cached Cached data sources.
+	 * @param int                   $status HTTP status of the resolution failure.
+	 *
+	 * @return MapiProductInputsService
+	 */
+	protected function service_with_unresolvable_own_sources( array $cached, int $status = 503 ): MapiProductInputsService {
+		$data_sources = $this->createMock( MapiDataSourcesService::class );
+		$data_sources->method( 'get_cached_data_source_for' )
+			->willReturnCallback(
+				function ( string $language, string $feed ) use ( $cached ) {
+					return $cached[ $language . '|' . $feed ] ?? null;
+				}
+			);
+		$data_sources->expects( $this->once() )
+			->method( 'ensure_data_source_for' )
+			->willThrowException( new MerchantApiException( $status, [ 'error' => [ 'message' => 'Resolution failed' ] ], 'get' ) );
+
+		$service = new MapiProductInputsService( $this->client, $data_sources );
+		$service->set_options_object( $this->options );
+
+		return $service;
+	}
+
+	/**
+	 * Answer each single delete with the next status in turn, throwing for a non-2xx status and
+	 * recording the requested paths in $this->delete_paths. A delete beyond the given statuses
+	 * fails the test.
+	 *
+	 * @param array<int|array{0: int, 1: string}> $statuses Status, or [status, error message].
+	 */
+	protected function record_single_deletes( array $statuses ): void {
+		$this->delete_paths = [];
+		$this->client->method( 'delete' )
+			->willReturnCallback(
+				function ( string $path ) use ( &$statuses ) {
+					$this->delete_paths[] = $path;
+
+					[ $status, $body ] = $this->next_response( $statuses );
+					if ( $status >= 300 ) {
+						throw new MerchantApiException( $status, $body, 'delete' );
+					}
+
+					return [];
+				}
+			);
+	}
+
+	/**
+	 * Take the next status (and optional error message) for a recorded delete, failing the test
+	 * when none is left.
+	 *
+	 * @param array $statuses Remaining statuses, shifted in place.
+	 *
+	 * @return array{0: int, 1: array} Status and response body.
+	 */
+	protected function next_response( array &$statuses ): array {
+		if ( empty( $statuses ) ) {
+			$this->fail( 'Unexpected delete request.' );
+		}
+
+		$next = array_shift( $statuses );
+		if ( is_array( $next ) ) {
+			return [ $next[0], [ 'error' => [ 'message' => $next[1] ] ] ];
+		}
+
+		return [ $next, $next >= 300 ? [ 'error' => [ 'message' => 'Failed' ] ] : [] ];
+	}
+
+	/**
+	 * A service whose data source cache holds the given sources, keyed "language|feed", and whose
+	 * ensure_data_source_for() returns the cached source as the real service would.
+	 *
+	 * @param array<string, string> $cached       Cached data sources.
+	 * @param int|null              $ensure_calls Expected ensure_data_source_for() calls, or null for any.
+	 *
+	 * @return MapiProductInputsService
+	 */
+	protected function service_with_cached_sources( array $cached, ?int $ensure_calls = null ): MapiProductInputsService {
+		$data_sources = $this->createMock( MapiDataSourcesService::class );
+		$data_sources->method( 'get_cached_data_source_for' )
+			->willReturnCallback(
+				function ( string $language, string $feed ) use ( $cached ) {
+					return $cached[ $language . '|' . $feed ] ?? null;
+				}
+			);
+		$data_sources->expects( null === $ensure_calls ? $this->any() : $this->exactly( $ensure_calls ) )
+			->method( 'ensure_data_source_for' )
+			->willReturnCallback(
+				function ( string $language, string $feed ) use ( $cached ) {
+					return $cached[ $language . '|' . $feed ] ?? 'accounts/12345/dataSources/created';
+				}
+			);
+
+		$service = new MapiProductInputsService( $this->client, $data_sources );
+		$service->set_options_object( $this->options );
+
+		return $service;
+	}
+
+	/**
+	 * Answer each batched delete with the next status in turn, recording the requested paths
+	 * in $this->delete_paths. A delete beyond the given statuses fails the test.
+	 *
+	 * @param array<int|array{0: int, 1: string}> $statuses Status, or [status, error message].
+	 */
+	protected function record_deletes( array $statuses ): void {
+		$this->delete_paths = [];
+		$this->client->method( 'batch_async' )
+			->willReturnCallback(
+				function ( array $requests ) use ( &$statuses ) {
+					$results = [];
+					foreach ( $requests as $index => $sub ) {
+						$this->delete_paths[] = $sub['path'];
+
+						[ $status, $body ] = $this->next_response( $statuses );
+						$results[ $index ] = [
+							'status' => $status,
+							'body'   => $body,
+						];
+					}
+					return Create::promiseFor( $results );
+				}
+			);
 	}
 }
