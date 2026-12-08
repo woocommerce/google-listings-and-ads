@@ -1243,6 +1243,30 @@ export default class MockRequests {
 	}
 
 	/**
+	 * Fulfill the tours request.
+	 *
+	 * @param {Object} payload Tours data, keyed by tour ID.
+	 * @return {Promise<void>}
+	 */
+	async fulfillTours( payload ) {
+		await this.fulfillRequest( /\/wc\/gla\/tours\b/, payload, 200, [
+			'GET',
+		] );
+	}
+
+	/**
+	 * Mock every known onboarding tour as already checked/dismissed, so a guide popover
+	 * (e.g. the rebranding tour) doesn't cover page content mid-test.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockAllToursChecked() {
+		await this.fulfillTours( {
+			'rebranding-tour': { id: 'rebranding-tour', checked: true },
+		} );
+	}
+
+	/**
 	 * Mocks the fulfillment of requests to the WooCommerce products API endpoint.
 	 *
 	 * @param {Object} payload - The mock response payload to return for the request.
@@ -1474,6 +1498,215 @@ export default class MockRequests {
 	}
 
 	/**
+	 * Mock Google as connected with the Google Tag Manager `tagmanager.readonly` scope granted,
+	 * alongside the baseline scopes `mockGoogleConnected()` already grants.
+	 *
+	 * @param {string} email
+	 * @return {Promise<void>}
+	 */
+	async mockGoogleConnectedWithTagManagerScope( email = 'mail@example.com' ) {
+		await this.fulfillGoogleConnection( {
+			active: 'yes',
+			email,
+			scope: [
+				'https://www.googleapis.com/auth/content',
+				'https://www.googleapis.com/auth/adwords',
+				'https://www.googleapis.com/auth/userinfo.email',
+				'https://www.googleapis.com/auth/siteverification.verify_only',
+				'https://www.googleapis.com/auth/tagmanager.readonly',
+				'openid',
+			],
+		} );
+	}
+
+	/**
+	 * Fulfill the Google Tag Manager connection status/disconnect request.
+	 *
+	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @param {Array} [methods=[]]
+	 * @return {Promise<void>}
+	 */
+	async fulfillTagManagerConnection( payload, status = 200, methods = [] ) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/tag-manager\/connection\b/,
+			payload,
+			status,
+			methods
+		);
+	}
+
+	/**
+	 * Mock the Google Tag Manager account as not yet connected.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockTagManagerAccountNotConnected() {
+		await this.fulfillTagManagerConnection( { status: 'disconnected' } );
+	}
+
+	/**
+	 * Mock the Google Tag Manager account as connected to an account but not yet a container.
+	 *
+	 * @param {Object} [account] The selected account, `{ id, name }`.
+	 * @return {Promise<void>}
+	 */
+	async mockTagManagerAccountIncomplete(
+		account = { id: '6000001', name: 'My Business' }
+	) {
+		await this.fulfillTagManagerConnection( {
+			status: 'incomplete',
+			id: account.id,
+			name: account.name,
+		} );
+	}
+
+	/**
+	 * Mock the Google Tag Manager account and container as fully connected.
+	 *
+	 * @param {Object} [account] The selected account, `{ id, name }`.
+	 * @param {Object} [container] The selected container, `{ id, name, publicId }`.
+	 * @return {Promise<void>}
+	 */
+	async mockTagManagerAccountConnected(
+		account = { id: '6000001', name: 'My Business' },
+		container = {
+			id: '7000001',
+			name: 'My Website Container',
+			publicId: 'GTM-ABC1234',
+		}
+	) {
+		await this.fulfillTagManagerConnection( {
+			status: 'connected',
+			id: account.id,
+			name: account.name,
+			containerId: container.id,
+			containerName: container.name,
+			containerPublicId: container.publicId,
+		} );
+	}
+
+	/**
+	 * Mock the Google Tag Manager disconnect request.
+	 *
+	 * wordpress/api-fetch's http-v1 middleware converts DELETE to POST with an
+	 * X-HTTP-Method-Override: DELETE header, so we intercept POST here and let
+	 * GET requests fall through to the connection-state mock.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockTagManagerDisconnect() {
+		await this.fulfillTagManagerConnection(
+			{ status: 'success', message: 'Successfully disconnected.' },
+			200,
+			[ 'POST' ]
+		);
+	}
+
+	/**
+	 * Fulfill the Google Tag Manager accounts list/select-account request.
+	 *
+	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @param {Array} [methods=[]]
+	 * @return {Promise<void>}
+	 */
+	async fulfillTagManagerAccounts( payload, status = 200, methods = [] ) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/tag-manager\/accounts\b/,
+			payload,
+			status,
+			methods
+		);
+	}
+
+	/**
+	 * Mock the list of Google Tag Manager accounts available to the connected Google user.
+	 *
+	 * @param {Array<{id: string, name: string}>} accounts
+	 * @return {Promise<void>}
+	 */
+	async mockTagManagerAccountsList( accounts ) {
+		await this.fulfillTagManagerAccounts( accounts, 200, [ 'GET' ] );
+	}
+
+	/**
+	 * Mock a successful "Connect" (select account) request.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockTagManagerSelectAccountSuccess() {
+		await this.fulfillTagManagerAccounts(
+			{
+				status: 'success',
+				message: 'Successfully selected Tag Manager account.',
+			},
+			200,
+			[ 'POST' ]
+		);
+	}
+
+	/**
+	 * Mock a failing "Connect" (select account) request, for the connection-attempt-failed state.
+	 * Uses the shape the backend answers with, so the message reaches the connection error notice.
+	 *
+	 * @param {string} [message] The error message returned by the API.
+	 * @return {Promise<void>}
+	 */
+	async mockTagManagerSelectAccountFailure(
+		message = 'Something went wrong connecting to Google Tag Manager.'
+	) {
+		await this.fulfillTagManagerAccounts(
+			{ code: 'API_ERROR', message, data: { message } },
+			500,
+			[ 'POST' ]
+		);
+	}
+
+	/**
+	 * Fulfill the Google Tag Manager containers list/select-container request.
+	 *
+	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @param {Array} [methods=[]]
+	 * @return {Promise<void>}
+	 */
+	async fulfillTagManagerContainers( payload, status = 200, methods = [] ) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/tag-manager\/containers\b/,
+			payload,
+			status,
+			methods
+		);
+	}
+
+	/**
+	 * Mock the list of containers belonging to the selected Google Tag Manager account.
+	 *
+	 * @param {Array<{id: string, name: string, publicId: string}>} containers
+	 * @return {Promise<void>}
+	 */
+	async mockTagManagerContainersList( containers ) {
+		await this.fulfillTagManagerContainers( containers, 200, [ 'GET' ] );
+	}
+
+	/**
+	 * Mock a successful "Save" (select container) request.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockTagManagerSelectContainerSuccess() {
+		await this.fulfillTagManagerContainers(
+			{
+				status: 'success',
+				message: 'Successfully selected Tag Manager container.',
+			},
+			200,
+			[ 'POST' ]
+		);
+	}
+
+	/**
 	 * Registers a wait for a request to the YouTube complete setup endpoint, allowing tests to wait until this specific request is made before proceeding.
 	 *
 	 * @return {Promise<import('playwright').Request>} A promise that resolves with the intercepted request object when a request matching the criteria is made.
@@ -1484,6 +1717,172 @@ export default class MockRequests {
 				request.url().includes( '/gla/youtube/setup/complete' ) &&
 				request.method() === 'POST'
 		);
+	}
+
+	/**
+	 * Fulfill the Google Search Console account connection status request.
+	 *
+	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @param {Array} [methods=['GET']]
+	 * @return {Promise<void>}
+	 */
+	async fulfillSearchConsoleAccountConnection(
+		payload,
+		status = 200,
+		methods = [ 'GET' ]
+	) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/search-console\/connection\b/,
+			payload,
+			status,
+			methods
+		);
+	}
+
+	/**
+	 * Fulfill the Google Search Console connect request.
+	 *
+	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @param {Array} [methods=['GET']]
+	 * @return {Promise<void>}
+	 */
+	async fulfillSearchConsoleConnect(
+		payload,
+		status = 200,
+		methods = [ 'GET' ]
+	) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/search-console\/connect\b/,
+			payload,
+			status,
+			methods
+		);
+	}
+
+	/**
+	 * Fulfill the Google Search Console property-selection request. This is the same
+	 * `search-console/properties` endpoint the candidate listing uses, disambiguated
+	 * by HTTP method (`POST` selects/creates, `GET` lists candidates).
+	 *
+	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @return {Promise<void>}
+	 */
+	async fulfillSearchConsolePropertySelection( payload, status = 200 ) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/search-console\/properties\b/,
+			payload,
+			status,
+			[ 'POST' ]
+		);
+	}
+
+	/**
+	 * Mock the Google Search Console connect request.
+	 *
+	 * @param {string} [url] The URL returned by the connect endpoint.
+	 * @return {Promise<void>}
+	 */
+	async mockSearchConsoleConnect(
+		url = '/wp-admin/admin.php?page=wc-admin&path=%2Fgoogle%2Fsettings&section=accounts'
+	) {
+		await this.fulfillSearchConsoleConnect( { url } );
+	}
+
+	/**
+	 * Mock the Google Search Console account as not connected.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockSearchConsoleAccountNotConnected() {
+		await this.fulfillSearchConsoleAccountConnection( {
+			status: 'disconnected',
+		} );
+	}
+
+	/**
+	 * Mock the Google Search Console account as connected to the given property.
+	 *
+	 * @param {string} [siteUrl] The connected property's identifier.
+	 * @param {boolean} [justResolved] Whether to report the connection as having just
+	 *                                 auto-resolved (single-match auto-select or silent
+	 *                                 no-match creation), showing the one-time success notice.
+	 * @return {Promise<void>}
+	 */
+	async mockSearchConsoleAccountConnected(
+		siteUrl = 'https://example.com/',
+		justResolved = false
+	) {
+		await this.fulfillSearchConsoleAccountConnection( {
+			status: 'connected',
+			site_url: siteUrl,
+			...( justResolved && { just_resolved: true } ),
+		} );
+	}
+
+	/**
+	 * Fulfill the Google Search Console candidate properties listing request.
+	 *
+	 * @param {Array<{siteUrl: string, usable?: boolean, covers_store_url?: boolean, exact_match?: boolean}>} properties
+	 * @param {number} [status=200]
+	 * @return {Promise<void>}
+	 */
+	async fulfillSearchConsoleProperties( properties, status = 200 ) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/search-console\/properties\b/,
+			properties,
+			status,
+			[ 'GET' ]
+		);
+	}
+
+	/**
+	 * Mock multiple usable Google Search Console properties, showing the property selector.
+	 *
+	 * The selector is populated from `GET search-console/properties`, a separate request from
+	 * the connection status check, so both must be mocked with the same candidates.
+	 *
+	 * @param {Array<{siteUrl: string, usable?: boolean, covers_store_url?: boolean, exact_match?: boolean}>} matches Candidate properties.
+	 * @return {Promise<void>}
+	 */
+	async mockSearchConsoleMultiMatch( matches ) {
+		await this.fulfillSearchConsoleAccountConnection( {
+			status: 'incomplete',
+			matches,
+		} );
+		await this.fulfillSearchConsoleProperties( matches );
+	}
+
+	/**
+	 * Mock the Google Search Console account needing action — the previously connected property
+	 * no longer resolves (deleted, or the connecting account lost verified access to it). The
+	 * action-needed step reuses the same property picker as initial setup, which fetches
+	 * candidates from `GET search-console/properties` just like a genuine multi-match does.
+	 *
+	 * @param {Array<{siteUrl: string, usable?: boolean, covers_store_url?: boolean}>} [matches] Other
+	 *   candidate properties still available to switch to, if any.
+	 * @return {Promise<void>}
+	 */
+	async mockSearchConsoleActionNeeded( matches = [] ) {
+		await this.fulfillSearchConsoleAccountConnection( {
+			status: 'action-needed',
+		} );
+		await this.fulfillSearchConsoleProperties( matches );
+	}
+
+	/**
+	 * Mock the Google Search Console disconnect request.
+	 *
+	 * wordpress/api-fetch's http-v1 middleware converts DELETE to POST with an
+	 * X-HTTP-Method-Override: DELETE header, so we intercept POST here and let GET
+	 * requests fall through to the connection-state mock.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockSearchConsoleDisconnect() {
+		await this.fulfillSearchConsoleAccountConnection( {}, 200, [ 'POST' ] );
 	}
 
 	/**

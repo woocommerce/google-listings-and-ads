@@ -444,6 +444,48 @@ class ProductRepository implements Service {
 	}
 
 	/**
+	 * Find the IDs of products whose stored sync errors include an invalid image name error.
+	 *
+	 * Matches the error that image URL validation stored before image URLs were encoded,
+	 * `Product image "<name>" is not a valid name.`, whatever the image name. The text is the one
+	 * released versions stored, so it stays fixed even if the validator's message changes.
+	 * Includes variations and their variable parents (a parent stores its variations' errors
+	 * too), and doesn't check whether the products are ready to sync.
+	 *
+	 * Uses keyset pagination, like find_expiring_product_ids(): a product drops out of the
+	 * results once it syncs and its errors are cleared, so an offset would skip products.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param int $from_id The lowest product ID to include.
+	 * @param int $limit   Maximum number of results to retrieve or -1 for unlimited.
+	 *
+	 * @return int[] Array of WooCommerce product IDs ordered by ID ASC.
+	 */
+	public function find_image_name_error_product_ids( int $from_id = 1, int $limit = -1 ): array {
+		global $wpdb;
+
+		// The error sits inside a serialized array, so match it anywhere in the meta value.
+		$pattern = '%' . $wpdb->esc_like( 'Product image "' ) . '%' . $wpdb->esc_like( '" is not a valid name.' ) . '%';
+		$limit   = $limit > 0 ? $wpdb->prepare( 'LIMIT %d', $limit ) : '';
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $limit is empty or built by $wpdb->prepare() above.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
+				WHERE meta_key = %s AND meta_value LIKE %s AND post_id >= %d
+				ORDER BY post_id ASC {$limit}",
+				$this->prefix_meta_key( ProductMetaHandler::KEY_ERRORS ),
+				$pattern,
+				$from_id
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		return array_map( 'intval', $ids );
+	}
+
+	/**
 	 * Find all simple and variable product IDs regardless of MC status or visibility.
 	 *
 	 * @since 2.6.4
@@ -513,9 +555,16 @@ class ProductRepository implements Service {
 
 		// WPML scopes every post query to the current language. The plugin manages
 		// products across all languages (each translation is its own Merchant Center
-		// entry), so run the query in the all-languages context. No-op without WPML.
+		// entry), so run the query in the all-languages context. Outside wp-admin WPML
+		// ignores that context, so the query also carries the args that make it see every
+		// active language. A filter callback that set any of these args itself chose how
+		// WPML handles the query, so none are added then.
 		return $this->wpml->run_in_all_languages(
-			static function () use ( $query_args ) {
+			static function ( $all_languages_args = [] ) use ( $query_args ) {
+				if ( is_array( $all_languages_args ) && empty( array_intersect_key( $all_languages_args, $query_args ) ) ) {
+					$query_args += $all_languages_args;
+				}
+
 				return wc_get_products( $query_args );
 			}
 		);

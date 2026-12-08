@@ -8,6 +8,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\ActionScheduler\ActionScheduler;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Admin;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\AttributesTab;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\VariationsAttributes;
+use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\BackorderAvailabilityDateNotice;
 use Automattic\WooCommerce\GoogleListingsAndAds\Ads\AdsRecommendationsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Ads\AccountService as AdsAccountService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Ads\AdsAwareInterface;
@@ -19,8 +20,11 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection as GoogleC
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountShippingSettingsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiProductInputsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Merchant;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantAccessCircuitBreaker;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantMetrics;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ScopesInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Settings as GoogleSettings;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\SiteVerification;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAssetGroupAsset;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\RESTControllers;
 use Automattic\WooCommerce\GoogleListingsAndAds\Assets\AssetsHandler;
@@ -42,7 +46,19 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelperAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiDataSourcesService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiPromotionsService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as SearchConsoleConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\PagePostResolver;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\PageProductResolver;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\SearchConsoleApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\SearchAnalyticsService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\SitesService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\TopProductPagesService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\TopStorePagesService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\VerificationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\YouTube\Connection as YouTubeConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\TagManagerApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\TagManagerSiteTag;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\RequestReviewStatuses;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\ReviewsOptIn;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\SiteVerificationMeta;
@@ -112,6 +128,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ZoneLocationsParser;
 use Automattic\WooCommerce\GoogleListingsAndAds\TaskList\CompleteSetupTask;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\ActivatedEvents;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\GenericEvents;
+use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\SearchConsoleConnectionEvents;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\SiteClaimEvents;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\SiteVerificationEvents;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\EventTracking;
@@ -138,74 +155,87 @@ class CoreServiceProvider extends AbstractServiceProvider {
 	 * @var array
 	 */
 	protected $provides = [
-		Installer::class                     => true,
-		AddressUtility::class                => true,
-		AssetsHandlerInterface::class        => true,
-		ContactInformationNote::class        => true,
-		CompleteSetupTask::class             => true,
-		CompleteSetupNote::class             => true,
-		CouponHelper::class                  => true,
-		CouponMetaHandler::class             => true,
-		CouponSyncer::class                  => true,
-		DateTimeUtility::class               => true,
-		EventTracking::class                 => true,
-		GlobalSiteTag::class                 => true,
-		EstimatedDeliveryTimeResolver::class => true,
-		ReviewsOptIn::class                  => true,
-		BadgeWidget::class                   => true,
-		ISOUtility::class                    => true,
-		SiteVerificationEvents::class        => true,
-		OptionsInterface::class              => true,
-		TransientsInterface::class           => true,
-		ReconnectWordPressNote::class        => true,
-		ReviewAfterClicksNote::class         => true,
-		RESTControllers::class               => true,
-		Service::class                       => true,
-		SetupCampaignNote::class             => true,
-		SetupCampaign2Note::class            => true,
-		SetupCouponSharingNote::class        => true,
-		WcInstallTimestamp::class            => true,
-		TableManager::class                  => true,
-		TrackerSnapshot::class               => true,
-		Tracks::class                        => true,
-		TracksInterface::class               => true,
-		ProductSyncer::class                 => true,
-		ProductHelper::class                 => true,
-		ProductImageSizeAudit::class         => true,
-		ProductMetaHandler::class            => true,
-		SiteVerificationMeta::class          => true,
-		BatchProductHelper::class            => true,
-		ProductFilter::class                 => true,
-		ProductRepository::class             => true,
-		ViewFactory::class                   => true,
-		DebugLogger::class                   => true,
-		MerchantStatuses::class              => true,
-		PriceBenchmarks::class               => true,
-		PolicyComplianceCheck::class         => true,
-		ContactInformation::class            => true,
-		MerchantCenterService::class         => true,
-		MarketService::class                 => true,
-		TargetAudience::class                => true,
-		MerchantAccountState::class          => true,
-		AdsAccountState::class               => true,
-		DBInstaller::class                   => true,
-		AttributeManager::class              => true,
-		ProductFactory::class                => true,
-		AttributesTab::class                 => true,
-		VariationsAttributes::class          => true,
-		DeprecatedFilters::class             => true,
-		ZoneLocationsParser::class           => true,
-		ZoneMethodsParser::class             => true,
-		LocationRatesProcessor::class        => true,
-		ShippingZone::class                  => true,
-		AdsRecommendationsService::class     => true,
-		AdsAccountService::class             => true,
-		MerchantAccountService::class        => true,
-		MarketingChannelRegistrar::class     => true,
-		WPCLIMigrationGTIN::class            => true,
-		OnboardingCompleted::class           => true,
-		ServiceBasedMerchantState::class     => true,
-		ServiceBasedMerchantHooks::class     => true,
+		Installer::class                       => true,
+		AddressUtility::class                  => true,
+		AssetsHandlerInterface::class          => true,
+		BackorderAvailabilityDateNotice::class => true,
+		ContactInformationNote::class          => true,
+		CompleteSetupTask::class               => true,
+		CompleteSetupNote::class               => true,
+		CouponHelper::class                    => true,
+		CouponMetaHandler::class               => true,
+		CouponSyncer::class                    => true,
+		DateTimeUtility::class                 => true,
+		EventTracking::class                   => true,
+		GlobalSiteTag::class                   => true,
+		TagManagerSiteTag::class               => true,
+		TagManagerConnection::class            => true,
+		ScopesInterface::class                 => true,
+		EstimatedDeliveryTimeResolver::class   => true,
+		ReviewsOptIn::class                    => true,
+		BadgeWidget::class                     => true,
+		ISOUtility::class                      => true,
+		SiteVerificationEvents::class          => true,
+		SearchConsoleConnectionEvents::class   => true,
+		OptionsInterface::class                => true,
+		TransientsInterface::class             => true,
+		ReconnectWordPressNote::class          => true,
+		ReviewAfterClicksNote::class           => true,
+		RESTControllers::class                 => true,
+		Service::class                         => true,
+		SetupCampaignNote::class               => true,
+		SetupCampaign2Note::class              => true,
+		SetupCouponSharingNote::class          => true,
+		WcInstallTimestamp::class              => true,
+		TableManager::class                    => true,
+		TrackerSnapshot::class                 => true,
+		Tracks::class                          => true,
+		TracksInterface::class                 => true,
+		ProductSyncer::class                   => true,
+		ProductHelper::class                   => true,
+		ProductImageSizeAudit::class           => true,
+		ProductMetaHandler::class              => true,
+		SiteVerificationMeta::class            => true,
+		BatchProductHelper::class              => true,
+		ProductFilter::class                   => true,
+		ProductRepository::class               => true,
+		ViewFactory::class                     => true,
+		DebugLogger::class                     => true,
+		MerchantStatuses::class                => true,
+		PriceBenchmarks::class                 => true,
+		PolicyComplianceCheck::class           => true,
+		ContactInformation::class              => true,
+		MerchantCenterService::class           => true,
+		MerchantAccessCircuitBreaker::class    => true,
+		MarketService::class                   => true,
+		TargetAudience::class                  => true,
+		MerchantAccountState::class            => true,
+		AdsAccountState::class                 => true,
+		DBInstaller::class                     => true,
+		AttributeManager::class                => true,
+		ProductFactory::class                  => true,
+		AttributesTab::class                   => true,
+		VariationsAttributes::class            => true,
+		DeprecatedFilters::class               => true,
+		ZoneLocationsParser::class             => true,
+		ZoneMethodsParser::class               => true,
+		LocationRatesProcessor::class          => true,
+		ShippingZone::class                    => true,
+		AdsRecommendationsService::class       => true,
+		AdsAccountService::class               => true,
+		MerchantAccountService::class          => true,
+		MarketingChannelRegistrar::class       => true,
+		WPCLIMigrationGTIN::class              => true,
+		OnboardingCompleted::class             => true,
+		ServiceBasedMerchantState::class       => true,
+		ServiceBasedMerchantHooks::class       => true,
+		SearchConsoleConnection::class         => true,
+		SitesService::class                    => true,
+		VerificationService::class             => true,
+		PagePostResolver::class                => true,
+		PageProductResolver::class             => true,
+		TopProductPagesService::class          => true,
+		TopStorePagesService::class            => true,
 	];
 
 	/**
@@ -251,6 +281,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 
 		// Set up MerchantCenter service, and inflect classes that need it.
 		$this->share_with_tags( MerchantCenterService::class );
+		$this->share_with_tags( MerchantAccessCircuitBreaker::class );
 
 		$this->getContainer()
 			->inflector( MerchantCenterAwareInterface::class )
@@ -282,7 +313,8 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( EventTracking::class );
 		$this->share_with_tags( RESTControllers::class );
 		$this->share_with_tags( CompleteSetupTask::class );
-		$this->conditionally_share_with_tags( GlobalSiteTag::class, AssetsHandlerInterface::class, GoogleGtagJs::class, ProductHelper::class, WC::class, WP::class );
+		$this->conditionally_share_with_tags( GlobalSiteTag::class, AssetsHandlerInterface::class, GoogleGtagJs::class, ProductHelper::class, WC::class, WP::class, TagManagerConnection::class );
+		$this->conditionally_share_with_tags( TagManagerSiteTag::class, TagManagerConnection::class );
 		$this->share_with_tags( EstimatedDeliveryTimeResolver::class, MapiAccountShippingSettingsService::class );
 		$this->share_with_tags( ReviewsOptIn::class, EstimatedDeliveryTimeResolver::class, WP::class );
 		$this->share_with_tags( BadgeWidget::class );
@@ -292,6 +324,15 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( AdsAccountService::class, AdsAccountState::class );
 		$this->share_with_tags( MerchantAccountService::class, MerchantAccountState::class );
 		$this->share_with_tags( YouTubeConnection::class );
+		$this->share_with_tags( TagManagerConnection::class, TagManagerApiClient::class );
+		$this->share( SitesService::class, SearchConsoleApiClient::class );
+		$this->share( SearchAnalyticsService::class, SearchConsoleApiClient::class );
+		$this->share( VerificationService::class, SiteVerification::class );
+		$this->share_with_tags( SearchConsoleConnection::class, SitesService::class, VerificationService::class );
+		$this->share( PagePostResolver::class, wpdb::class );
+		$this->share( PageProductResolver::class, PagePostResolver::class, ProductHelper::class );
+		$this->share( TopProductPagesService::class, SearchAnalyticsService::class, PageProductResolver::class, ProductHelper::class, TransientsInterface::class );
+		$this->share( TopStorePagesService::class, SearchAnalyticsService::class, PagePostResolver::class, TransientsInterface::class );
 
 		// Inbox Notes
 		$this->share_with_tags( ContactInformationNote::class );
@@ -309,6 +350,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		// Product attributes
 		$this->conditionally_share_with_tags( AttributeManager::class );
 		$this->conditionally_share_with_tags( AttributesTab::class, Admin::class, AttributeManager::class, MerchantCenterService::class );
+		$this->conditionally_share_with_tags( BackorderAvailabilityDateNotice::class, MerchantCenterService::class );
 		$this->conditionally_share_with_tags( VariationsAttributes::class, Admin::class, AttributeManager::class, MerchantCenterService::class );
 
 		$this->share_with_tags( MerchantAccountState::class );
@@ -374,6 +416,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( GenericEvents::class );
 		$this->share_with_tags( SiteClaimEvents::class );
 		$this->share_with_tags( SiteVerificationEvents::class );
+		$this->share_with_tags( SearchConsoleConnectionEvents::class );
 
 		$this->conditionally_share_with_tags( InstallTimestamp::class );
 		$this->conditionally_share_with_tags( ClearProductStatsCache::class, MerchantStatuses::class );

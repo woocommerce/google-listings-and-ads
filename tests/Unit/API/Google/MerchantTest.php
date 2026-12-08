@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAcc
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountUsersService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiIssueResolutionService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Merchant;
+use Automattic\WooCommerce\GoogleListingsAndAds\Exception\AccountReconnect;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\ExceptionWithResponseData;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
@@ -338,6 +339,100 @@ class MerchantTest extends UnitTest {
 		$this->assertFalse( $this->merchant->has_access( 'john@doe.email' ) );
 	}
 
+	public function test_check_access_with_admin_access() {
+		$email = 'john@doe.email';
+
+		$this->users_service->method( 'get_current_user' )
+			->willReturn(
+				[
+					'name'         => 'accounts/12345/users/' . $email,
+					'accessRights' => [ 'ADMIN' ],
+				]
+			);
+
+		$this->assertTrue( $this->merchant->check_access( $email ) );
+	}
+
+	public function test_check_access_ignores_email_casing() {
+		$this->users_service->method( 'get_current_user' )
+			->willReturn(
+				[
+					'name'         => 'accounts/12345/users/John@Doe.email',
+					'accessRights' => [ 'ADMIN' ],
+				]
+			);
+
+		$this->assertTrue( $this->merchant->check_access( 'john@doe.email' ) );
+	}
+
+	public function test_check_access_with_another_email() {
+		$this->users_service->method( 'get_current_user' )
+			->willReturn(
+				[
+					'name'         => 'accounts/12345/users/jane@doe.email',
+					'accessRights' => [ 'ADMIN' ],
+				]
+			);
+
+		$this->assertFalse( $this->merchant->check_access( 'john@doe.email' ) );
+	}
+
+	public function test_check_access_without_admin_access() {
+		$email = 'john@doe.email';
+
+		$this->users_service->method( 'get_current_user' )
+			->willReturn(
+				[
+					'name'         => 'accounts/12345/users/' . $email,
+					'accessRights' => [ 'STANDARD' ],
+				]
+			);
+
+		$this->assertFalse( $this->merchant->check_access( $email ) );
+	}
+
+	public function test_check_access_on_permission_error() {
+		$this->users_service->method( 'get_current_user' )
+			->willThrowException(
+				$this->merchant_api_exception(
+					403,
+					[
+						'error' => [
+							'code'    => 403,
+							'message' => 'The caller does not have access to the accounts.',
+							'status'  => 'PERMISSION_DENIED',
+						],
+					]
+				)
+			);
+
+		$this->assertFalse( $this->merchant->check_access( 'john@doe.email' ) );
+	}
+
+	public function test_check_access_when_account_access_denied() {
+		$this->users_service->method( 'get_current_user' )
+			->willThrowException( AccountReconnect::google_account_no_access() );
+
+		$this->assertFalse( $this->merchant->check_access( 'john@doe.email' ) );
+	}
+
+	public function test_check_access_rethrows_google_disconnected() {
+		$this->users_service->method( 'get_current_user' )
+			->willThrowException( AccountReconnect::google_disconnected() );
+
+		$this->expectException( AccountReconnect::class );
+		$this->expectExceptionMessage( AccountReconnect::google_disconnected()->getMessage() );
+
+		$this->merchant->check_access( 'john@doe.email' );
+	}
+
+	public function test_check_access_on_other_error_is_unknown() {
+		$this->users_service->method( 'get_current_user' )
+			->willThrowException( $this->merchant_api_exception( 500 ) );
+
+		$this->assertNull( $this->merchant->check_access( 'john@doe.email' ) );
+	}
+
 	public function test_update_merchant_id() {
 		$this->options->expects( $this->once() )
 			->method( 'update' )
@@ -347,10 +442,11 @@ class MerchantTest extends UnitTest {
 	}
 
 	public function test_update_merchant_id_clears_data_source_cache_when_id_changes() {
-		$this->options->expects( $this->exactly( 2 ) )
+		$this->options->expects( $this->exactly( 3 ) )
 			->method( 'delete' )
 			->withConsecutive(
 				[ OptionsInterface::MAPI_DATA_SOURCES ],
+				[ OptionsInterface::MAPI_FAILED_DATA_SOURCES ],
 				[ OptionsInterface::MAPI_RECREATED_DATA_SOURCES ]
 			);
 		$this->options->expects( $this->once() )

@@ -17,7 +17,6 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MapiPaths;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MerchantApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MerchantApiException;
-use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Models\Product;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Models\ProductInput;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Models\ProductInputPatch;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiDataSourcesService;
@@ -25,6 +24,8 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiPro
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiProductsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Merchant;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Middleware;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductResponse;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleProductService;
 use Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits\GTINMigrationUtilities;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Registerable;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
@@ -302,38 +303,6 @@ class ConnectionTest implements ContainerAwareInterface, Service, Registerable {
 					<?php wp_nonce_field( 'wcs-google-mc-proxy' ); ?>
 					<input name="page" value="connection-test-admin-page" type="hidden" />
 					<input name="action" value="wcs-google-mc-proxy" type="hidden" />
-				</form>
-				<form action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" method="GET">
-					<table class="form-table" role="presentation">
-						<tr>
-							<th>MAPI Single Fetch:</th>
-							<td>
-								<p>
-									<input name="mapi_product_id" type="text" style="width:24em" placeholder="online~en~US~sku123" value="<?php echo isset( $_GET['mapi_product_id'] ) ? esc_attr( $_GET['mapi_product_id'] ) : ''; ?>" />
-									<button class="button">Fetch product via MAPI</button>
-								</p>
-							</td>
-						</tr>
-					</table>
-					<?php wp_nonce_field( 'mapi-product-get' ); ?>
-					<input name="page" value="connection-test-admin-page" type="hidden" />
-					<input name="action" value="mapi-product-get" type="hidden" />
-				</form>
-				<form action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" method="GET">
-					<table class="form-table" role="presentation">
-						<tr>
-							<th>MAPI Parallel Fetch:</th>
-							<td>
-								<p>
-									<input name="mapi_product_ids" type="text" style="width:36em" placeholder="id1, id2, id3" value="<?php echo isset( $_GET['mapi_product_ids'] ) ? esc_attr( $_GET['mapi_product_ids'] ) : ''; ?>" />
-									<button class="button">Fetch products in parallel via MAPI</button>
-								</p>
-							</td>
-						</tr>
-					</table>
-					<?php wp_nonce_field( 'mapi-product-get-many' ); ?>
-					<input name="page" value="connection-test-admin-page" type="hidden" />
-					<input name="action" value="mapi-product-get-many" type="hidden" />
 				</form>
 				<form action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" method="GET">
 					<table class="form-table" role="presentation">
@@ -1128,52 +1097,6 @@ class ConnectionTest implements ContainerAwareInterface, Service, Registerable {
 			}
 		}
 
-		if ( 'mapi-product-get' === $_GET['action'] && check_admin_referer( 'mapi-product-get' ) ) {
-			$id = isset( $_GET['mapi_product_id'] ) ? sanitize_text_field( wp_unslash( $_GET['mapi_product_id'] ) ) : '';
-
-			if ( '' === $id ) {
-				$this->response .= 'Please enter a Google product ID.';
-				return;
-			}
-
-			/** @var MapiProductsService $service */
-			$service        = $this->container->get( MapiProductsService::class );
-			$this->response = "MAPI GET accounts.products.get for {$id}\n\n";
-
-			try {
-				$product = $service->get( $id );
-				$this->response .= print_r( $this->dump_product( $product ), true );
-			} catch ( MerchantApiException $e ) {
-				$this->response .= sprintf( "HTTP %d\n", $e->get_http_status() );
-				$this->response .= print_r( $e->get_response_body(), true );
-			}
-		}
-
-		if ( 'mapi-product-get-many' === $_GET['action'] && check_admin_referer( 'mapi-product-get-many' ) ) {
-			$raw = isset( $_GET['mapi_product_ids'] ) ? sanitize_text_field( wp_unslash( $_GET['mapi_product_ids'] ) ) : '';
-			$ids = array_filter( array_map( 'trim', explode( ',', $raw ) ) );
-
-			if ( empty( $ids ) ) {
-				$this->response .= 'Please enter one or more Google product IDs (comma-separated).';
-				return;
-			}
-
-			/** @var MapiProductsService $service */
-			$service        = $this->container->get( MapiProductsService::class );
-			$this->response = sprintf( "MAPI parallel fetch for %d product(s)\n\n", count( $ids ) );
-
-			$results = $service->get_many( $ids );
-
-			foreach ( $ids as $id ) {
-				$this->response .= "--- {$id} ---\n";
-				if ( isset( $results[ $id ] ) ) {
-					$this->response .= print_r( $this->dump_product( $results[ $id ] ), true );
-				} else {
-					$this->response .= "(no result)\n";
-				}
-			}
-		}
-
 		if ( 'mapi-resolve-datasource' === $_GET['action'] && check_admin_referer( 'mapi-resolve-datasource' ) ) {
 			$language = isset( $_GET['mapi_ds_language'] ) ? sanitize_text_field( wp_unslash( $_GET['mapi_ds_language'] ) ) : 'en';
 			$feed     = isset( $_GET['mapi_ds_feed'] ) ? sanitize_text_field( wp_unslash( $_GET['mapi_ds_feed'] ) ) : 'US';
@@ -1631,13 +1554,7 @@ class ConnectionTest implements ContainerAwareInterface, Service, Registerable {
 
 					$result = $product_syncer->delete( $products );
 
-					$this->response .= sprintf( '%s synced products deleted from Google.', count( $result->get_products() ) ) . "\n";
-					if ( ! empty( $result->get_errors() ) ) {
-						$this->response .= sprintf( 'There were %s errors:', count( $result->get_errors() ) ) . "\n";
-						foreach ( $result->get_errors() as $invalid_product ) {
-							$this->response .= sprintf( "%s:\n%s", $invalid_product->get_wc_product_id(), implode( "\n", $invalid_product->get_errors() ) ) . "\n";
-						}
-					}
+					$this->response .= self::describe_delete_result( $result );
 				} catch ( ProductSyncerException $exception ) {
 					$this->response = 'Error deleting products from Google: ' . $exception->getMessage();
 				}
@@ -1823,6 +1740,54 @@ class ConnectionTest implements ContainerAwareInterface, Service, Registerable {
 	}
 
 	/**
+	 * Summarise a "Delete All Synced Products" result. Products Google reports as not found
+	 * (e.g. removed with a deleted data source) are listed apart from real errors: the delete
+	 * flow already removed their stale locally stored Google IDs, so they are not failures.
+	 *
+	 * @param BatchProductResponse $result The delete result.
+	 *
+	 * @return string A human-readable summary of the delete.
+	 */
+	private static function describe_delete_result( BatchProductResponse $result ): string {
+		$deleted   = count( $result->get_products() );
+		$summary   = sprintf(
+			1 === $deleted ? '%s synced product deleted from Google.' : '%s synced products deleted from Google.',
+			$deleted
+		) . "\n";
+		$not_found = [];
+		$errors    = [];
+
+		foreach ( $result->get_errors() as $invalid_product ) {
+			if ( $invalid_product->has_error( GoogleProductService::NOT_FOUND_ERROR_REASON ) ) {
+				$not_found[] = sprintf( '%s (%s)', $invalid_product->get_wc_product_id(), $invalid_product->get_google_product_id() );
+			} else {
+				$errors[] = $invalid_product;
+			}
+		}
+
+		if ( ! empty( $not_found ) ) {
+			$missing  = count( $not_found );
+			$summary .= sprintf(
+				1 === $missing
+					? '%s product was missing from Google Merchant Center, its locally stored Google ID was removed: %s'
+					: '%s products were missing from Google Merchant Center, their locally stored Google IDs were removed: %s',
+				$missing,
+				implode( ', ', $not_found )
+			) . "\n";
+		}
+
+		if ( ! empty( $errors ) ) {
+			$failed   = count( $errors );
+			$summary .= sprintf( 1 === $failed ? 'There was %s error:' : 'There were %s errors:', $failed ) . "\n";
+			foreach ( $errors as $invalid_product ) {
+				$summary .= sprintf( "%s:\n%s", $invalid_product->get_wc_product_id(), implode( "\n", $invalid_product->get_errors() ) ) . "\n";
+			}
+		}
+
+		return $summary;
+	}
+
+	/**
 	 * Retrieve an authorization header containing a Jetpack token.
 	 *
 	 * @return string Authorization header.
@@ -1856,42 +1821,6 @@ class ConnectionTest implements ContainerAwareInterface, Service, Registerable {
 		}
 
 		return 'X_JP_Auth ' . join( ' ', $header_pieces );
-	}
-
-	/**
-	 * Flatten a MAPI Product DTO
-	 */
-	private function dump_product( Product $product ): array {
-		$data = [
-			'id'             => $product->get_id(),
-			'offer_id'       => $product->get_offer_id(),
-			'title'          => $product->get_title(),
-			'target_country' => $product->get_target_country(),
-		];
-
-		$status = $product->get_product_status();
-		if ( null !== $status ) {
-			$issues = [];
-			foreach ( $status->get_item_level_issues() as $issue ) {
-				$issues[] = [
-					'code'                 => $issue->get_code(),
-					'description'          => $issue->get_description(),
-					'detail'               => $issue->get_detail(),
-					'documentation'        => $issue->get_documentation(),
-					'resolution'           => $issue->get_resolution(),
-					'severity'             => $issue->get_severity(),
-					'applicable_countries' => $issue->get_applicable_countries(),
-				];
-			}
-
-			$data['product_status'] = [
-				'last_update_date'     => $status->get_last_update_date(),
-				'destination_statuses' => $status->get_destination_statuses(),
-				'item_level_issues'    => $issues,
-			];
-		}
-
-		return $data;
 	}
 
 	/**

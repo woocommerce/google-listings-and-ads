@@ -398,6 +398,15 @@ class WP {
 	}
 
 	/**
+	 * Wrapper of wp_cache_delete.
+	 *
+	 * @param mixed ...$arguments
+	 */
+	public function wp_cache_delete( ...$arguments ) {
+		return wp_cache_delete( ...$arguments );
+	}
+
+	/**
 	 * Get the ID of the current user.
 	 *
 	 * @return int The current user's ID, or 0 if no user is logged in.
@@ -417,6 +426,17 @@ class WP {
 	 */
 	public function get_user_meta( int $user_id, string $key, bool $single = true ) {
 		return get_user_meta( $user_id, $key, $single );
+	}
+
+	/**
+	 * Wrapper of get_users.
+	 *
+	 * @param array $args Query arguments, as accepted by WP_User_Query.
+	 *
+	 * @return array
+	 */
+	public function get_users( array $args = [] ): array {
+		return get_users( $args );
 	}
 
 	/**
