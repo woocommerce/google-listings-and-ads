@@ -109,7 +109,7 @@ const ProductsReport = ( { hasPaidSource } ) => {
 				loaded={ loaded }
 				intervals={ intervals }
 			/>
-			<PartialDataNotice truncated={ truncated } />
+			{ truncated && <PartialDataNotice /> }
 			<CompareProductsTableCard
 				trackEventReportId={ trackEventId }
 				metrics={ metrics }

@@ -5,24 +5,15 @@ import { __ } from '@wordpress/i18n';
 import { Notice } from '@wordpress/components';
 
 /**
- * Shows a warning {@link Notice} when the Google Ads report data is partial,
- * so merchants don't read incomplete numbers as the full picture.
+ * Warning {@link Notice} that the Google Ads report data is partial, so merchants
+ * don't read incomplete numbers as the full picture. Callers render it only when
+ * the report data is truncated.
  *
- * @param {Object} props React props.
- * @param {boolean} [props.truncated=false] Whether the report data is partial.
- * @return {JSX.Element|null} The notice, or `null` when the data is complete.
+ * @return {JSX.Element} The notice.
  */
-const PartialDataNotice = ( { truncated = false } ) => {
-	if ( ! truncated ) {
-		return null;
-	}
-
+const PartialDataNotice = () => {
 	return (
-		<Notice
-			className="gla-reports-partial-data-notice"
-			status="warning"
-			isDismissible={ false }
-		>
+		<Notice status="warning" isDismissible={ false }>
 			{ __(
 				'Some Google Ads data for this date range couldn’t be loaded because the report is too large, so parts of this page may be incomplete.',
 				'google-listings-and-ads'

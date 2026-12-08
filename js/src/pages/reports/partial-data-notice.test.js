@@ -1,7 +1,8 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { render, within } from '@testing-library/react';
+import '@testing-library/jest-dom';
 
 /**
  * Internal dependencies
@@ -9,26 +10,14 @@ import { render } from '@testing-library/react';
 import PartialDataNotice from './partial-data-notice';
 
 describe( 'PartialDataNotice', () => {
-	it( 'renders the notice when the report data is truncated', () => {
-		const { container } = render( <PartialDataNotice truncated /> );
-		const notice = container.querySelector(
-			'.gla-reports-partial-data-notice'
-		);
+	it( 'renders the partial data warning', () => {
+		const { container } = render( <PartialDataNotice /> );
 
-		expect( notice ).not.toBeNull();
-		expect( notice.textContent ).toContain(
-			'parts of this page may be incomplete'
-		);
+		// Scoped to the container: Notice also speaks its text into an a11y region on the body.
+		expect(
+			within( container ).getByText(
+				/parts of this page may be incomplete/
+			)
+		).toBeInTheDocument();
 	} );
-
-	it.each( [ false, undefined, null ] )(
-		'renders nothing when truncated is %s',
-		( truncated ) => {
-			const { container } = render(
-				<PartialDataNotice truncated={ truncated } />
-			);
-
-			expect( container.firstChild ).toBeNull();
-		}
-	);
 } );

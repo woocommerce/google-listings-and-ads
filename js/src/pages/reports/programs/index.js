@@ -121,7 +121,7 @@ const ProgramsReport = () => {
 				loaded={ loaded }
 				intervals={ intervals }
 			/>
-			<PartialDataNotice truncated={ truncated } />
+			{ truncated && <PartialDataNotice /> }
 			<CompareProgramsTableCard
 				trackEventReportId={ trackEventId }
 				isLoading={ ! loaded }
