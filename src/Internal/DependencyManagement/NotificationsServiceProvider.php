@@ -46,7 +46,6 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeMana
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductImageSizeAudit;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
-
 use wpdb;
 
 defined( 'ABSPATH' ) || exit;
