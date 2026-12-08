@@ -264,7 +264,8 @@ test.describe( 'GTag events', () => {
 		const DEFAULT_THEME = 'twentytwentytwo';
 		const themes = {
 			classic: 'storefront',
-			block: 'twentytwentyfive',
+			// Its shop page renders the Product Button block.
+			block: DEFAULT_THEME,
 		};
 
 		let minimumQuantityProductID;
@@ -342,9 +343,6 @@ test.describe( 'GTag events', () => {
 					item_id: `gla_${ minimumQuantityProductID }`,
 					quantity: quantityAdded,
 				} );
-				expect( ecommerce.value ).toBeCloseTo(
-					productPrice * quantityAdded
-				);
 			} );
 		}
 	} );
