@@ -20,6 +20,7 @@ import {
 	GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS,
 } from '~/constants';
 import { handleApiError } from '~/utils/handleError';
+import { logError } from '~/utils/console';
 import { adaptAdsCampaign, adaptGenAIAssets } from './adapters';
 import { isWCIos, isWCAndroid } from '~/utils/isMobileApp';
 import { convertKeysFromSnakeCaseToCamelCase } from './utils';
@@ -1438,6 +1439,28 @@ export function receiveCYOIncentives( cyoIncentives ) {
 	};
 }
 
+/**
+ * Applies an Ads credit offer to the connected Google Ads account, then marks it as applied,
+ * so the offer picker hides without fetching the incentives again.
+ *
+ * Errors aren't handled here, so the caller decides how to handle a failed apply.
+ *
+ * @param {string} id The ID of the Ads credit offer to apply.
+ * @return {Object} Redux action with type `TYPES.APPLY_CYO_INCENTIVE`.
+ * @throws Will throw an error if the request failed.
+ */
+export function* applyCYOIncentive( id ) {
+	yield apiFetch( {
+		path: `${ API_NAMESPACE }/ads/incentives`,
+		method: 'POST',
+		data: { id },
+	} );
+
+	return {
+		type: TYPES.APPLY_CYO_INCENTIVE,
+	};
+}
+
 export function* receiveGenAIMediaAssets( url, data, assetType ) {
 	if ( ! data?.items ) {
 		return {
@@ -1453,6 +1476,26 @@ export function* receiveGenAIMediaAssets( url, data, assetType ) {
 		url,
 		assetType,
 		data: adaptGenAIAssets( data.items, 'temporary_image_url', assetType ),
+	};
+}
+
+/**
+ * Replaces one media asset's URL in place for a given final URL and asset type — used by the
+ * recontext (edit-with-prompt) flow, which regenerates a single image rather than adding one.
+ *
+ * @param {string} url The final URL the assets are keyed by.
+ * @param {string} assetType The asset type / aspect ratio, e.g. 'marketing_image'.
+ * @param {string} sourceUrl The `temporary_image_url` of the image being replaced.
+ * @param {string} newUrl The `temporary_image_url` of the newly generated image.
+ * @return {Object} Redux action with type `TYPES.REPLACE_GEN_AI_MEDIA_ASSET`.
+ */
+export function* replaceGenAIMediaAsset( url, assetType, sourceUrl, newUrl ) {
+	return {
+		type: TYPES.REPLACE_GEN_AI_MEDIA_ASSET,
+		url,
+		assetType,
+		sourceUrl,
+		newUrl,
 	};
 }
 
@@ -1539,6 +1582,30 @@ export function* fetchGoogleSearchConsoleAccount() {
 }
 
 /**
+ * Fetch the connection state of the Google Search Console account again, keeping the stored state
+ * when the request fails. A failed re-check says nothing about the connection itself, so unlike
+ * `fetchGoogleSearchConsoleAccount` it only logs the error, with no notice and no fallback to a
+ * disconnected state.
+ *
+ * @return {Object|undefined} Action object to receive the Google Search Console account connection data, or nothing when the request failed.
+ */
+export function* refreshGoogleSearchConsoleAccount() {
+	try {
+		const response = yield apiFetch( {
+			path: `${ API_NAMESPACE }/search-console/connection`,
+		} );
+
+		return {
+			type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_SEARCH_CONSOLE,
+			account: response,
+		};
+	} catch ( error ) {
+		logError( error );
+		return undefined;
+	}
+}
+
+/**
  * Fetch the candidate Google Search Console properties the merchant can choose between to
  * complete the connection. A read-only listing, separate from the connection status itself.
  *
@@ -1591,6 +1658,115 @@ export function* disconnectYouTubeAccount() {
 			error,
 			__(
 				'Unable to disconnect your YouTube account.',
+				'google-listings-and-ads'
+			)
+		);
+		throw error;
+	}
+}
+
+/**
+ * Fetch the connection state of the Google Tag Manager account.
+ *
+ * @return {Object} Action object to receive the Google Tag Manager account connection data.
+ */
+export function* fetchGoogleTagManagerAccount() {
+	try {
+		const response = yield apiFetch( {
+			path: `${ API_NAMESPACE }/tag-manager/connection`,
+		} );
+
+		return {
+			type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_TAG_MANAGER,
+			account: response,
+		};
+	} catch ( error ) {
+		handleApiError(
+			error,
+			__(
+				'There was an error loading Google Tag Manager account info.',
+				'google-listings-and-ads'
+			)
+		);
+	}
+}
+
+/**
+ * Fetch the Google Tag Manager accounts available to the connected Google user.
+ *
+ * @return {Object} Action object to receive the list of candidate accounts.
+ */
+export function* fetchExistingGoogleTagManagerAccounts() {
+	try {
+		const response = yield apiFetch( {
+			path: `${ API_NAMESPACE }/tag-manager/accounts`,
+		} );
+
+		return {
+			type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_TAG_MANAGER_EXISTING,
+			accounts: response,
+		};
+	} catch ( error ) {
+		handleApiError(
+			error,
+			__(
+				'There was an error getting your Google Tag Manager accounts.',
+				'google-listings-and-ads'
+			)
+		);
+	}
+}
+
+/**
+ * Fetch the containers belonging to the connected Google Tag Manager account.
+ *
+ * @return {Object} Action object to receive the list of candidate GTM containers.
+ */
+export function* fetchGoogleTagManagerContainers() {
+	try {
+		const response = yield apiFetch( {
+			path: `${ API_NAMESPACE }/tag-manager/containers`,
+		} );
+
+		return {
+			type: TYPES.RECEIVE_GOOGLE_TAG_MANAGER_CONTAINERS,
+			containers: response,
+		};
+	} catch ( error ) {
+		handleApiError(
+			error,
+			__(
+				'There was an error getting your Google Tag Manager containers.',
+				'google-listings-and-ads'
+			)
+		);
+	}
+}
+
+/**
+ * Disconnect the connected Google Tag Manager account, then reload the Google Ads connection,
+ * which reports whether the plugin adds its own Google Ads tag.
+ *
+ * @throws Will throw an error if the request failed.
+ */
+export function* disconnectGoogleTagManagerAccount() {
+	try {
+		yield apiFetch( {
+			path: `${ API_NAMESPACE }/tag-manager/connection`,
+			method: 'DELETE',
+		} );
+
+		yield fetchGoogleAdsAccount();
+
+		return {
+			type: TYPES.DISCONNECT_ACCOUNTS_GOOGLE_TAG_MANAGER,
+			invalidateRelatedState: true,
+		};
+	} catch ( error ) {
+		handleApiError(
+			error,
+			__(
+				'Unable to disconnect your Google Tag Manager account.',
 				'google-listings-and-ads'
 			)
 		);

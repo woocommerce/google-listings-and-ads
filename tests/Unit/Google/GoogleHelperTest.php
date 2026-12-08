@@ -49,6 +49,35 @@ class GoogleHelperTest extends UnitTest {
 		$this->assertContains( 'US', $supported );
 	}
 
+	/**
+	 * @dataProvider data_provider_newly_supported_eu_countries
+	 *
+	 * @param string $country_code Country code.
+	 * @param int    $country_id Google location ID.
+	 */
+	public function test_newly_supported_eu_country( string $country_code, int $country_id ) {
+		$supported = $this->google_helper->get_mc_supported_countries_currencies();
+
+		$this->assertArrayHasKey( $country_code, $supported );
+		$this->assertSame( 'EUR', $supported[ $country_code ] );
+		$this->assertTrue( $this->google_helper->is_country_supported( $country_code ) );
+		$this->assertSame( $country_id, $this->google_helper->find_country_id_by_code( $country_code ) );
+		$this->assertSame( $country_code, $this->google_helper->find_country_code_by_id( $country_id ) );
+	}
+
+	public function data_provider_newly_supported_eu_countries(): array {
+		return [
+			'Bulgaria'   => [ 'BG', 2100 ],
+			'Cyprus'     => [ 'CY', 2196 ],
+			'Estonia'    => [ 'EE', 2233 ],
+			'Latvia'     => [ 'LV', 2428 ],
+			'Lithuania'  => [ 'LT', 2440 ],
+			'Luxembourg' => [ 'LU', 2442 ],
+			'Malta'      => [ 'MT', 2470 ],
+			'Slovenia'   => [ 'SI', 2705 ],
+		];
+	}
+
 	public function test_get_mc_promotion_supported_countries() {
 		$supported = $this->google_helper->get_mc_promotion_supported_countries();
 		$this->assertNotEmpty( $supported );
@@ -80,6 +109,19 @@ class GoogleHelperTest extends UnitTest {
 
 	public function test_resolve_mc_content_language_falls_back_to_en_for_empty_locale() {
 		$this->assertSame( 'en', GoogleHelper::resolve_mc_content_language( '' ) );
+	}
+
+	public function test_find_mc_content_language_resolves_supported_codes() {
+		$this->assertSame( 'pt', GoogleHelper::find_mc_content_language( 'pt-pt' ) );
+		$this->assertSame( 'zh', GoogleHelper::find_mc_content_language( 'zh-hant' ) );
+		$this->assertSame( 'nb', GoogleHelper::find_mc_content_language( 'nb' ) );
+		$this->assertSame( 'fr', GoogleHelper::find_mc_content_language( 'FR_be' ) );
+	}
+
+	public function test_find_mc_content_language_returns_null_when_unsupported() {
+		$this->assertNull( GoogleHelper::find_mc_content_language( 'bg' ) );
+		$this->assertNull( GoogleHelper::find_mc_content_language( 'sr-latn' ) );
+		$this->assertNull( GoogleHelper::find_mc_content_language( '' ) );
 	}
 
 	public function test_is_country_supported() {

@@ -117,6 +117,50 @@
  */
 
 /**
+ * The plugin's own Google Ads tag, as reported by the Google Ads connection (`conversion_tag`).
+ *
+ * @typedef {Object} GoogleAdsConversionTag
+ * @property {string|null} id The tag ID (`AW-XXXXXXXXX` format), or `null` when there's none.
+ * @property {boolean} enabled Whether the plugin adds the tag. `false` while the connected Google Tag
+ *   Manager container has its own Google Ads tag.
+ */
+
+/**
+ * @typedef {Object} GoogleTagManagerAccount
+ * @property {string} id Account ID.
+ * @property {string} name Account name.
+ */
+
+/**
+ * @typedef {Object} GoogleTagManagerContainer
+ * @property {string} id Internal container ID, used to select/identify the container.
+ * @property {string} publicId Merchant-facing container ID (`GTM-XXXXXXX` format) — this is what
+ *   the UI displays, not `id`.
+ * @property {string} name Container name.
+ */
+
+/**
+ * @typedef {Object} GoogleTagManagerConnection
+ * @property {'connected'|'disconnected'|'incomplete'} status Connection status — matches
+ *   `GOOGLE_TAG_MANAGER_ACCOUNT_STATUS` exactly.
+ * @property {boolean|null} canCreateContainer Whether a container can be created: the granted scopes
+ *   allow it, and Tag Manager hasn't refused it for the selected account. `null` unless the status is `incomplete`.
+ * @property {boolean|null} createContainerDenied Whether Tag Manager refused to create a container in the
+ *   selected account, while the granted scopes allow it. `null` unless the status is `incomplete`.
+ * @property {string|null} pendingContainerId The ID of a container that was created but couldn't be
+ *   connected yet. `null` unless the status is `incomplete` and such a container exists.
+ * @property {string|null} id The selected account's ID, once one has been chosen.
+ * @property {string|null} name The selected account's name, once one has been chosen.
+ * @property {string|null} containerId The selected container's ID, once one has been chosen.
+ * @property {string|null} containerName The selected container's name, once one has been chosen.
+ * @property {string|null} containerPublicId The selected container's merchant-facing ID
+ *   (`GTM-XXXXXXX` format), once one has been chosen.
+ * @property {boolean|null} adsConversionConflict Whether the container's published version contains an
+ *   active Google Ads conversion tag, as of the last completed check, once a container has been chosen.
+ * @property {boolean} injectionFailed Whether the connected container has no public ID, so its snippet can't be injected.
+ */
+
+/**
  * A candidate Search Console property, as returned by `GET search-console/properties`.
  *
  * @typedef {Object} GoogleSearchConsoleProperty
@@ -146,6 +190,9 @@
  *   only on that one transitioning call and absent on every call after, once `property` is
  *   already stored. Not present when the merchant had to explicitly choose or create a property
  *   themselves via `POST search-console/properties` — only on backend-driven auto-resolution.
+ * @property {boolean} [needs_verification] Whether action is needed only because the connected
+ *   account isn't a verified owner of the selected property yet, which still exists. Only present,
+ *   as `true`, when `status` is `'action-needed'`.
  */
 
 /**

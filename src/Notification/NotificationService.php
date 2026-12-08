@@ -8,10 +8,13 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Registerable;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\RefreshNotificationEvaluators;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
+use Throwable;
 use WP_User;
 
 defined( 'ABSPATH' ) || exit;
@@ -56,12 +59,19 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	protected $wp;
 
 	/**
+	 * @var JobRepository
+	 */
+	protected $job_repository;
+
+	/**
 	 * NotificationService constructor.
 	 *
-	 * @param WP $wp
+	 * @param WP            $wp
+	 * @param JobRepository $job_repository
 	 */
-	public function __construct( WP $wp ) {
-		$this->wp = $wp;
+	public function __construct( WP $wp, JobRepository $job_repository ) {
+		$this->wp             = $wp;
+		$this->job_repository = $job_repository;
 	}
 
 	/**
@@ -69,10 +79,30 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	 */
 	public function register(): void {
 		add_action( 'wp_login', [ $this, 'clear_login_scoped_dismissals' ], 10, 2 );
+
+		foreach ( $this->get_evaluators() as $evaluator ) {
+			if ( ! $evaluator instanceof ResettableNotificationEvaluatorInterface ) {
+				continue;
+			}
+
+			$id = $evaluator->get_id();
+
+			foreach ( $evaluator->get_reset_hooks() as $hook ) {
+				add_action(
+					$hook,
+					function () use ( $id ): void {
+						$this->reset( $id );
+					}
+				);
+			}
+		}
 	}
 
 	/**
 	 * Get the notifications that should currently be shown, ordered by priority (ascending).
+	 *
+	 * Cached evaluators report their stored result; when any of them is stale, one background
+	 * refresh is scheduled instead of evaluating it during this request.
 	 *
 	 * @return array[] List of [ 'id' => string, 'triggered_at' => int ] entries.
 	 */
@@ -86,6 +116,7 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 		$site_state         = $this->get_site_state();
 		$user_state_changed = false;
 		$site_state_changed = false;
+		$needs_refresh      = false;
 		$notifications      = [];
 
 		foreach ( $evaluators as $evaluator ) {
@@ -103,7 +134,19 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 				continue;
 			}
 
-			if ( ! $evaluator->should_show() ) {
+			if ( $evaluator instanceof CachedNotificationEvaluatorInterface && $evaluator->needs_refresh() ) {
+				$needs_refresh = true;
+			}
+
+			// A notification is optional, so failing to evaluate one must never break the admin page.
+			try {
+				$should_show = $evaluator->should_show();
+			} catch ( Throwable $e ) {
+				do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
+				$should_show = false;
+			}
+
+			if ( ! $should_show ) {
 				unset( $state );
 				continue;
 			}
@@ -135,7 +178,70 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 			$this->save_site_state( $site_state );
 		}
 
+		if ( $needs_refresh ) {
+			$this->job_repository->get( RefreshNotificationEvaluators::class )->schedule();
+		}
+
 		return $notifications;
+	}
+
+	/**
+	 * Recalculate the stored result of every cached evaluator that is missing or stale.
+	 *
+	 * Runs in the background job, where there is no current user, so it does no capability
+	 * check. A failing evaluator is reported and skipped so the others are still refreshed.
+	 *
+	 * @since 3.11.0
+	 *
+	 * @return void
+	 */
+	public function refresh_stale_evaluators(): void {
+		foreach ( $this->get_evaluators() as $evaluator ) {
+			if ( ! $evaluator instanceof CachedNotificationEvaluatorInterface || ! $evaluator->needs_refresh() ) {
+				continue;
+			}
+
+			try {
+				$evaluator->refresh();
+			} catch ( Throwable $e ) {
+				do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
+			}
+		}
+	}
+
+	/**
+	 * Replace every cached result with a hidden, stale placeholder, so each notification is
+	 * recalculated.
+	 *
+	 * Called when a Google account is disconnected. Invalidating would keep the stale result
+	 * visible until the background refresh runs, so the placeholder hides the notification right
+	 * away and the next get_notifications() call schedules a refresh. It is stored rather than
+	 * deleted so a refresh already running when the disconnect lands keeps it stale: deleting it
+	 * would let that refresh write back the pre-disconnect result as fresh.
+	 * Evaluators that keep their own cached data clear it too.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return void
+	 */
+	public function clear_cached_results(): void {
+		foreach ( $this->get_evaluators() as $evaluator ) {
+			if ( $evaluator instanceof CachedNotificationEvaluatorInterface ) {
+				set_transient(
+					NotificationCacheKeys::for_site( $evaluator->get_id() ),
+					[
+						'value'          => 0,
+						'computed_at'    => 0,
+						'invalidated_at' => time(),
+					],
+					CachedNotificationEvaluatorInterface::CACHE_EXPIRATION
+				);
+			}
+
+			if ( $evaluator instanceof ClearableNotificationEvaluatorInterface ) {
+				$evaluator->clear_cached_result();
+			}
+		}
 	}
 
 	/**
@@ -186,6 +292,53 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 			$this->save_site_state( $state );
 		} else {
 			$this->save_user_state( $state );
+		}
+	}
+
+	/**
+	 * Clear a notification's stored state for every user, or for the site when it's site-scoped,
+	 * so it shows again as a new notification the next time its condition is met.
+	 *
+	 * @param string $id The notification ID to reset.
+	 *
+	 * @return void
+	 */
+	public function reset( string $id ): void {
+		$evaluator = $this->find_evaluator( $id );
+		if ( null === $evaluator ) {
+			return;
+		}
+
+		if ( $evaluator instanceof SiteScopedNotificationEvaluatorInterface ) {
+			$state = $this->get_site_state();
+
+			if ( isset( $state[ $id ] ) ) {
+				unset( $state[ $id ] );
+				$this->save_site_state( $state );
+			}
+
+			return;
+		}
+
+		$user_ids = $this->wp->get_users(
+			[
+				// Network-wide: the state is stored in user meta, which isn't scoped to one site, and a
+				// user holding it isn't necessarily a member of the current site under multisite.
+				'blog_id'  => 0,
+				'meta_key' => self::STATE_META_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'fields'   => 'ID',
+			]
+		);
+
+		foreach ( $user_ids as $user_id ) {
+			$state = $this->get_state_for_user( (int) $user_id );
+
+			if ( ! isset( $state[ $id ] ) ) {
+				continue;
+			}
+
+			unset( $state[ $id ] );
+			$this->save_state_for_user( (int) $user_id, $state );
 		}
 	}
 

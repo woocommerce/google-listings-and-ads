@@ -76,6 +76,12 @@ class GoogleHelper implements Service {
 			'currency' => 'BRL',
 			'id'       => 2076,
 		],
+		// Bulgaria
+		'BG' => [
+			'code'     => 'BG',
+			'currency' => 'EUR',
+			'id'       => 2100,
+		],
 		// Cambodia
 		'KH' => [
 			'code'     => 'KH',
@@ -124,6 +130,12 @@ class GoogleHelper implements Service {
 			'currency' => 'EUR',
 			'id'       => 2191,
 		],
+		// Cyprus
+		'CY' => [
+			'code'     => 'CY',
+			'currency' => 'EUR',
+			'id'       => 2196,
+		],
 		// Czechia
 		'CZ' => [
 			'code'     => 'CZ',
@@ -159,6 +171,12 @@ class GoogleHelper implements Service {
 			'code'     => 'SV',
 			'currency' => 'USD',
 			'id'       => 2222,
+		],
+		// Estonia
+		'EE' => [
+			'code'     => 'EE',
+			'currency' => 'EUR',
+			'id'       => 2233,
 		],
 		// Ethiopia
 		'ET' => [
@@ -280,11 +298,29 @@ class GoogleHelper implements Service {
 			'currency' => 'KWD',
 			'id'       => 2414,
 		],
+		// Latvia
+		'LV' => [
+			'code'     => 'LV',
+			'currency' => 'EUR',
+			'id'       => 2428,
+		],
 		// Lebanon
 		'LB' => [
 			'code'     => 'LB',
 			'currency' => 'LBP',
 			'id'       => 2422,
+		],
+		// Lithuania
+		'LT' => [
+			'code'     => 'LT',
+			'currency' => 'EUR',
+			'id'       => 2440,
+		],
+		// Luxembourg
+		'LU' => [
+			'code'     => 'LU',
+			'currency' => 'EUR',
+			'id'       => 2442,
 		],
 		// Madagascar
 		'MG' => [
@@ -297,6 +333,12 @@ class GoogleHelper implements Service {
 			'code'     => 'MY',
 			'currency' => 'MYR',
 			'id'       => 2458,
+		],
+		// Malta
+		'MT' => [
+			'code'     => 'MT',
+			'currency' => 'EUR',
+			'id'       => 2470,
 		],
 		// Mauritius
 		'MU' => [
@@ -453,6 +495,12 @@ class GoogleHelper implements Service {
 			'code'     => 'SK',
 			'currency' => 'EUR',
 			'id'       => 2703,
+		],
+		// Slovenia
+		'SI' => [
+			'code'     => 'SI',
+			'currency' => 'EUR',
+			'id'       => 2705,
 		],
 		// South Africa
 		'ZA' => [
@@ -1307,9 +1355,23 @@ class GoogleHelper implements Service {
 	 * @return string
 	 */
 	public static function resolve_mc_content_language( string $language ): string {
+		return self::find_mc_content_language( $language ) ?? 'en';
+	}
+
+	/**
+	 * Find the Merchant Center content language a language code or locale resolves to:
+	 * the lowercased first two letters when that code is supported, or null otherwise.
+	 * Unlike resolve_mc_content_language(), an unsupported code does not fall back to 'en',
+	 * so callers can tell supported codes apart from unsupported ones.
+	 *
+	 * @param string $language Language code or locale, for example 'fr', 'fr_BE' or 'zh-hant'.
+	 *
+	 * @return string|null
+	 */
+	public static function find_mc_content_language( string $language ): ?string {
 		$language = strtolower( substr( $language, 0, 2 ) );
 
-		return self::is_mc_supported_language( $language ) ? $language : 'en';
+		return self::is_mc_supported_language( $language ) ? $language : null;
 	}
 
 	/**

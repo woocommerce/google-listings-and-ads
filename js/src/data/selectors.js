@@ -22,6 +22,9 @@ import {
  * @typedef {import('~/data/actions').CountryCode} CountryCode
  * @typedef {import('~/data/types.js').GeneralState} GeneralState
  * @typedef {import('~/data/types.js').AssetEntityGroup} AssetEntityGroup
+ * @typedef {import('~/data/types.js').GoogleTagManagerConnection} GoogleTagManagerConnection
+ * @typedef {import('~/data/types.js').GoogleTagManagerAccount} GoogleTagManagerAccount
+ * @typedef {import('~/data/types.js').GoogleTagManagerContainer} GoogleTagManagerContainer
  * @typedef {import('~/data/types.js').GoogleSearchConsoleAccount} GoogleSearchConsoleAccount
  * @typedef {import('~/data/types.js').GoogleSearchConsolePropertyCandidate} GoogleSearchConsolePropertyCandidate
  * @typedef {import('~/data/types.js').GoogleSearchConsoleQueriesReport} GoogleSearchConsoleQueriesReport
@@ -130,6 +133,32 @@ export const getExistingGoogleAdsAccounts = ( state ) => {
 
 export const getYouTubeAccount = ( state ) => {
 	return state.mc.accounts.youtube;
+};
+
+/**
+ * @param {Object} state The root state.
+ * @return {GoogleTagManagerConnection|null} The Google Tag Manager connection state. Returns `null` before the data has been fetched.
+ */
+export const getGoogleTagManagerAccount = ( state ) => {
+	return state.accounts.google_tag_manager;
+};
+
+/**
+ * @param {Object} state The root state.
+ * @return {GoogleTagManagerAccount[]|null} The Google Tag Manager accounts available to the
+ *   connected Google user. Returns `null` before the data has been fetched.
+ */
+export const getExistingGoogleTagManagerAccounts = ( state ) => {
+	return state.accounts.existing_google_tag_manager;
+};
+
+/**
+ * @param {Object} state The root state.
+ * @return {GoogleTagManagerContainer[]|null} The containers belonging to the connected
+ *   Google Tag Manager account. Returns `null` before the data has been fetched.
+ */
+export const getGoogleTagManagerContainers = ( state ) => {
+	return state.google_tag_manager.containers;
 };
 
 /**
@@ -606,6 +635,17 @@ export const getCYOIncentives = ( state ) => {
 };
 
 /**
+ * Retrieves whether an offer was already applied to the connected Google Ads account.
+ * It's returned by the same request as `getCYOIncentives`, so it's only available once that resolves.
+ *
+ * @param {Object} state The state
+ * @return {boolean} Whether an offer was already applied.
+ */
+export const hasAppliedCYOIncentive = ( state ) => {
+	return state.ads.cyo_incentives.has_applied_incentive ?? false;
+};
+
+/**
  * Return the GTIN Migration status.
  *
  * @param {Object} state The state
@@ -770,6 +810,8 @@ export const getMarket = ( state, id ) => {
  * @typedef {Object} MCLanguage
  * @property {string} code BCP 47 language code (e.g. `"en"`).
  * @property {string} label Human-readable language name (e.g. `"English"`).
+ * @property {boolean} supported Whether Google Merchant Center supports the language.
+ * @property {string|null} content_language Merchant Center content language the code resolves to (e.g. `"pt"` for `"pt-pt"`), or null when unsupported.
  */
 
 /**

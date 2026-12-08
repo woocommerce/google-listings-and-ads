@@ -13,9 +13,16 @@ import { getHistory } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
+import useGoogleAccount from '~/hooks/useGoogleAccount';
+import { useAppDispatch } from '~/data';
 import useGoogleMCAccount from '~/hooks/useGoogleMCAccount';
 import useSettings from '~/hooks/useSettings';
-import { FOCUS_ACCOUNT_CARD_PARAM, GOOGLE_SERVICE } from '~/constants';
+import {
+	API_RESPONSE_CODES,
+	FOCUS_ACCOUNT_CARD_PARAM,
+	GOOGLE_SERVICE,
+	glaData,
+} from '~/constants';
 import AppDocumentationLink from '~/components/app-documentation-link';
 import { handleApiError } from '~/utils/handleError';
 import { CONTEXT_MARKETING_OVERVIEW } from '~/utils/tracks';
@@ -28,6 +35,7 @@ import {
 	getWCTrackingSettingsUrl,
 	getOnboardingUrl,
 	getWCCouponsUrl,
+	getReconnectAccountUrl,
 } from '~/utils/urls';
 
 const TERMS_URL =
@@ -67,6 +75,12 @@ const searchConsoleConnectUrl = getAccountsSettingsUrl( {
 const wcTrackingSettingsUrl = getWCTrackingSettingsUrl();
 const onboardingUrl = getOnboardingUrl();
 const wcCouponsUrl = getWCCouponsUrl();
+const reconnectGoogleAccountUrl = getReconnectAccountUrl(
+	API_RESPONSE_CODES.GOOGLE_DISCONNECTED
+);
+const tagManagerConnectUrl = getAccountsSettingsUrl( {
+	[ FOCUS_ACCOUNT_CARD_PARAM ]: GOOGLE_SERVICE.TAG_MANAGER,
+} );
 
 /**
  * Static notification configs — created once at module level, never re-created on render.
@@ -192,23 +206,6 @@ const STATIC_MAP = {
 			},
 		],
 	},
-	'enhanced-conversions-off': {
-		title: __(
-			'Enable Enhanced Conversions for accurate reporting',
-			'google-listings-and-ads'
-		),
-		description: __(
-			'To improve the accuracy of your sales data and attribution, you must enable Enhanced Conversions in your account settings.',
-			'google-listings-and-ads'
-		),
-		actions: [
-			{
-				id: 'enable-feature',
-				href: settingsUrl,
-				children: __( 'Enable Feature', 'google-listings-and-ads' ),
-			},
-		],
-	},
 	'recommendations-available': {
 		title: __(
 			'Improve your Google Ads campaigns',
@@ -246,6 +243,23 @@ const STATIC_MAP = {
 			},
 		],
 	},
+	'tag-manager-available': {
+		title: __(
+			'Manage all your Google tags in one place',
+			'google-listings-and-ads'
+		),
+		description: __(
+			'Connect Google Tag Manager to add and update tracking and marketing tags across your store without editing code.',
+			'google-listings-and-ads'
+		),
+		actions: [
+			{
+				id: 'connect-tag-manager',
+				href: tagManagerConnectUrl,
+				children: __( 'Connect now', 'google-listings-and-ads' ),
+			},
+		],
+	},
 	'search-console-not-connected': {
 		title: __(
 			'Discover how shoppers find you on Google',
@@ -276,7 +290,18 @@ const STATIC_MAP = {
 const useNotificationsSystemMap = () => {
 	const { hasGoogleMCConnection, hasFinishedResolution } =
 		useGoogleMCAccount();
+	const {
+		google,
+		hasFinishedResolution: hasFinishedGoogleAccountResolution,
+	} = useGoogleAccount();
+	const googleAccountEmail = google?.email;
+	// A store that set up Google Ads only has no product sync to mention.
+	const isAdsOnlyStore = ! glaData.mcSetupComplete;
 	const { saveSettings } = useSettings();
+	const {
+		updateEnhancedConversionsStatus,
+		dismissNotification: persistDismissal,
+	} = useAppDispatch();
 	const [ processingNotificationId, setProcessingNotificationId ] =
 		useState( null );
 
@@ -383,8 +408,128 @@ const useNotificationsSystemMap = () => {
 		[ handleNotificationSettingClick ]
 	);
 
+	/**
+	 * Handles the click of the "Enable Feature" CTA in the "Enable Enhanced
+	 * Conversions for accurate reporting" notification. Enables the setting,
+	 * then dismisses the notification and navigates to Settings.
+	 *
+	 * `updateEnhancedConversionsStatus` surfaces its own error notice and
+	 * updates the store on success, so the Settings page reflects the enabled
+	 * state on arrival.
+	 *
+	 * @param {Event} event The click event from the CTA button.
+	 * @param {Function} dismissNotification Dismisses the notification after saving the setting.
+	 */
+	const handleEnhancedConversionsClick = useCallback(
+		async ( event, dismissNotification ) => {
+			event.preventDefault();
+
+			// Read the href before the `await`, see `handleNotificationSettingClick`.
+			// eslint-disable-next-line @wordpress/no-unused-vars-before-return
+			const href = event.currentTarget.getAttribute( 'href' );
+
+			setProcessingNotificationId( 'enhanced-conversions-off' );
+
+			try {
+				await updateEnhancedConversionsStatus( true );
+			} catch {
+				// Error already surfaced by updateEnhancedConversionsStatus;
+				// don't dismiss or navigate.
+				return;
+			} finally {
+				setProcessingNotificationId( null );
+			}
+
+			dismissNotification( 'enhanced-conversions-off' );
+			getHistory().push( href );
+		},
+		[ updateEnhancedConversionsStatus ]
+	);
+
+	/**
+	 * Handles the click of a survey CTA. The link still opens the form in a new
+	 * tab; the click also ends the ask by persisting the dismissal and then
+	 * removing the card locally. If persisting fails, the error has already been
+	 * surfaced by the store action, so the card stays and nothing is thrown.
+	 *
+	 * @param {string} id Notification ID to dismiss.
+	 * @param {Function} dismissNotification Removes the card from the panel (calls `onDismiss`).
+	 */
+	const handleSurveyCtaClick = useCallback(
+		async ( id, dismissNotification ) => {
+			try {
+				await persistDismissal( id );
+			} catch {
+				return;
+			}
+
+			dismissNotification( id );
+		},
+		[ persistDismissal ]
+	);
+
 	const dynamicMap = useMemo( () => {
 		return {
+			'google-account-disconnected': {
+				title: __(
+					'Reconnect your Google account',
+					'google-listings-and-ads'
+				),
+				description: isAdsOnlyStore
+					? __(
+							'Your Google account was disconnected from this store. Campaign management has stopped. Reconnect your Google account to restart it.',
+							'google-listings-and-ads'
+						)
+					: __(
+							'Your Google account was disconnected from this store. Product sync and campaign management have stopped. Reconnect your Google account to restart them.',
+							'google-listings-and-ads'
+						),
+				actions: [
+					{
+						id: 'reconnect-google-account',
+						href: reconnectGoogleAccountUrl,
+						children: __(
+							'Reconnect account',
+							'google-listings-and-ads'
+						),
+					},
+				],
+			},
+			'google-account-no-access': {
+				isReady: hasFinishedGoogleAccountResolution,
+				title: __(
+					"Your Google account doesn't have access",
+					'google-listings-and-ads'
+				),
+				description: createInterpolateElement(
+					isAdsOnlyStore
+						? __(
+								"The Google account connected to this store, <email />, doesn't have access to the store's Google Ads account. Campaign management won't work until you connect a Google account that has access, or disconnect your accounts.",
+								'google-listings-and-ads'
+							)
+						: __(
+								"The Google account connected to this store, <email />, doesn't have access to the store's Google Merchant Center and/or Google Ads account. Product sync and campaign management won't work until you connect a Google account that has access, or disconnect your accounts.",
+								'google-listings-and-ads'
+							),
+					{
+						email: (
+							<strong className="gla-notification__email">
+								{ googleAccountEmail }
+							</strong>
+						),
+					}
+				),
+				actions: [
+					{
+						id: 'reconnect-google-account',
+						href: reconnectGoogleAccountUrl,
+						children: __(
+							'Reconnect account',
+							'google-listings-and-ads'
+						),
+					},
+				],
+			},
 			'google-customer-reviews-collect-reviews': {
 				title: __(
 					'Collect Google Reviews after purchase',
@@ -427,6 +572,30 @@ const useNotificationsSystemMap = () => {
 							processingNotificationId ===
 							'google-customer-reviews-badge-widget',
 						children: __( 'Add widget', 'google-listings-and-ads' ),
+					},
+				],
+			},
+			'enhanced-conversions-off': {
+				title: __(
+					'Enable Enhanced Conversions for accurate reporting',
+					'google-listings-and-ads'
+				),
+				description: __(
+					'To improve the accuracy of your sales data and attribution, you must enable Enhanced Conversions in your account settings.',
+					'google-listings-and-ads'
+				),
+				actions: [
+					{
+						id: 'enable-feature',
+						href: settingsUrl,
+						onClick: handleEnhancedConversionsClick,
+						disabled:
+							processingNotificationId ===
+							'enhanced-conversions-off',
+						children: __(
+							'Enable Feature',
+							'google-listings-and-ads'
+						),
 					},
 				],
 			},
@@ -564,6 +733,60 @@ const useNotificationsSystemMap = () => {
 					},
 				],
 			},
+			'cyo-survey-spend': {
+				title: __(
+					'How did your Google Ads sign-up offer work for you?',
+					'google-listings-and-ads'
+				),
+				description: __(
+					'You may have claimed an introductory offer when launching your campaigns. Take a quick 4-minute survey to help WooCommerce and Google improve future merchant incentives.',
+					'google-listings-and-ads'
+				),
+				actions: [
+					{
+						id: 'share-your-thoughts',
+						href: 'https://forms.gle/RyGfPnPHEshzDvL88',
+						target: '_blank',
+						rel: 'noopener noreferrer',
+						onClick: ( event, dismissNotification ) =>
+							handleSurveyCtaClick(
+								'cyo-survey-spend',
+								dismissNotification
+							),
+						children: __(
+							'Share your thoughts',
+							'google-listings-and-ads'
+						),
+					},
+				],
+			},
+			'cyo-survey-no-spend': {
+				title: __(
+					'Tell us about your Google Ads sign-up offer',
+					'google-listings-and-ads'
+				),
+				description: __(
+					'Even if you haven’t started running ads yet, your feedback matters. Take a quick 2-minute survey to help us improve the setup and offer experience for store owners.',
+					'google-listings-and-ads'
+				),
+				actions: [
+					{
+						id: 'give-quick-feedback',
+						href: 'https://forms.gle/i4qugA7rgm4o4j5K9',
+						target: '_blank',
+						rel: 'noopener noreferrer',
+						onClick: ( event, dismissNotification ) =>
+							handleSurveyCtaClick(
+								'cyo-survey-no-spend',
+								dismissNotification
+							),
+						children: __(
+							'Give quick feedback',
+							'google-listings-and-ads'
+						),
+					},
+				],
+			},
 			'coupons-not-synced': {
 				isReady: hasFinishedResolution,
 				title: __(
@@ -594,9 +817,14 @@ const useNotificationsSystemMap = () => {
 	}, [
 		hasFinishedResolution,
 		hasGoogleMCConnection,
+		hasFinishedGoogleAccountResolution,
+		googleAccountEmail,
+		isAdsOnlyStore,
 		processingNotificationId,
 		handleCollectGoogleCustomerReviewsClick,
 		handleGoogleCustomerReviewsBadgeWidgetClick,
+		handleEnhancedConversionsClick,
+		handleSurveyCtaClick,
 	] );
 
 	return useMemo(

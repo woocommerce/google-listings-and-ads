@@ -5,8 +5,11 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Jobs;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\ActionScheduler\ActionScheduler;
 use Automattic\WooCommerce\GoogleListingsAndAds\ActionScheduler\ActionSchedulerInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchInvalidProductEntry;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductResponse;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ActionSchedulerJobMonitor;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\DeleteAllProducts;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\NonRetryableJobException;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantStatuses;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\BatchProductHelper;
@@ -141,6 +144,27 @@ class DeleteAllProductsTest extends UnitTest {
 			->expects( $this->once() )
 			->method( 'delete' )
 			->with( $filtered_product_list->get() );
+
+		do_action( self::PROCESS_ITEM_HOOK, $filtered_product_list->get_product_ids() );
+	}
+
+	public function test_process_item_fails_without_rescheduling_on_non_retryable_error() {
+		$filtered_product_list = new FilteredProductList( $this->generate_simple_product_mocks_set( 1 ), 1 );
+		$product_id            = $filtered_product_list->get_product_ids()[0];
+
+		$this->product_repository->method( 'find_by_ids' )->willReturn( $filtered_product_list->get() );
+
+		$this->product_syncer->method( 'delete' )
+			->willReturn(
+				new BatchProductResponse(
+					[],
+					[ new BatchInvalidProductEntry( $product_id, "NO~gla_{$product_id}", [ 'invalid' => 'Bad request' ] ) ]
+				)
+			);
+
+		$this->action_scheduler->expects( $this->never() )->method( 'schedule_immediate' );
+
+		$this->expectException( NonRetryableJobException::class );
 
 		do_action( self::PROCESS_ITEM_HOOK, $filtered_product_list->get_product_ids() );
 	}

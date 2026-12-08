@@ -7,7 +7,10 @@ import { setWith, clone, keyBy } from 'lodash';
  * Internal dependencies
  */
 import { generateKeyFromObject } from '~/utils/generateKeyFromObject';
-import { GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS } from '~/constants';
+import {
+	GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS,
+	GOOGLE_TAG_MANAGER_ACCOUNT_STATUS,
+} from '~/constants';
 import TYPES from './action-types';
 
 const DEFAULT_STATE = {
@@ -17,7 +20,12 @@ const DEFAULT_STATE = {
 		adsId: null,
 	},
 	accounts: {
+		google_tag_manager: null,
+		existing_google_tag_manager: null,
 		google_search_console: null,
+	},
+	google_tag_manager: {
+		containers: null,
 	},
 	google_search_console: {
 		properties: null,
@@ -689,6 +697,14 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 			return setIn( state, [ 'ads', 'cyo_incentives' ], cyoIncentives );
 		}
 
+		case TYPES.APPLY_CYO_INCENTIVE: {
+			return setIn(
+				state,
+				[ 'ads', 'cyo_incentives', 'has_applied_incentive' ],
+				true
+			);
+		}
+
 		case TYPES.RECEIVE_GEN_AI_MEDIA_ASSETS: {
 			const { url, data, assetType } = action;
 			const existingMedia = state.gen_ai_assets?.[ url ]?.media ?? {};
@@ -712,6 +728,27 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 				state,
 				[ 'gen_ai_assets', url, 'media' ],
 				updatedMedia
+			);
+		}
+
+		case TYPES.REPLACE_GEN_AI_MEDIA_ASSET: {
+			const { url, assetType, sourceUrl, newUrl } = action;
+			const existingAssets =
+				state.gen_ai_assets?.[ url ]?.media?.[ assetType ] ?? [];
+			const sourceIndex = existingAssets.indexOf( sourceUrl );
+
+			// Source URL isn't in the store for this url/assetType — nothing to swap.
+			if ( sourceIndex === -1 ) {
+				return state;
+			}
+
+			const updatedAssets = [ ...existingAssets ];
+			updatedAssets[ sourceIndex ] = newUrl;
+
+			return setIn(
+				state,
+				[ 'gen_ai_assets', url, 'media', assetType ],
+				updatedAssets
 			);
 		}
 
@@ -767,6 +804,40 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 				'google_search_console.properties',
 				action.properties
 			);
+		}
+
+		case TYPES.RECEIVE_ACCOUNTS_GOOGLE_TAG_MANAGER: {
+			return setIn(
+				state,
+				'accounts.google_tag_manager',
+				action.account
+			);
+		}
+
+		case TYPES.RECEIVE_ACCOUNTS_GOOGLE_TAG_MANAGER_EXISTING: {
+			return setIn(
+				state,
+				'accounts.existing_google_tag_manager',
+				action.accounts
+			);
+		}
+
+		case TYPES.RECEIVE_GOOGLE_TAG_MANAGER_CONTAINERS: {
+			return setIn(
+				state,
+				'google_tag_manager.containers',
+				action.containers
+			);
+		}
+
+		case TYPES.DISCONNECT_ACCOUNTS_GOOGLE_TAG_MANAGER: {
+			return chainState( state )
+				.setIn( 'accounts.google_tag_manager', {
+					status: GOOGLE_TAG_MANAGER_ACCOUNT_STATUS.DISCONNECTED,
+				} )
+				.setIn( 'accounts.existing_google_tag_manager', null )
+				.setIn( 'google_tag_manager.containers', null )
+				.end();
 		}
 
 		case TYPES.RECEIVE_MARKETS: {

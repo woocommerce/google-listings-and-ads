@@ -12,6 +12,7 @@ import {
 	REPORT_SOURCE_PAID,
 	REPORT_SOURCE_FREE,
 	ISSUE_TYPE_ACCOUNT,
+	ISSUE_TYPES,
 } from '~/constants';
 import TYPES from './action-types';
 import { API_NAMESPACE } from './constants';
@@ -46,6 +47,9 @@ import {
 	fetchTargetAudience,
 	fetchMCSetup,
 	fetchYouTubeAccount,
+	fetchGoogleTagManagerAccount,
+	fetchExistingGoogleTagManagerAccounts,
+	fetchGoogleTagManagerContainers,
 	fetchGoogleSearchConsoleAccount,
 	fetchGoogleSearchConsoleProperties,
 	fetchMarkets,
@@ -321,13 +325,17 @@ export function* getMCReviewRequest() {
 
 export function* getMCIssues( query ) {
 	try {
-		const { issue_type: issueType, ...args } = query;
+		const { issue_type: queryIssueType, ...args } = query;
+		const issueType = queryIssueType || ISSUE_TYPE_ACCOUNT;
+
+		// The issue type is used as a REST path segment, so only allow known values.
+		if ( ! ISSUE_TYPES.includes( issueType ) ) {
+			return;
+		}
 
 		const response = yield apiFetch( {
 			path: addQueryArgs(
-				`${ API_NAMESPACE }/mc/issues/${
-					issueType || ISSUE_TYPE_ACCOUNT
-				}`,
+				`${ API_NAMESPACE }/mc/issues/${ issueType }`,
 				args
 			),
 		} );
@@ -954,6 +962,10 @@ export function* getCYOIncentives() {
 	}
 }
 
+getCYOIncentives.shouldInvalidate = ( action ) => {
+	return action.type === TYPES.DISCONNECT_ACCOUNTS_GOOGLE_ADS;
+};
+
 export function* getYouTubeAccount() {
 	yield fetchYouTubeAccount();
 }
@@ -962,6 +974,34 @@ getYouTubeAccount.shouldInvalidate = ( action ) => {
 	return (
 		action.type === TYPES.DISCONNECT_ACCOUNTS_YOUTUBE &&
 		action.invalidateRelatedState
+	);
+};
+
+export function* getGoogleTagManagerAccount() {
+	yield fetchGoogleTagManagerAccount();
+}
+
+export function* getExistingGoogleTagManagerAccounts() {
+	yield fetchExistingGoogleTagManagerAccounts();
+}
+
+getExistingGoogleTagManagerAccounts.shouldInvalidate = ( action ) => {
+	return (
+		action.type === TYPES.DISCONNECT_ACCOUNTS_GOOGLE_TAG_MANAGER &&
+		action.invalidateRelatedState
+	);
+};
+
+export function* getGoogleTagManagerContainers() {
+	yield fetchGoogleTagManagerContainers();
+}
+
+// Containers belong to the currently selected account, so any fresh account payload —
+// from a connect, a manual refresh, or any other re-fetch — must invalidate the cached list too.
+getGoogleTagManagerContainers.shouldInvalidate = ( action ) => {
+	return (
+		getExistingGoogleTagManagerAccounts.shouldInvalidate( action ) ||
+		action.type === TYPES.RECEIVE_ACCOUNTS_GOOGLE_TAG_MANAGER
 	);
 };
 

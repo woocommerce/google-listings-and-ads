@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\Google;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
@@ -42,10 +43,32 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 	 */
 	public function connect( string $return_url, string $login_hint = '' ): string {
 		try {
+			$tag_manager      = $this->get_tag_manager_connection();
+			$tag_manager_data = null === $tag_manager ? [] : $tag_manager->get_connection_data();
+
+			// An account waiting for its container may still need to create one, which takes the edit scope.
+			// The Tag Manager connection asks for it, and falls back to the read scope when it isn't supported.
+			if ( ! empty( $tag_manager_data['account_id'] ) && empty( $tag_manager_data['container_id'] ) ) {
+				$oauth_url = $tag_manager->connect( $return_url, $login_hint );
+				$this->options->update( OptionsInterface::GOOGLE_CONNECTED, true );
+
+				return $oauth_url;
+			}
 
 			$post_body = [ 'returnUrl' => $return_url ];
 			if ( ! empty( $login_hint ) ) {
 				$post_body['loginHint'] = $login_hint;
+			}
+
+			$additional_scopes = $this->get_granted_feature_scopes();
+
+			// Authorizing again must not drop the access a connected container relies on.
+			if ( ! empty( $tag_manager_data['account_id'] ) ) {
+				$additional_scopes[] = TagManagerConnection::SCOPE_TAG_MANAGER;
+			}
+
+			if ( ! empty( $additional_scopes ) ) {
+				$post_body['additionalScopes'] = array_values( array_unique( $additional_scopes ) );
 			}
 
 			/** @var Client $client */
@@ -86,6 +109,7 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 			$result = $client->delete( $this->get_connection_url() );
 
 			$this->options->update( OptionsInterface::GOOGLE_CONNECTED, false );
+			$this->disconnect_tag_manager();
 
 			return $result->getBody()->getContents();
 		} catch ( ClientExceptionInterface $e ) {
@@ -96,6 +120,80 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
 
 			return $e->getMessage();
+		}
+	}
+
+	/**
+	 * Get the feature scopes the shared Google connection currently carries.
+	 *
+	 * A new authorization must request these again, see {@see ScopesInterface}.
+	 *
+	 * @return string[] The granted scopes that a feature adds, or none when there are none or the status can't be read.
+	 */
+	public function get_granted_feature_scopes(): array {
+		$feature_scopes = $this->get_feature_scopes();
+		if ( empty( $feature_scopes ) ) {
+			return [];
+		}
+
+		try {
+			$granted_scopes = $this->get_status()['scope'] ?? [];
+		} catch ( Exception $e ) {
+			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
+
+			return [];
+		}
+
+		return is_array( $granted_scopes ) ? array_values( array_intersect( $feature_scopes, $granted_scopes ) ) : [];
+	}
+
+	/**
+	 * Get the scopes every registered feature adds to the shared Google connection.
+	 *
+	 * @return string[]
+	 */
+	private function get_feature_scopes(): array {
+		if ( ! $this->container->has( ScopesInterface::class ) ) {
+			return [];
+		}
+
+		$scopes = [];
+		foreach ( $this->container->get( ScopesInterface::class ) as $feature ) {
+			$scopes = array_merge( $scopes, $feature->get_scopes() );
+		}
+
+		return array_values( array_unique( $scopes ) );
+	}
+
+	/**
+	 * Get the Tag Manager connection, when it is registered.
+	 *
+	 * @return TagManagerConnection|null
+	 */
+	private function get_tag_manager_connection(): ?TagManagerConnection {
+		try {
+			return $this->container->has( TagManagerConnection::class ) ? $this->container->get( TagManagerConnection::class ) : null;
+		} catch ( Exception $e ) {
+			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
+
+			return null;
+		}
+	}
+
+	/**
+	 * Clear the Tag Manager connection along with the Google account it was made with.
+	 *
+	 * The selected account and container belong to the Google user being disconnected, and Tag Manager
+	 * access is lost with the Google authorization, so keeping them would leave the storefront
+	 * injecting a container that can no longer be managed.
+	 */
+	private function disconnect_tag_manager(): void {
+		try {
+			if ( $this->container->has( TagManagerConnection::class ) ) {
+				$this->container->get( TagManagerConnection::class )->disconnect();
+			}
+		} catch ( Exception $e ) {
+			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
 		}
 	}
 
@@ -140,6 +238,27 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 	 * @throws Exception When a ClientException is caught or the response contains an error.
 	 */
 	public function get_reconnect_status(): array {
+		$status = $this->get_access_status();
+
+		foreach ( [ 'merchant_access', 'ads_access' ] as $key ) {
+			if ( array_key_exists( $key, $status ) ) {
+				$status[ $key ] = true === $status[ $key ] ? 'yes' : 'no';
+			}
+		}
+
+		return $status;
+	}
+
+	/**
+	 * Get the connection status with an access check for each connected MC and Ads account.
+	 *
+	 * Each access value is true with access, false without it, or null when the check
+	 * failed for a reason other than a missing permission.
+	 *
+	 * @return array
+	 * @throws Exception When a ClientException is caught or the response contains an error.
+	 */
+	public function get_access_status(): array {
 		$status = $this->get_status();
 		$email  = $status['email'] ?? '';
 
@@ -153,7 +272,12 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 			$merchant = $this->container->get( Merchant::class );
 
 			$status['merchant_account'] = $merchant_id;
-			$status['merchant_access']  = $merchant->has_access( $email ) ? 'yes' : 'no';
+			$status['merchant_access']  = $merchant->check_access( $email );
+
+			// Confirmed access ends a sync pause started by an earlier rejection.
+			if ( true === $status['merchant_access'] ) {
+				$this->container->get( MerchantAccessCircuitBreaker::class )->reset();
+			}
 		}
 
 		$ads_id = $this->options->get_ads_id();
@@ -162,7 +286,7 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 			$ads = $this->container->get( Ads::class );
 
 			$status['ads_account'] = $ads_id;
-			$status['ads_access']  = $ads->has_access( $email ) ? 'yes' : 'no';
+			$status['ads_access']  = $ads->check_access( $email );
 		}
 
 		return $status;
