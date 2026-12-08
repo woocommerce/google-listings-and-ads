@@ -287,10 +287,9 @@ test.describe( 'GTag events', () => {
 			} ) => {
 				await switchTheme( theme );
 
-				// Before WooCommerce 11.4 the button adds 1, but the Store API raises a new
-				// cart line below the minimum up to it, so from an empty cart the cart would
-				// grow by the minimum anyway. With the product already in the cart, the cart
-				// grows by exactly what the button adds.
+				// The Store API raises a new cart line below the minimum up to it, so from an
+				// empty cart the cart would grow by the minimum whatever the button adds. With
+				// the product already in the cart, it grows by exactly what the button adds.
 				await page.goto(
 					`?add-to-cart=${ minimumQuantityProductID }&quantity=${ MINIMUM_QUANTITY }`
 				);
@@ -323,6 +322,8 @@ test.describe( 'GTag events', () => {
 					.toBeGreaterThan( quantityBefore );
 				const quantityAdded =
 					( await getCartQuantity() ) - quantityBefore;
+				// The fixture makes the button add the minimum on every WooCommerce version.
+				expect( quantityAdded ).toBe( MINIMUM_QUANTITY );
 
 				const params = await getDataLayerEventParams(
 					page,

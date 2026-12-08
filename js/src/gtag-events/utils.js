@@ -203,6 +203,10 @@ export const getLoopAddToCartQuantity = ( button ) => {
 
 	const context = button.closest( '[data-wp-context]' )?.dataset.wpContext;
 
+	if ( ! context ) {
+		return 1;
+	}
+
 	try {
 		const fromContext = parseInt( JSON.parse( context ).quantityToAdd, 10 );
 
