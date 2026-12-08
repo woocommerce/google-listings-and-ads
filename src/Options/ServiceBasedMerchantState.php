@@ -89,17 +89,18 @@ class ServiceBasedMerchantState implements Service, OptionsAwareInterface {
 	/**
 	 * Check if the store has at least one physical product that requires shipping.
 	 *
-	 * A batch that repeats the previous one means another extension is overriding the pagination
-	 * arguments of the query, so the catalog cannot be scanned completely. The loop stops instead
-	 * of running forever, and the store is treated as having physical products, because an
-	 * incomplete scan must not classify the store as service-based.
+	 * A batch that contains no product the scan has not seen before means another extension
+	 * is overriding the pagination or ordering arguments of the query, so the catalog cannot be
+	 * scanned completely. The loop stops instead of running forever, and the store is treated as
+	 * having physical products, because an incomplete scan must not classify the store as
+	 * service-based.
 	 *
 	 * @return bool True if at least one physical product requiring shipping is found, or if the
 	 *              catalog could not be scanned completely. False otherwise.
 	 */
 	public function has_physical_products(): bool {
-		$offset         = 0;
-		$previous_batch = null;
+		$offset   = 0;
+		$seen_ids = [];
 
 		do {
 			$products = wc_get_products(
@@ -110,27 +111,32 @@ class ServiceBasedMerchantState implements Service, OptionsAwareInterface {
 				]
 			);
 
-			$product_ids = [];
-			foreach ( $products as $product ) {
-				$product_ids[] = $product->get_id();
-			}
-
-			if ( $product_ids === $previous_batch ) {
-				// The scan cannot complete, so do not conclude that the store is service-based.
-				return true;
-			}
-
-			$previous_batch = $product_ids;
+			$has_new_products = false;
 
 			foreach ( $products as $product ) {
+				$product_id = $product->get_id();
+
+				if ( isset( $seen_ids[ $product_id ] ) ) {
+					continue;
+				}
+
+				$seen_ids[ $product_id ] = true;
+				$has_new_products        = true;
+
 				if ( $product->needs_shipping() ) {
 					return true;
 				}
 			}
 
-			$offset        += self::BATCH_SIZE;
 			$products_count = count( $products );
-		} while ( $products_count === self::BATCH_SIZE );
+
+			if ( $products_count > 0 && ! $has_new_products ) {
+				// The scan cannot complete, so do not conclude that the store is service-based.
+				return true;
+			}
+
+			$offset += self::BATCH_SIZE;
+		} while ( self::BATCH_SIZE === $products_count );
 
 		return false;
 	}

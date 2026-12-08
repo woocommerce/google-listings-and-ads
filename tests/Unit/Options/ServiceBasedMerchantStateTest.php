@@ -280,6 +280,43 @@ class ServiceBasedMerchantStateTest extends ContainerAwareUnitTest {
 		}
 	}
 
+	public function test_has_physical_products_stops_when_the_query_cycles_between_batches() {
+		$products = [];
+
+		// Enough products for two full batches, none of them reporting that they need shipping.
+		for ( $i = 0; $i < 201; $i++ ) {
+			$products[] = WC_Helper_Product::create_simple_product();
+		}
+
+		$queries          = 0;
+		$alternate_offset = function ( $args ) use ( &$queries ) {
+			// Batches cycle A, B, A, B... so no batch ever equals the one right before it.
+			$args['offset'] = ( 0 === $queries % 2 ) ? 0 : 100;
+			++$queries;
+
+			return $args;
+		};
+
+		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $alternate_offset );
+		add_filter( 'woocommerce_product_needs_shipping', '__return_false' );
+
+		$result = $this->service_based_merchant_state->has_physical_products();
+
+		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $alternate_offset );
+		remove_filter( 'woocommerce_product_needs_shipping', '__return_false' );
+
+		// The third batch brings no product that was not seen already, so the loop must end there.
+		$this->assertSame( 3, $queries );
+
+		// The scan could not complete, so the store must not be classified as service-based.
+		$this->assertTrue( $result );
+
+		// Cleanup
+		foreach ( $products as $product ) {
+			$product->delete( true );
+		}
+	}
+
 	public function test_has_physical_products_returns_true_when_the_scan_cannot_reach_the_physical_product() {
 		$products = [];
 
