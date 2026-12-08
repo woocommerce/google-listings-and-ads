@@ -20,6 +20,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection as GoogleC
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountShippingSettingsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiProductInputsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Merchant;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantAccessCircuitBreaker;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantMetrics;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ScopesInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Settings as GoogleSettings;
@@ -205,6 +206,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		PolicyComplianceCheck::class           => true,
 		ContactInformation::class              => true,
 		MerchantCenterService::class           => true,
+		MerchantAccessCircuitBreaker::class    => true,
 		MarketService::class                   => true,
 		TargetAudience::class                  => true,
 		MerchantAccountState::class            => true,
@@ -279,6 +281,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 
 		// Set up MerchantCenter service, and inflect classes that need it.
 		$this->share_with_tags( MerchantCenterService::class );
+		$this->share_with_tags( MerchantAccessCircuitBreaker::class );
 
 		$this->getContainer()
 			->inflector( MerchantCenterAwareInterface::class )
@@ -326,7 +329,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		$this->share( SearchAnalyticsService::class, SearchConsoleApiClient::class );
 		$this->share( VerificationService::class, SiteVerification::class );
 		$this->share_with_tags( SearchConsoleConnection::class, SitesService::class, VerificationService::class );
-		$this->share( PagePostResolver::class );
+		$this->share( PagePostResolver::class, wpdb::class );
 		$this->share( PageProductResolver::class, PagePostResolver::class, ProductHelper::class );
 		$this->share( TopProductPagesService::class, SearchAnalyticsService::class, PageProductResolver::class, ProductHelper::class, TransientsInterface::class );
 		$this->share( TopStorePagesService::class, SearchAnalyticsService::class, PagePostResolver::class, TransientsInterface::class );
