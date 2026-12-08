@@ -3,7 +3,12 @@
  */
 import { __ } from '@wordpress/i18n';
 import { Notice } from '@wordpress/components';
-import { createInterpolateElement, useState } from '@wordpress/element';
+import {
+	createInterpolateElement,
+	useEffect,
+	useState,
+} from '@wordpress/element';
+import { getQuery, getNewPath, getHistory } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
@@ -12,12 +17,14 @@ import TrackableLink from '~/components/trackable-link';
 import AppButton from '~/components/app-button';
 import AppModal from '~/components/app-modal';
 import { recordGlaEvent } from '~/utils/tracks';
+import { MPN_MIGRATION_PARAM } from '~/constants';
 import useDispatchCoreNotices from '~/hooks/useDispatchCoreNotices';
 import useMPNMigrationStatus from '~/hooks/useMPNMigrationStatus';
 
 const MPN_MIGRATION_BANNER_CONTEXT = 'mpn_migration_banner';
 const MPN_MIGRATION_READY = 'ready';
 const MPN_MIGRATION_STARTED = 'started';
+const MPN_MIGRATION_CONFIRM = 'confirm';
 
 const LinkMPNMigrationJobStatusPage = ( props ) => (
 	<TrackableLink
@@ -34,27 +41,49 @@ const LinkMPNMigrationJobStatusPage = ( props ) => (
 	/>
 );
 
+/**
+ * Removes the query arg that asks for the confirmation dialog, so a reload doesn't open it again.
+ */
+const clearConfirmRequest = () => {
+	getHistory().replace(
+		getNewPath( { [ MPN_MIGRATION_PARAM ]: undefined } )
+	);
+};
+
+/**
+ * The MPN migration confirmation dialog, and a notice while the migration runs.
+ *
+ * The dialog opens when the page is loaded with `mpn-migration=confirm`, which is
+ * where the "Start migration" button of the MPN migration notification leads.
+ */
 const MpnMigrationBanner = () => {
 	const { createNotice } = useDispatchCoreNotices();
 	const [ showModal, setShowModal ] = useState( false );
 	const [ status, loading, startMigration ] = useMPNMigrationStatus();
+	const isConfirmRequested =
+		getQuery()?.[ MPN_MIGRATION_PARAM ] === MPN_MIGRATION_CONFIRM;
 
-	if ( status !== MPN_MIGRATION_READY && status !== MPN_MIGRATION_STARTED ) {
-		return null;
-	}
+	useEffect( () => {
+		// Wait for the status before acting on the request.
+		if ( ! isConfirmRequested || ! status ) {
+			return;
+		}
+
+		if ( status === MPN_MIGRATION_READY ) {
+			recordGlaEvent( 'gla_modal_open', {
+				context: MPN_MIGRATION_BANNER_CONTEXT,
+			} );
+			setShowModal( true );
+		}
+
+		clearConfirmRequest();
+	}, [ isConfirmRequested, status ] );
 
 	const closeModal = () => {
 		recordGlaEvent( 'gla_modal_closed', {
 			context: MPN_MIGRATION_BANNER_CONTEXT,
 		} );
 		setShowModal( false );
-	};
-
-	const openModal = () => {
-		recordGlaEvent( 'gla_modal_open', {
-			context: MPN_MIGRATION_BANNER_CONTEXT,
-		} );
-		setShowModal( true );
 	};
 
 	const handleStartMigrationClick = async () => {
@@ -69,7 +98,10 @@ const MpnMigrationBanner = () => {
 			setShowModal( false );
 			createNotice(
 				'info',
-				__( 'MPN copy started.', 'google-listings-and-ads' )
+				__(
+					'MPN migration was successfully scheduled.',
+					'google-listings-and-ads'
+				)
 			);
 		} catch ( e ) {
 			recordGlaEvent( 'gla_mpn_migration_banner_migration_failed', {
@@ -79,7 +111,7 @@ const MpnMigrationBanner = () => {
 			createNotice(
 				'error',
 				__(
-					"We couldn't start copying your MPNs. Try again.",
+					'Unable to start MPN migration.',
 					'google-listings-and-ads'
 				)
 			);
@@ -92,12 +124,12 @@ const MpnMigrationBanner = () => {
 				<AppModal
 					className="gla-mpn-migration-banner-modal"
 					title={ __(
-						'Copy MPNs to the inventory settings?',
+						'Confirm MPN migration',
 						'google-listings-and-ads'
 					) }
 					buttons={ [
 						<AppButton key="1" onClick={ closeModal } isSecondary>
-							{ __( 'Cancel', 'google-listings-and-ads' ) }
+							{ __( 'Never mind', 'google-listings-and-ads' ) }
 						</AppButton>,
 						<AppButton
 							key="2"
@@ -105,7 +137,10 @@ const MpnMigrationBanner = () => {
 							onClick={ handleStartMigrationClick }
 							isPrimary
 						>
-							{ __( 'Copy MPNs', 'google-listings-and-ads' ) }
+							{ __(
+								'Start migration',
+								'google-listings-and-ads'
+							) }
 						</AppButton>,
 					] }
 					onRequestClose={ closeModal }
@@ -113,7 +148,7 @@ const MpnMigrationBanner = () => {
 					<p>
 						{ createInterpolateElement(
 							__(
-								"Each MPN in the Google for WooCommerce tab is copied to the product's inventory settings. Products that already have an MPN there keep it, and nothing is removed from the Google for WooCommerce tab. The copy runs in the background and can't be undone. Track progress on the <link>Scheduled Actions page</link>.",
+								"This migration will copy all MPNs set in the Google for WooCommerce Product tab into the new MPN field under the Product Inventory tab. If you have already set MPNs in some of your products' Inventory tab, they will not be overridden. The MPNs in the Google for WooCommerce tab will not be removed. The migration will run in the background and is not reversible. You can check the migration process on the <link>WooCommerce Scheduled Actions page</link>.",
 								'google-listings-and-ads'
 							),
 							{
@@ -123,33 +158,11 @@ const MpnMigrationBanner = () => {
 					</p>
 				</AppModal>
 			) }
-			{ status === MPN_MIGRATION_READY && (
-				<Notice isDismissible={ false }>
-					{ createInterpolateElement(
-						__(
-							"WooCommerce now has its own MPN field in each product's inventory settings, and Google for WooCommerce sends that value first. MPNs you entered in the Google for WooCommerce tab keep syncing where that field is empty. <link>Copy them to the inventory settings</link>.",
-							'google-listings-and-ads'
-						),
-						{
-							link: (
-								<AppButton
-									eventName="gla_mpn_migration_banner_click"
-									eventProps={ {
-										context: MPN_MIGRATION_BANNER_CONTEXT,
-									} }
-									onClick={ openModal }
-									isLink
-								/>
-							),
-						}
-					) }
-				</Notice>
-			) }
 			{ status === MPN_MIGRATION_STARTED && (
 				<Notice isDismissible={ false }>
 					{ createInterpolateElement(
 						__(
-							'Copying your MPNs to the inventory settings. Track progress on the <link>Scheduled Actions page</link>.',
+							'Your MPN migration is now running in the background. You can check the migration process on the <link>WooCommerce Scheduled Actions page</link>.',
 							'google-listings-and-ads'
 						),
 						{

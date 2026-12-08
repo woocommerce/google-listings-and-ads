@@ -21,6 +21,7 @@ import {
 	API_RESPONSE_CODES,
 	FOCUS_ACCOUNT_CARD_PARAM,
 	GOOGLE_SERVICE,
+	MPN_MIGRATION_PARAM,
 	glaData,
 } from '~/constants';
 import AppDocumentationLink from '~/components/app-documentation-link';
@@ -184,6 +185,25 @@ const STATIC_MAP = {
 					'Learn how to update product images',
 					'google-listings-and-ads'
 				),
+			},
+		],
+	},
+	'mpn-migration-available': {
+		title: __(
+			'Migrate your MPNs to the new WooCommerce MPN field',
+			'google-listings-and-ads'
+		),
+		description: __(
+			'Since version 11.4, WooCommerce includes an MPN field under Product data > Inventory. Migrate the MPNs from the Google for WooCommerce tab to this field to manage all your product identifiers in one place.',
+			'google-listings-and-ads'
+		),
+		actions: [
+			{
+				id: 'start-mpn-migration',
+				href: getProductFeedUrl( {
+					[ MPN_MIGRATION_PARAM ]: 'confirm',
+				} ),
+				children: __( 'Start migration', 'google-listings-and-ads' ),
 			},
 		],
 	},

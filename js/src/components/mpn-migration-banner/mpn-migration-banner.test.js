@@ -4,6 +4,7 @@
 import '@testing-library/jest-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { getQuery, getHistory } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
@@ -22,6 +23,12 @@ jest.mock( '~/hooks/useDispatchCoreNotices', () =>
 jest.mock( '~/utils/tracks', () => ( {
 	recordGlaEvent: jest.fn().mockName( 'recordGlaEvent' ),
 } ) );
+jest.mock( '@woocommerce/navigation', () => ( {
+	...jest.requireActual( '@woocommerce/navigation' ),
+	getQuery: jest.fn(),
+	getHistory: jest.fn(),
+	getNewPath: jest.fn( () => 'path-without-mpn-migration' ),
+} ) );
 
 const context = { context: 'mpn_migration_banner' };
 const statusPageHref =
@@ -30,6 +37,7 @@ const statusPageHref =
 describe( 'MpnMigrationBanner', () => {
 	let startMigration;
 	let createNotice;
+	let replace;
 
 	const mockStatus = ( status, loading = false ) =>
 		useMPNMigrationStatus.mockReturnValue( [
@@ -38,17 +46,12 @@ describe( 'MpnMigrationBanner', () => {
 			startMigration,
 		] );
 
-	const openModal = async () => {
-		await userEvent.click(
-			screen.getByRole( 'button', {
-				name: 'Copy them to the inventory settings',
-			} )
-		);
-	};
+	const requestConfirmation = () =>
+		getQuery.mockReturnValue( { 'mpn-migration': 'confirm' } );
 
 	const clickStartMigration = async () => {
 		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Copy MPNs' } )
+			screen.getByRole( 'button', { name: 'Start migration' } )
 		);
 	};
 
@@ -56,42 +59,69 @@ describe( 'MpnMigrationBanner', () => {
 		jest.clearAllMocks();
 		startMigration = jest.fn().mockResolvedValue();
 		createNotice = jest.fn();
+		replace = jest.fn();
 		useDispatchCoreNotices.mockReturnValue( { createNotice } );
+		getQuery.mockReturnValue( {} );
+		getHistory.mockReturnValue( { replace } );
 	} );
 
-	it.each( [ 'completed', 'unavailable', null ] )(
-		'renders nothing when the status is %s',
+	it.each( [ 'ready', 'completed', 'unavailable', null ] )(
+		'renders nothing without a confirmation request when the status is %s',
 		( status ) => {
 			mockStatus( status );
 
 			const { container } = render( <MpnMigrationBanner /> );
 
 			expect( container ).toBeEmptyDOMElement();
+			expect( replace ).not.toHaveBeenCalled();
 		}
 	);
 
-	it( 'opens and closes the confirmation modal from the ready notice', async () => {
+	it( 'opens the confirmation modal from the query arg and removes the arg', () => {
+		requestConfirmation();
 		mockStatus( 'ready' );
 		render( <MpnMigrationBanner /> );
 
-		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
-
-		await openModal();
-
 		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
-			'Copy MPNs to the inventory settings?'
-		);
-		expect( recordGlaEvent ).toHaveBeenCalledWith(
-			'gla_mpn_migration_banner_click',
-			context
+			'Confirm MPN migration'
 		);
 		expect( recordGlaEvent ).toHaveBeenCalledWith(
 			'gla_modal_open',
 			context
 		);
+		expect( replace ).toHaveBeenCalledWith( 'path-without-mpn-migration' );
+	} );
+
+	it( 'waits for the status before handling the query arg', () => {
+		requestConfirmation();
+		mockStatus( undefined, true );
+		render( <MpnMigrationBanner /> );
+
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		expect( replace ).not.toHaveBeenCalled();
+	} );
+
+	it.each( [ 'started', 'completed', 'unavailable' ] )(
+		'removes the query arg without opening the modal when the status is %s',
+		( status ) => {
+			requestConfirmation();
+			mockStatus( status );
+			render( <MpnMigrationBanner /> );
+
+			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+			expect( replace ).toHaveBeenCalledWith(
+				'path-without-mpn-migration'
+			);
+		}
+	);
+
+	it( 'closes the modal without starting the migration', async () => {
+		requestConfirmation();
+		mockStatus( 'ready' );
+		render( <MpnMigrationBanner /> );
 
 		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Cancel' } )
+			screen.getByRole( 'button', { name: 'Never mind' } )
 		);
 
 		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
@@ -103,17 +133,17 @@ describe( 'MpnMigrationBanner', () => {
 	} );
 
 	it( 'starts the migration, closes the modal, and shows a success notice', async () => {
+		requestConfirmation();
 		mockStatus( 'ready' );
 		render( <MpnMigrationBanner /> );
 
-		await openModal();
 		await clickStartMigration();
 
 		expect( startMigration ).toHaveBeenCalledTimes( 1 );
 		await waitFor( () =>
 			expect( createNotice ).toHaveBeenCalledWith(
 				'info',
-				'MPN copy started.'
+				'MPN migration was successfully scheduled.'
 			)
 		);
 		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
@@ -129,16 +159,16 @@ describe( 'MpnMigrationBanner', () => {
 
 	it( 'shows an error notice when the migration cannot be started', async () => {
 		startMigration.mockRejectedValue( new Error( 'Nope' ) );
+		requestConfirmation();
 		mockStatus( 'ready' );
 		render( <MpnMigrationBanner /> );
 
-		await openModal();
 		await clickStartMigration();
 
 		await waitFor( () =>
 			expect( createNotice ).toHaveBeenCalledWith(
 				'error',
-				"We couldn't start copying your MPNs. Try again."
+				'Unable to start MPN migration.'
 			)
 		);
 		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
@@ -148,14 +178,13 @@ describe( 'MpnMigrationBanner', () => {
 		);
 	} );
 
-	it( 'disables the start button while loading', async () => {
+	it( 'disables the start button while loading', () => {
+		requestConfirmation();
 		mockStatus( 'ready', true );
 		render( <MpnMigrationBanner /> );
 
-		await openModal();
-
 		expect(
-			screen.getByRole( 'button', { name: 'Copy MPNs' } )
+			screen.getByRole( 'button', { name: 'Start migration' } )
 		).toBeDisabled();
 	} );
 
@@ -164,14 +193,11 @@ describe( 'MpnMigrationBanner', () => {
 		const { container } = render( <MpnMigrationBanner /> );
 
 		expect( container ).toHaveTextContent(
-			'Copying your MPNs to the inventory settings.'
+			'Your MPN migration is now running in the background.'
 		);
-		expect(
-			screen.queryByText( 'Copy them to the inventory settings' )
-		).not.toBeInTheDocument();
 
 		const link = screen.getByRole( 'link', {
-			name: 'Scheduled Actions page',
+			name: 'WooCommerce Scheduled Actions page',
 		} );
 		expect( link ).toHaveAttribute( 'href', statusPageHref );
 

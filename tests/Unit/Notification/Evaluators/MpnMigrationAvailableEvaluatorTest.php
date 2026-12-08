@@ -1,0 +1,146 @@
+<?php
+declare( strict_types=1 );
+
+namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Notification\Evaluators;
+
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\MigrateMPN;
+use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\MpnMigrationAvailableEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationPriorities;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
+use PHPUnit\Framework\MockObject\MockObject;
+use WC_Helper_Product;
+use WC_Product;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Class MpnMigrationAvailableEvaluatorTest
+ *
+ * @package Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Notification\Evaluators
+ */
+class MpnMigrationAvailableEvaluatorTest extends UnitTest {
+
+	/** @var MockObject|MerchantCenterService $merchant_center */
+	protected $merchant_center;
+
+	/** @var MockObject|OptionsInterface $options */
+	protected $options;
+
+	/** @var MpnMigrationAvailableEvaluator $evaluator */
+	protected $evaluator;
+
+	/** @var array Option values returned by the options mock. */
+	protected $option_values = [];
+
+	/**
+	 * Runs before each test is executed.
+	 */
+	public function setUp(): void {
+		global $wpdb;
+		parent::setUp();
+
+		$this->merchant_center = $this->createMock( MerchantCenterService::class );
+		$this->merchant_center->method( 'is_connected' )->willReturn( true );
+
+		$this->option_values = [];
+		$this->options       = $this->createMock( OptionsInterface::class );
+		$this->options->method( 'get' )->willReturnCallback(
+			function ( $key, $default_value = null ) {
+				return $this->option_values[ $key ] ?? $default_value;
+			}
+		);
+
+		$this->evaluator = new MpnMigrationAvailableEvaluator( $wpdb );
+		$this->evaluator->set_merchant_center_object( $this->merchant_center );
+		$this->evaluator->set_options_object( $this->options );
+	}
+
+	public function test_get_id() {
+		$this->assertEquals( 'mpn-migration-available', $this->evaluator->get_id() );
+	}
+
+	public function test_get_priority() {
+		$this->assertEquals( NotificationPriorities::MPN_MIGRATION_AVAILABLE, $this->evaluator->get_priority() );
+	}
+
+	public function test_get_snooze_duration() {
+		$this->assertEquals( NotificationSnoozeDurations::MPN_MIGRATION_AVAILABLE, $this->evaluator->get_snooze_duration() );
+	}
+
+	public function test_should_show_when_ready_and_a_product_has_an_mpn() {
+		$this->skip_without_core_mpn();
+		$this->create_product_with_g4w_mpn( 'G4W-1' );
+
+		$this->assertTrue( $this->evaluator->should_show() );
+	}
+
+	public function test_should_not_show_without_core_mpn() {
+		if ( method_exists( WC_Product::class, 'get_mpn' ) ) {
+			$this->markTestSkipped( 'Covers WooCommerce versions before 11.4.' );
+		}
+		$this->create_product_with_g4w_mpn( 'G4W-1' );
+
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	public function test_should_not_show_on_a_store_first_installed_on_woocommerce_11_4() {
+		$this->skip_without_core_mpn();
+		$this->option_values[ OptionsInterface::INSTALL_WC_VERSION ] = '11.4.0';
+		$this->create_product_with_g4w_mpn( 'G4W-1' );
+
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	/**
+	 * @dataProvider not_ready_status_provider
+	 *
+	 * @param string $status
+	 */
+	public function test_should_not_show_once_the_migration_started( string $status ) {
+		$this->skip_without_core_mpn();
+		$this->option_values[ OptionsInterface::MPN_MIGRATION_STATUS ] = $status;
+		$this->create_product_with_g4w_mpn( 'G4W-1' );
+
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	public function not_ready_status_provider(): array {
+		return [
+			'started'   => [ MigrateMPN::MPN_MIGRATION_STARTED ],
+			'completed' => [ MigrateMPN::MPN_MIGRATION_COMPLETED ],
+		];
+	}
+
+	public function test_should_not_show_when_merchant_center_is_not_connected() {
+		$this->skip_without_core_mpn();
+		$this->merchant_center = $this->createMock( MerchantCenterService::class );
+		$this->merchant_center->method( 'is_connected' )->willReturn( false );
+		$this->evaluator->set_merchant_center_object( $this->merchant_center );
+		$this->create_product_with_g4w_mpn( 'G4W-1' );
+
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	public function test_should_not_show_without_an_mpn_to_migrate() {
+		$this->skip_without_core_mpn();
+		$this->create_product_with_g4w_mpn( '' );
+		WC_Helper_Product::create_simple_product();
+
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	private function create_product_with_g4w_mpn( string $mpn ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->update_meta_data( '_wc_gla_mpn', $mpn );
+		$product->save();
+	}
+
+	private function skip_without_core_mpn(): void {
+		if ( ! method_exists( WC_Product::class, 'get_mpn' ) ) {
+			$this->markTestSkipped( 'WooCommerce has no core MPN field before 11.4.' );
+		}
+	}
+}
