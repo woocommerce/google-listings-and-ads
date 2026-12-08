@@ -40,8 +40,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       wp-versions: ${{ steps.wp.outputs.versions }}
-      wc-versions: ${{ steps.wc.outputs.versions }}
-      latest-wc-version: ${{ fromJson(steps.wc.outputs.versions)[0] }}
+      wc-versions: ${{ steps.wc-filtered.outputs.versions }}
+      latest-wc-version: ${{ fromJson(steps.wc-filtered.outputs.versions)[0] }}
+      lowest-wc-version: ${{ steps.wc-filtered.outputs.lowest }}
     steps:
       - name: Get Release versions from WordPress
         id: wp
@@ -54,6 +55,34 @@ jobs:
         with:
           source: github
           slug: woocommerce/woocommerce
+      - name: Checkout main plugin file
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: google-listings-and-ads.php
+          sparse-checkout-cone-mode: false
+      - name: Drop WooCommerce versions below the plugin's declared minimum
+        id: wc-filtered
+        env:
+          WC_VERSIONS: ${{ steps.wc.outputs.versions }}
+        run: |
+          min=$(sed -nE 's/^[[:space:]]*\*[[:space:]]*WC requires at least:[[:space:]]*([^[:space:]]+).*/\1/p' google-listings-and-ads.php | head -n 1)
+          if ! [[ "$min" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error file=google-listings-and-ads.php::Could not read a valid 'WC requires at least' version from the plugin header (got '${min}')."
+            exit 1
+          fi
+
+          versions=$(jq -r '.[]' <<< "$WC_VERSIONS" | while read -r v; do
+            # Keep $v when $min sorts first, i.e. $v >= $min as versions.
+            if [ "$(printf '%s\n' "$min" "$v" | sort -V | head -n 1)" = "$min" ]; then echo "$v"; fi
+          done | jq -Rnc '[inputs]')
+          if [ "$versions" = "[]" ]; then
+            echo "::error::No WooCommerce release in ${WC_VERSIONS} meets the plugin minimum ${min}."
+            exit 1
+          fi
+
+          echo "WooCommerce minimum ${min}: testing ${versions}"
+          echo "versions=${versions}" >> "$GITHUB_OUTPUT"
+          echo "lowest=$(jq -r '.[]' <<< "$versions" | sort -V | head -n 1)" >> "$GITHUB_OUTPUT"
 
   UnitTests:
     if: github.event_name != 'workflow_dispatch'
@@ -79,7 +108,7 @@ jobs:
             wc-versions: latest
           - php: 7.4
             wp-version: ${{ fromJson(needs.GetMatrix.outputs.wp-versions)[2] }} # L-2 WP Version support
-            wc-versions: ${{ fromJson(needs.GetMatrix.outputs.wc-versions)[2] }} # L-2 WC Version support
+            wc-versions: ${{ needs.GetMatrix.outputs.lowest-wc-version }} # Lowest supported WC version in the L-2 window
 
     steps:
       - name: Checkout repository
