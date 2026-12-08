@@ -114,13 +114,13 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 	/**
 	 * Whether any product has a value the migration could copy: a Google for WooCommerce MPN,
 	 * or, with Yoast WooCommerce SEO active, Yoast identifiers. Products that already have a
-	 * core MPN don't count. The Yoast check doesn't look inside the stored identifiers, so a
-	 * store with only Yoast GTINs also counts.
+	 * core MPN don't count for the Google for WooCommerce MPN. The Yoast check doesn't look
+	 * inside the stored identifiers or at the core MPN, since a variation can take its
+	 * parent's Yoast identifiers, so a store with only Yoast GTINs also counts.
 	 *
 	 * @return bool
 	 */
 	protected function has_mpn_to_migrate(): bool {
-		// A "From Yoast WooCommerce SEO" value is resolved from the Yoast meta, which is checked below.
 		if ( $this->has_meta_value( $this->prefix_meta_key( 'mpn' ), true ) ) {
 			return true;
 		}
@@ -148,33 +148,37 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 	}
 
 	/**
-	 * Whether any product or variation the migration covers has a non-empty value for the given
-	 * meta key and no core MPN yet.
+	 * Whether any product or variation the migration covers has a non-empty value for the given meta key.
 	 *
 	 * @param string $meta_key
-	 * @param bool   $skip_yoast_source Whether to ignore values that select Yoast WooCommerce SEO as the source.
+	 * @param bool   $is_mpn_source Whether the meta key holds the Google for WooCommerce MPN. Its value is
+	 *                              copied only to the same product, so products with a core MPN are skipped,
+	 *                              and so are values that select Yoast WooCommerce SEO as the source, which
+	 *                              are resolved from the Yoast meta.
 	 *
 	 * @return bool
 	 */
-	protected function has_meta_value( string $meta_key, bool $skip_yoast_source = false ): bool {
+	protected function has_meta_value( string $meta_key, bool $is_mpn_source = false ): bool {
 		// Same statuses as the migration job, so trashed products don't count.
 		$statuses = $this->get_mpn_migration_statuses();
-		$args     = [ $this->wpdb->postmeta, $this->wpdb->posts, $this->wpdb->postmeta, $meta_key ];
+		$args     = [ $this->wpdb->postmeta, $this->wpdb->posts, $meta_key ];
 
-		$yoast_source_clause = '';
-		if ( $skip_yoast_source ) {
-			$yoast_source_clause = 'AND pm.meta_value <> %s AND pm.meta_value NOT LIKE %s';
-			$args[]              = YoastWooCommerceSeo::SOURCE_VALUE;
-			$args[]              = $this->wpdb->esc_like( YoastWooCommerceSeo::SOURCE_VALUE . ':' ) . '%';
+		$mpn_source_clause = '';
+		if ( $is_mpn_source ) {
+			// Compared as binary, case-sensitive like the migration's own check.
+			$mpn_source_clause = "AND NOT EXISTS ( SELECT 1 FROM %i AS core WHERE core.post_id = pm.post_id AND core.meta_key = '_mpn' AND TRIM( core.meta_value ) <> '' )
+				AND CAST( pm.meta_value AS BINARY ) <> %s AND CAST( pm.meta_value AS BINARY ) NOT LIKE %s";
+			$args[]            = $this->wpdb->postmeta;
+			$args[]            = YoastWooCommerceSeo::SOURCE_VALUE;
+			$args[]            = $this->wpdb->esc_like( YoastWooCommerceSeo::SOURCE_VALUE . ':' ) . '%';
 		}
 
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $this->wpdb is the injected wpdb instance; the interpolated clauses hold only %s placeholders, and the query is prepared inline.
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $this->wpdb is the injected wpdb instance; the interpolated clauses hold only %i and %s placeholders, and the query is prepared inline.
 		$status_placeholders = implode( ', ', array_fill( 0, count( $statuses ), '%s' ) );
 		$found               = $this->wpdb->get_var(
 			$this->wpdb->prepare(
 				"SELECT 1 FROM %i AS pm INNER JOIN %i AS p ON p.ID = pm.post_id
-				WHERE NOT EXISTS ( SELECT 1 FROM %i AS core WHERE core.post_id = pm.post_id AND core.meta_key = '_mpn' AND TRIM( core.meta_value ) <> '' )
-				AND pm.meta_key = %s AND pm.meta_value <> '' {$yoast_source_clause}
+				WHERE pm.meta_key = %s AND pm.meta_value <> '' {$mpn_source_clause}
 				AND p.post_type IN ( 'product', 'product_variation' ) AND p.post_status IN ( {$status_placeholders} )
 				LIMIT 1",
 				...array_merge( $args, $statuses )

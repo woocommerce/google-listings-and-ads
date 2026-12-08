@@ -219,11 +219,36 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		];
 	}
 
-	public function test_should_show_for_a_literal_value_starting_with_the_yoast_key() {
+	/**
+	 * @dataProvider literal_value_provider
+	 *
+	 * @param string $value
+	 */
+	public function test_should_show_for_a_literal_value_close_to_the_yoast_key( string $value ) {
 		$this->skip_without_core_mpn();
-		$this->create_product_with_g4w_mpn( 'yoast_seo-123' );
+		$this->create_product_with_g4w_mpn( $value );
 
 		$this->assertTrue( $this->create_evaluator_with_yoast( false )->should_show() );
+	}
+
+	public function literal_value_provider(): array {
+		return [
+			'starts with the key' => [ 'yoast_seo-123' ],
+			// The migration's check is case-sensitive, so these are copied as they are.
+			'uppercase key'       => [ 'YOAST_SEO' ],
+			'uppercase source'    => [ 'YOAST_SEO:ABC' ],
+		];
+	}
+
+	public function test_should_show_for_a_variation_taking_its_parents_yoast_identifiers() {
+		$this->skip_without_core_mpn();
+		$variable = WC_Helper_Product::create_variation_product();
+		// The parent has a core MPN, but its variations don't, and they take the parent's Yoast MPN.
+		$variable->set_mpn( 'PARENT-CORE' );
+		$variable->save();
+		update_post_meta( $variable->get_id(), 'wpseo_global_identifier_values', [ 'mpn' => 'Y-1' ] );
+
+		$this->assertTrue( $this->create_evaluator_with_yoast( true )->should_show() );
 	}
 
 	/**
