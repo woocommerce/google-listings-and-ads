@@ -71,9 +71,9 @@ jobs:
             exit 1
           fi
 
+          version_gte() { [ "$(printf '%s\n' "$2" "$1" | sort -V | head -n 1)" = "$2" ]; }
           versions=$(jq -r '.[]' <<< "$WC_VERSIONS" | while read -r v; do
-            # Keep $v when $min sorts first, i.e. $v >= $min as versions.
-            if [ "$(printf '%s\n' "$min" "$v" | sort -V | head -n 1)" = "$min" ]; then echo "$v"; fi
+            if version_gte "$v" "$min"; then echo "$v"; fi
           done | jq -Rnc '[inputs]')
           if [ "$versions" = "[]" ]; then
             echo "::error::No WooCommerce release in ${WC_VERSIONS} meets the plugin minimum ${min}."
@@ -108,7 +108,7 @@ jobs:
             wc-versions: latest
           - php: 7.4
             wp-version: ${{ fromJson(needs.GetMatrix.outputs.wp-versions)[2] }} # L-2 WP Version support
-            wc-versions: ${{ needs.GetMatrix.outputs.lowest-wc-version }} # Lowest supported WC version in the L-2 window
+            wc-versions: ${{ needs.GetMatrix.outputs.lowest-wc-version }}
 
     steps:
       - name: Checkout repository
