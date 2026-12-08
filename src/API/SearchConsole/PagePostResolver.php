@@ -498,8 +498,8 @@ class PagePostResolver {
 	 * Get every former slug of a published or private post of the given types, as one query per distinct
 	 * set of post types, instead of one query per slug looked up.
 	 *
-	 * Memoized for the lifetime of the resolver instance, which spans a whole report run, so every URL
-	 * resolved against the same post types reuses this map instead of querying again.
+	 * Memoized on the shared resolver for the rest of the request, so every URL resolved against the same
+	 * post types reuses this map.
 	 *
 	 * @param string[] $post_types
 	 *
@@ -521,13 +521,9 @@ class PagePostResolver {
 		$post_type_placeholders   = implode( ',', array_fill( 0, count( $post_types ), '%s' ) );
 		$post_status_placeholders = implode( ',', array_fill( 0, count( self::RESOLVABLE_POST_STATUSES ), '%s' ) );
 
-		// reason: `_wp_old_slug` is only reachable through postmeta, and there is no cheaper lookup for a former
-		// slug. A raw query selects only the three columns the map needs, instead of get_posts() loading a full
-		// post object and priming all meta/terms for every row — so no row cap is needed, unlike an earlier
-		// version of this method. The meta_key index keeps the scan to _wp_old_slug rows only, so the cost
-		// depends on the number of renames, not the size of postmeta. A raw query also runs no posts_where
-		// filters, so a multilingual plugin can't narrow it to the current language either. Ordered by post_date
-		// DESC, with ID DESC as a stable tie-break, so the most recently published post wins a shared former slug.
+		// reason: `_wp_old_slug` is only reachable through postmeta. Selecting just these columns avoids priming
+		// meta and terms per row, and the meta_key index limits the scan to former-slug rows. A raw query runs no
+		// posts_where filters, so a multilingual plugin can't narrow it. post_date DESC, ID DESC makes the newest post win.
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- table names from $wpdb, and built %s placeholders.
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(

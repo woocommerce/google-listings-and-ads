@@ -460,6 +460,40 @@ class PagePostResolverTest extends UnitTest {
 		$this->assertSame( $newer_post_id, $this->resolver->resolve_post_id( home_url( '/shared-slug/' ), [ 'post' ] ) );
 	}
 
+	public function test_a_query_naming_a_former_slug_resolves_to_the_post_type_it_names() {
+		$post_id = $this->factory()->post->create(
+			[
+				'post_status' => 'publish',
+				'post_name'   => 'shared-slug',
+				'post_date'   => '2020-01-01 00:00:00',
+			]
+		);
+		wp_update_post(
+			[
+				'ID'        => $post_id,
+				'post_name' => 'renamed-post',
+			]
+		);
+
+		$product_id = $this->factory()->post->create(
+			[
+				'post_type'   => 'product',
+				'post_status' => 'publish',
+				'post_name'   => 'shared-slug',
+				'post_date'   => '2024-01-01 00:00:00',
+			]
+		);
+		wp_update_post(
+			[
+				'ID'        => $product_id,
+				'post_name' => 'renamed-product',
+			]
+		);
+
+		$this->assertSame( $post_id, $this->resolver->resolve_post_id( home_url( '/?name=shared-slug' ), [ 'post', 'product' ] ) );
+		$this->assertSame( $product_id, $this->resolver->resolve_post_id( home_url( '/?product=shared-slug' ), [ 'post', 'product' ] ) );
+	}
+
 	public function test_resolves_a_product_category_page_to_its_category() {
 		$this->add_product_category_permastruct();
 		$term_id = $this->create_product_category( 'Hats', 'hats' );
