@@ -1150,8 +1150,12 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 			return $this;
 		}
 
-		$mpn = trim( (string) $this->wc_product->get_mpn() );
+		$mpn = $this->wc_product->get_mpn();
+		if ( ! is_scalar( $mpn ) || is_bool( $mpn ) ) {
+			return $this;
+		}
 
+		$mpn = trim( (string) $mpn );
 		if ( '' !== $mpn ) {
 			$this->setMpn( $mpn );
 		}

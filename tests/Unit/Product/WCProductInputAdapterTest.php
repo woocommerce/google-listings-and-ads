@@ -1455,6 +1455,34 @@ class WCProductInputAdapterTest extends UnitTest {
 		$this->assertSame( 'FILTERED', $attrs['mpn'] );
 	}
 
+	public function test_non_scalar_core_mpn_is_ignored() {
+		$product                 = $this->get_product_with_core_mpn( '' );
+		$product->core_mpn_value = [ 'CORE-MPN' ];
+
+		$attrs = ( new WCProductInputAdapter( $product, 'US', null, [], [ 'mpn' => 'GLA-MPN' ] ) )->get_product_input()->get_attributes();
+
+		$this->assertSame( 'GLA-MPN', $attrs['mpn'] );
+	}
+
+	public function test_variation_uses_its_own_core_mpn_and_never_the_parent_one() {
+		$parent = WC_Helper_Product::create_variation_product();
+		if ( ! method_exists( $parent, 'set_mpn' ) ) {
+			$this->markTestSkipped( 'Core MPN requires WooCommerce 11.4+.' );
+		}
+		$parent->set_mpn( 'P-1' );
+		$parent->save();
+		[ $own_id, $other_id ] = $parent->get_children();
+		$own                   = wc_get_product( $own_id );
+		$own->set_mpn( 'V-1' );
+		$own->save();
+
+		$own_attrs   = ( new WCProductInputAdapter( wc_get_product( $own_id ), 'US', $parent ) )->get_product_input()->get_attributes();
+		$other_attrs = ( new WCProductInputAdapter( wc_get_product( $other_id ), 'US', $parent ) )->get_product_input()->get_attributes();
+
+		$this->assertSame( 'V-1', $own_attrs['mpn'] );
+		$this->assertArrayNotHasKey( 'mpn', $other_attrs );
+	}
+
 	public function test_real_core_mpn_is_mapped() {
 		$product = WC_Helper_Product::create_simple_product();
 		if ( ! method_exists( $product, 'set_mpn' ) ) {

@@ -14,7 +14,9 @@ defined( 'ABSPATH' ) || exit;
 class CoreMpnProductStub extends WC_Product_Simple {
 
 	/**
-	 * @var string
+	 * The value the core MPN getter returns. Not always a string, to test filtered values.
+	 *
+	 * @var mixed
 	 */
 	public $core_mpn_value = '';
 
@@ -23,7 +25,7 @@ class CoreMpnProductStub extends WC_Product_Simple {
 	 *
 	 * @param string $context What the value is for. Unused.
 	 *
-	 * @return string
+	 * @return mixed
 	 */
 	public function get_mpn( $context = 'view' ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
 		return $this->core_mpn_value;

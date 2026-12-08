@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Product\Attributes;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\WCProductAdapter;
-use PHPUnit\Framework\TestCase;
+use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\CoreMpnProductStub;
 use WC_Helper_Product;
 use WC_Product;
@@ -20,7 +20,7 @@ use WC_Product;
  * 3. Google for WooCommerce: MPN attribute
  * 4. Google for WooCommerce: Attribute mapping rules
  */
-class MpnMappingTest extends TestCase {
+class MpnMappingTest extends UnitTest {
 
 	/** @var string $core_mpn Mock value to be used as the core MPN field. */
 	private $core_mpn = 'CORE-MPN-1';
@@ -30,12 +30,6 @@ class MpnMappingTest extends TestCase {
 
 	/** @var string $mapping_mpn Mock value to be used as the attribute mapping rule MPN value. */
 	private $mapping_mpn = 'gla-attribute-mapping-mpn';
-
-	public function tearDown(): void {
-		parent::tearDown();
-		remove_all_filters( 'woocommerce_gla_product_attribute_values' );
-		remove_all_filters( 'woocommerce_gla_product_attribute_value_mpn' );
-	}
 
 	public function test_mpn_populated_from_core_mpn_over_all_other_sources() {
 		$product = $this->get_product_with_core_mpn( $this->core_mpn );
@@ -126,6 +120,31 @@ class MpnMappingTest extends TestCase {
 		$adapter = $this->map( $product, $this->get_all_sources() );
 
 		$this->assertEquals( $this->core_mpn, $adapter->getMpn() );
+	}
+
+	public function test_non_scalar_core_mpn_is_ignored() {
+		$product                 = $this->get_product_with_core_mpn( '' );
+		$product->core_mpn_value = [ 'ABC-1' ];
+
+		$adapter = $this->map( $product, $this->get_all_sources() );
+
+		$this->assertEquals( $this->gla_mpn, $adapter->getMpn() );
+	}
+
+	public function test_variation_uses_its_own_core_mpn() {
+		$parent = WC_Helper_Product::create_variation_product();
+		if ( ! method_exists( $parent, 'set_mpn' ) ) {
+			$this->markTestSkipped( 'Core MPN requires WooCommerce 11.4+.' );
+		}
+		$parent->set_mpn( 'PARENT-MPN' );
+		$parent->save();
+		$variation = wc_get_product( $parent->get_children()[0] );
+		$variation->set_mpn( 'V-1' );
+		$variation->save();
+
+		$adapter = $this->map( $variation, [ 'parent_wc_product' => $parent ] );
+
+		$this->assertEquals( 'V-1', $adapter->getMpn() );
 	}
 
 	public function test_variation_does_not_inherit_parent_core_mpn() {

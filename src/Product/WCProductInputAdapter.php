@@ -1360,7 +1360,12 @@ class WCProductInputAdapter {
 			return;
 		}
 
-		$mpn = trim( (string) $this->wc_product->get_mpn() );
+		$mpn = $this->wc_product->get_mpn();
+		if ( ! is_scalar( $mpn ) || is_bool( $mpn ) ) {
+			return;
+		}
+
+		$mpn = trim( (string) $mpn );
 		if ( '' !== $mpn ) {
 			$this->attributes['mpn'] = $mpn;
 		}
