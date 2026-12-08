@@ -173,7 +173,7 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 			$args[]            = $this->wpdb->esc_like( YoastWooCommerceSeo::SOURCE_VALUE . ':' ) . '%';
 		}
 
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $this->wpdb is the injected wpdb instance; the interpolated clauses hold only %i and %s placeholders, and the query is prepared inline.
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $this->wpdb is the injected wpdb instance; the interpolated clauses hold only %i and %s placeholders, and the query is prepared inline.
 		$status_placeholders = implode( ', ', array_fill( 0, count( $statuses ), '%s' ) );
 		$found               = $this->wpdb->get_var(
 			$this->wpdb->prepare(
@@ -184,7 +184,7 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 				...array_merge( $args, $statuses )
 			)
 		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 		return null !== $found;
 	}
