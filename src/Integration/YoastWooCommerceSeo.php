@@ -110,7 +110,9 @@ class YoastWooCommerceSeo implements IntegrationInterface {
 					return $this->get_mpn( self::VALUE_KEY, $product );
 				}
 
-				if ( is_string( $mpn ) && 0 === strpos( $mpn, self::VALUE_KEY ) ) {
+				// Only the placeholder and the mapping sources select Yoast. A literal MPN that happens to start
+				// with the same text is copied as is, the same as when Yoast WooCommerce SEO isn't active.
+				if ( self::VALUE_KEY === $mpn || ( is_string( $mpn ) && 0 === strpos( $mpn, self::VALUE_KEY . ':' ) ) ) {
 					return $this->get_mpn( $mpn, $product );
 				}
 

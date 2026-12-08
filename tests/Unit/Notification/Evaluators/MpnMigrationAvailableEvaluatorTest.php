@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeD
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SiteScopedNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\ServiceBasedMerchantState;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
 use WC_Helper_Product;
@@ -43,7 +44,6 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 	 * Runs before each test is executed.
 	 */
 	public function setUp(): void {
-		global $wpdb;
 		parent::setUp();
 
 		$this->merchant_center = $this->createMock( MerchantCenterService::class );
@@ -59,9 +59,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 
 		$this->service_based_merchant_state = $this->createMock( ServiceBasedMerchantState::class );
 
-		$this->evaluator = new MpnMigrationAvailableEvaluator( $wpdb, $this->service_based_merchant_state );
-		$this->evaluator->set_merchant_center_object( $this->merchant_center );
-		$this->evaluator->set_options_object( $this->options );
+		$this->evaluator = $this->create_evaluator();
 	}
 
 	public function test_get_id() {
@@ -134,10 +132,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->skip_without_core_mpn();
 		$this->service_based_merchant_state = $this->createMock( ServiceBasedMerchantState::class );
 		$this->service_based_merchant_state->method( 'is_service_based_merchant' )->willReturn( true );
-		global $wpdb;
-		$this->evaluator = new MpnMigrationAvailableEvaluator( $wpdb, $this->service_based_merchant_state );
-		$this->evaluator->set_merchant_center_object( $this->merchant_center );
-		$this->evaluator->set_options_object( $this->options );
+		$this->evaluator = $this->create_evaluator();
 		$this->create_product_with_g4w_mpn( 'G4W-1' );
 
 		$this->assertFalse( $this->evaluator->should_show() );
@@ -178,6 +173,51 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$variation->save();
 
 		$this->assertTrue( $this->evaluator->should_show() );
+	}
+
+	public function test_should_not_show_when_only_a_variable_product_has_an_mpn() {
+		$this->skip_without_core_mpn();
+		// The MPN attribute doesn't apply to variable products by default, so the migration copies nothing.
+		$variable = WC_Helper_Product::create_variation_product();
+		$variable->update_meta_data( '_wc_gla_mpn', 'PARENT-1' );
+		$variable->save();
+
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	public function test_should_show_for_a_variable_product_mpn_when_the_attribute_applies_to_it() {
+		$this->skip_without_core_mpn();
+		add_filter(
+			'woocommerce_gla_attribute_applicable_product_types_mpn',
+			function ( array $types ) {
+				return array_merge( $types, [ 'variable' ] );
+			}
+		);
+		$this->evaluator = $this->create_evaluator();
+
+		$variable = WC_Helper_Product::create_variation_product();
+		$variable->update_meta_data( '_wc_gla_mpn', 'PARENT-1' );
+		$variable->save();
+
+		$this->assertTrue( $this->evaluator->should_show() );
+	}
+
+	public function test_should_not_show_for_a_variation_mpn_when_the_attribute_does_not_apply_to_variations() {
+		$this->skip_without_core_mpn();
+		add_filter(
+			'woocommerce_gla_attribute_applicable_product_types_mpn',
+			function () {
+				return [ 'simple' ];
+			}
+		);
+		$this->evaluator = $this->create_evaluator();
+
+		$variable  = WC_Helper_Product::create_variation_product();
+		$variation = wc_get_product( $variable->get_children()[0] );
+		$variation->update_meta_data( '_wc_gla_mpn', 'VAR-1' );
+		$variation->save();
+
+		$this->assertFalse( $this->evaluator->should_show() );
 	}
 
 	public function test_should_not_show_when_the_product_already_has_a_core_mpn() {
@@ -282,6 +322,20 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 	}
 
 	/**
+	 * Creates the evaluator. A new AttributeManager picks up the current applicable product type filters.
+	 *
+	 * @return MpnMigrationAvailableEvaluator
+	 */
+	private function create_evaluator(): MpnMigrationAvailableEvaluator {
+		global $wpdb;
+		$evaluator = new MpnMigrationAvailableEvaluator( $wpdb, $this->service_based_merchant_state, new AttributeManager() );
+		$evaluator->set_merchant_center_object( $this->merchant_center );
+		$evaluator->set_options_object( $this->options );
+
+		return $evaluator;
+	}
+
+	/**
 	 * @param bool $yoast_active
 	 *
 	 * @return MpnMigrationAvailableEvaluator
@@ -289,7 +343,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 	private function create_evaluator_with_yoast( bool $yoast_active ): MpnMigrationAvailableEvaluator {
 		global $wpdb;
 		$evaluator = $this->getMockBuilder( MpnMigrationAvailableEvaluator::class )
-			->setConstructorArgs( [ $wpdb, $this->service_based_merchant_state ] )
+			->setConstructorArgs( [ $wpdb, $this->service_based_merchant_state, new AttributeManager() ] )
 			->onlyMethods( [ 'is_yoast_active' ] )
 			->getMock();
 		$evaluator->method( 'is_yoast_active' )->willReturn( $yoast_active );

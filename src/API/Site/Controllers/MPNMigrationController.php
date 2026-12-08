@@ -75,7 +75,8 @@ class MPNMigrationController extends BaseController {
 		return function () {
 			try {
 				$job = $this->job_repository->get( MigrateMPN::class );
-				if ( ! $job->can_schedule( [ 1 ] ) ) {
+				// Null matches any batch number, so a run that is past its first batch also blocks a new one.
+				if ( ! $job->can_schedule( null ) ) {
 					return new Response(
 						[
 							'status'  => 'error',

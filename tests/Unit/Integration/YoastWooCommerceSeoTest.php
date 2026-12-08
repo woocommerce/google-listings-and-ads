@@ -108,6 +108,12 @@ class YoastWooCommerceSeoTest extends UnitTest {
 		$this->assertEquals( 'XYZ', apply_filters( 'woocommerce_gla_mpn_migration_value', 'XYZ', $product ) );
 	}
 
+	public function test_mpn_migration_value_keeps_a_real_value_that_starts_like_the_placeholder() {
+		$product = $this->create_product_with_yoast_mpn();
+
+		$this->assertEquals( 'yoast_seo-123', apply_filters( 'woocommerce_gla_mpn_migration_value', 'yoast_seo-123', $product ) );
+	}
+
 	public function test_mpn_migration_value_ignores_a_value_without_a_product() {
 		$this->assertEquals( 'yoast_seo', apply_filters( 'woocommerce_gla_mpn_migration_value', 'yoast_seo', null ) );
 	}

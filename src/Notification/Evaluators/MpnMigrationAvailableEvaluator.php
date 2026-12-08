@@ -16,6 +16,8 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SiteScopedNotificat
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\ServiceBasedMerchantState;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\MPN;
 use wpdb;
 
 defined( 'ABSPATH' ) || exit;
@@ -51,15 +53,20 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 	/** @var ServiceBasedMerchantState */
 	protected $service_based_merchant_state;
 
+	/** @var AttributeManager */
+	protected $attribute_manager;
+
 	/**
 	 * MpnMigrationAvailableEvaluator constructor.
 	 *
 	 * @param wpdb                      $wpdb
 	 * @param ServiceBasedMerchantState $service_based_merchant_state
+	 * @param AttributeManager          $attribute_manager
 	 */
-	public function __construct( wpdb $wpdb, ServiceBasedMerchantState $service_based_merchant_state ) {
+	public function __construct( wpdb $wpdb, ServiceBasedMerchantState $service_based_merchant_state, AttributeManager $attribute_manager ) {
 		$this->wpdb                         = $wpdb;
 		$this->service_based_merchant_state = $service_based_merchant_state;
+		$this->attribute_manager            = $attribute_manager;
 	}
 
 	/**
@@ -114,7 +121,8 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 	/**
 	 * Whether any product has a value the migration could copy: a Google for WooCommerce MPN,
 	 * or, with Yoast WooCommerce SEO active, Yoast identifiers. Products that already have a
-	 * core MPN don't count for the Google for WooCommerce MPN. The Yoast check doesn't look
+	 * core MPN, and product types the MPN attribute doesn't apply to (variable products by default),
+	 * don't count for the Google for WooCommerce MPN. The Yoast check doesn't look
 	 * inside the stored identifiers or at the core MPN, since a variation can take its
 	 * parent's Yoast identifiers, so a store with only Yoast GTINs also counts.
 	 *
@@ -139,6 +147,24 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 	}
 
 	/**
+	 * Get the product types the MPN attribute doesn't apply to. The migration copies nothing for them.
+	 *
+	 * @return string[]
+	 */
+	protected function get_product_types_without_mpn(): array {
+		$product_types = array_merge( array_keys( wc_get_product_types() ), [ 'variation' ] );
+
+		return array_values(
+			array_filter(
+				$product_types,
+				function ( string $product_type ) {
+					return ! isset( $this->attribute_manager->get_attribute_types_for_product_types( [ $product_type ] )[ MPN::get_id() ] );
+				}
+			)
+		);
+	}
+
+	/**
 	 * Whether Yoast WooCommerce SEO is active.
 	 *
 	 * @return bool
@@ -154,7 +180,7 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 	 * @param bool   $is_mpn_source Whether the meta key holds the Google for WooCommerce MPN. Its value is
 	 *                              copied only to the same product, so products with a core MPN are skipped,
 	 *                              and so are values that select Yoast WooCommerce SEO as the source, which
-	 *                              are resolved from the Yoast meta.
+	 *                              are resolved from the Yoast meta, and product types without the MPN attribute.
 	 *
 	 * @return bool
 	 */
@@ -171,6 +197,20 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 			$args[]            = $this->wpdb->postmeta;
 			$args[]            = YoastWooCommerceSeo::SOURCE_VALUE;
 			$args[]            = $this->wpdb->esc_like( YoastWooCommerceSeo::SOURCE_VALUE . ':' ) . '%';
+
+			$excluded_types = $this->get_product_types_without_mpn();
+			if ( in_array( 'variation', $excluded_types, true ) ) {
+				$mpn_source_clause .= " AND p.post_type <> 'product_variation'";
+			}
+
+			// Products store their type as a product_type term. Variations have none.
+			$excluded_types = array_values( array_diff( $excluded_types, [ 'variation' ] ) );
+			if ( ! empty( $excluded_types ) ) {
+				$type_placeholders  = implode( ', ', array_fill( 0, count( $excluded_types ), '%s' ) );
+				$mpn_source_clause .= " AND NOT EXISTS ( SELECT 1 FROM %i AS tr INNER JOIN %i AS tt ON tt.term_taxonomy_id = tr.term_taxonomy_id INNER JOIN %i AS t ON t.term_id = tt.term_id
+					WHERE tr.object_id = pm.post_id AND tt.taxonomy = 'product_type' AND t.slug IN ( {$type_placeholders} ) )";
+				array_push( $args, $this->wpdb->term_relationships, $this->wpdb->term_taxonomy, $this->wpdb->terms, ...$excluded_types );
+			}
 		}
 
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $this->wpdb is the injected wpdb instance; the interpolated clauses hold only %i and %s placeholders, and the query is prepared inline.

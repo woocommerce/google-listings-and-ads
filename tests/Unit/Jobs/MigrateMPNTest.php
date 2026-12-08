@@ -126,6 +126,20 @@ class MigrateMPNTest extends UnitTest {
 		$this->assertFalse( $this->job->can_schedule( [ 1 ] ) );
 	}
 
+	public function test_can_not_schedule_while_a_later_batch_is_queued() {
+		$this->skip_without_core_mpn();
+		$action_scheduler = woogle_get_container()->get( ActionScheduler::class );
+		$job              = new MigrateMPN( $action_scheduler, $this->monitor, $this->product_repository, $this->attribute_manager );
+		$action_scheduler->schedule_immediate( self::CREATE_BATCH_HOOK, [ 2 ] );
+
+		try {
+			$this->assertTrue( $job->can_schedule( [ 1 ] ), 'Only batch 1 is checked with these arguments.' );
+			$this->assertFalse( $job->can_schedule( null ) );
+		} finally {
+			as_unschedule_all_actions( self::CREATE_BATCH_HOOK );
+		}
+	}
+
 	public function test_single_batch() {
 		$this->skip_without_core_mpn();
 		$batch = [ 1, 2, 3 ];

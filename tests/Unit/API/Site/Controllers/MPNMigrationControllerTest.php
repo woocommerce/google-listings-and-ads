@@ -95,7 +95,7 @@ class MPNMigrationControllerTest extends RESTControllerUnitTest {
 
 	public function test_start_migration_schedules_the_job() {
 		$this->login_as_role( 'shop_manager' );
-		$this->job->method( 'can_schedule' )->with( [ 1 ] )->willReturn( true );
+		$this->job->method( 'can_schedule' )->with( null )->willReturn( true );
 		$this->job->expects( $this->once() )->method( 'schedule' );
 
 		$response = $this->do_request( self::ROUTE, 'POST' );
