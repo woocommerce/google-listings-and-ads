@@ -345,8 +345,10 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 	/**
 	 * Add a products or campaigns table row to the report.
 	 *
-	 * Since x.x.x this only adds the table row. The totals and intervals come from their own
+	 * Only the table row is added here. The totals and intervals come from their own
 	 * queries in get_report_data().
+	 *
+	 * @since x.x.x Only adds the table row; no longer adds to the totals or intervals.
 	 *
 	 * @param string       $type Report type (campaigns or products).
 	 * @param GoogleAdsRow $row  Report row.
