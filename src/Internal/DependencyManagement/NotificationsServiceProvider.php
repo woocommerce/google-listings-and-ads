@@ -111,7 +111,7 @@ class NotificationsServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( TrackingOffEvaluator::class );
 		$this->share_with_tags( ProductIssuesEvaluator::class, ServiceBasedMerchantState::class );
 		$this->share_with_tags( SmallProductImagesEvaluator::class, ServiceBasedMerchantState::class, ProductImageSizeAudit::class );
-		$this->share_with_tags( MpnMigrationAvailableEvaluator::class, wpdb::class );
+		$this->share_with_tags( MpnMigrationAvailableEvaluator::class, wpdb::class, ServiceBasedMerchantState::class );
 		$this->share_with_tags( PaidOrdersEvaluator::class );
 		$this->share_with_tags( ReadyButNoSalesEvaluator::class, WC::class );
 		$this->share_with_tags( CouponsNotSyncedEvaluator::class, MerchantCenterService::class, TargetAudience::class );

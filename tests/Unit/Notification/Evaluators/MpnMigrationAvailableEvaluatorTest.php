@@ -8,7 +8,9 @@ use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterSer
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\MpnMigrationAvailableEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationPriorities;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SiteScopedNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\ServiceBasedMerchantState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
 use WC_Helper_Product;
@@ -25,6 +27,9 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 
 	/** @var MockObject|MerchantCenterService $merchant_center */
 	protected $merchant_center;
+
+	/** @var MockObject|ServiceBasedMerchantState $service_based_merchant_state */
+	protected $service_based_merchant_state;
 
 	/** @var MockObject|OptionsInterface $options */
 	protected $options;
@@ -53,7 +58,9 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 			}
 		);
 
-		$this->evaluator = new MpnMigrationAvailableEvaluator( $wpdb );
+		$this->service_based_merchant_state = $this->createMock( ServiceBasedMerchantState::class );
+
+		$this->evaluator = new MpnMigrationAvailableEvaluator( $wpdb, $this->service_based_merchant_state );
 		$this->evaluator->set_merchant_center_object( $this->merchant_center );
 		$this->evaluator->set_options_object( $this->options );
 	}
@@ -64,6 +71,10 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 
 	public function test_get_priority() {
 		$this->assertEquals( NotificationPriorities::MPN_MIGRATION_AVAILABLE, $this->evaluator->get_priority() );
+	}
+
+	public function test_state_is_stored_per_site() {
+		$this->assertInstanceOf( SiteScopedNotificationEvaluatorInterface::class, $this->evaluator );
 	}
 
 	public function test_get_snooze_duration() {
@@ -120,6 +131,38 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->merchant_center->method( 'is_connected' )->willReturn( false );
 		$this->evaluator->set_merchant_center_object( $this->merchant_center );
 		$this->create_product_with_g4w_mpn( 'G4W-1' );
+
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	public function test_should_not_show_for_a_service_based_merchant() {
+		$this->skip_without_core_mpn();
+		$this->service_based_merchant_state = $this->createMock( ServiceBasedMerchantState::class );
+		$this->service_based_merchant_state->method( 'is_service_based_merchant' )->willReturn( true );
+		global $wpdb;
+		$this->evaluator = new MpnMigrationAvailableEvaluator( $wpdb, $this->service_based_merchant_state );
+		$this->evaluator->set_merchant_center_object( $this->merchant_center );
+		$this->evaluator->set_options_object( $this->options );
+		$this->create_product_with_g4w_mpn( 'G4W-1' );
+
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	public function test_should_show_for_a_draft_product() {
+		$this->skip_without_core_mpn();
+		$product = WC_Helper_Product::create_simple_product( true, [ 'status' => 'draft' ] );
+		$product->update_meta_data( '_wc_gla_mpn', 'G4W-1' );
+		$product->save();
+
+		$this->assertTrue( $this->evaluator->should_show() );
+	}
+
+	public function test_should_not_show_when_only_a_trashed_product_has_an_mpn() {
+		$this->skip_without_core_mpn();
+		$product = WC_Helper_Product::create_simple_product();
+		$product->update_meta_data( '_wc_gla_mpn', 'G4W-1' );
+		$product->save();
+		wp_trash_post( $product->get_id() );
 
 		$this->assertFalse( $this->evaluator->should_show() );
 	}

@@ -11,7 +11,9 @@ use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterAwa
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationPriorities;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SiteScopedNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\ServiceBasedMerchantState;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use wpdb;
 
@@ -25,11 +27,13 @@ defined( 'ABSPATH' ) || exit;
  * store that had the Google for WooCommerce MPN field) and at least one product has an MPN
  * the migration could copy. It stops firing once the migration starts.
  *
+ * The migration belongs to the store, so the notification's state is stored per site, not per user.
+ *
  * @since x.x.x
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators
  */
-class MpnMigrationAvailableEvaluator implements NotificationEvaluatorInterface, MerchantCenterAwareInterface, OptionsAwareInterface, Service {
+class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorInterface, MerchantCenterAwareInterface, OptionsAwareInterface, Service {
 
 	use MerchantCenterAwareTrait;
 	use MPNMigrationUtilities;
@@ -43,13 +47,18 @@ class MpnMigrationAvailableEvaluator implements NotificationEvaluatorInterface, 
 	/** @var wpdb */
 	protected $wpdb;
 
+	/** @var ServiceBasedMerchantState */
+	protected $service_based_merchant_state;
+
 	/**
 	 * MpnMigrationAvailableEvaluator constructor.
 	 *
-	 * @param wpdb $wpdb
+	 * @param wpdb                      $wpdb
+	 * @param ServiceBasedMerchantState $service_based_merchant_state
 	 */
-	public function __construct( wpdb $wpdb ) {
-		$this->wpdb = $wpdb;
+	public function __construct( wpdb $wpdb, ServiceBasedMerchantState $service_based_merchant_state ) {
+		$this->wpdb                         = $wpdb;
+		$this->service_based_merchant_state = $service_based_merchant_state;
 	}
 
 	/**
@@ -68,6 +77,11 @@ class MpnMigrationAvailableEvaluator implements NotificationEvaluatorInterface, 
 	 */
 	public function should_show(): bool {
 		if ( MigrateMPN::MPN_MIGRATION_READY !== $this->get_mpn_migration_status() ) {
+			return false;
+		}
+
+		// Service-based stores have no Product Feed page to open the migration from.
+		if ( $this->service_based_merchant_state->is_service_based_merchant() ) {
 			return false;
 		}
 
@@ -122,22 +136,31 @@ class MpnMigrationAvailableEvaluator implements NotificationEvaluatorInterface, 
 	}
 
 	/**
-	 * Whether any post has a non-empty value for the given meta key.
+	 * Whether any product or variation the migration covers has a non-empty value for the given meta key.
 	 *
 	 * @param string $meta_key
 	 *
 	 * @return bool
 	 */
 	protected function has_meta_value( string $meta_key ): bool {
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- $this->wpdb is the injected wpdb instance and the query is prepared inline.
-		$found = $this->wpdb->get_var(
+		// Same statuses as the migration job, so trashed products don't count.
+		$statuses = $this->get_mpn_migration_statuses();
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $this->wpdb is the injected wpdb instance; only one %s placeholder per status is interpolated, and the query is prepared inline.
+		$status_placeholders = implode( ', ', array_fill( 0, count( $statuses ), '%s' ) );
+		$found               = $this->wpdb->get_var(
 			$this->wpdb->prepare(
-				"SELECT 1 FROM %i WHERE meta_key = %s AND meta_value <> '' LIMIT 1",
+				"SELECT 1 FROM %i AS pm INNER JOIN %i AS p ON p.ID = pm.post_id
+				WHERE pm.meta_key = %s AND pm.meta_value <> ''
+				AND p.post_type IN ( 'product', 'product_variation' ) AND p.post_status IN ( {$status_placeholders} )
+				LIMIT 1",
 				$this->wpdb->postmeta,
-				$meta_key
+				$this->wpdb->posts,
+				$meta_key,
+				...$statuses
 			)
 		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
 		return null !== $found;
 	}
