@@ -26,6 +26,26 @@ trait MPNMigrationUtilities {
 	use OptionsAwareTrait;
 
 	/**
+	 * Get the product statuses the migration covers: every status except trash and auto-draft.
+	 *
+	 * @return string[]
+	 */
+	protected function get_mpn_migration_statuses(): array {
+		return [ 'publish', 'draft', 'pending', 'private', 'future' ];
+	}
+
+	/**
+	 * Load the products of a migration batch, whatever their status.
+	 *
+	 * @param int[] $ids
+	 *
+	 * @return WC_Product[]
+	 */
+	protected function find_mpn_migration_products( array $ids ): array {
+		return $this->product_repository->find_by_ids( $ids, [ 'status' => $this->get_mpn_migration_statuses() ] );
+	}
+
+	/**
 	 * Get the IDs of the products to migrate: every product that isn't trashed, in a stable order.
 	 *
 	 * Variations are not included; they are processed through their variable product.
@@ -38,7 +58,7 @@ trait MPNMigrationUtilities {
 	protected function get_mpn_migration_product_ids( int $limit, int $offset ): array {
 		return $this->product_repository->find_ids(
 			[
-				'status'  => [ 'publish', 'draft', 'pending', 'private', 'future' ],
+				'status'  => $this->get_mpn_migration_statuses(),
 				'type'    => 'any',
 				'orderby' => 'ID',
 				'order'   => 'ASC',
@@ -60,7 +80,7 @@ trait MPNMigrationUtilities {
 	protected function migrate_product_mpn( WC_Product $product ): int {
 		if ( $product instanceof \WC_Product_Variable ) {
 			$migrated = 0;
-			foreach ( $this->product_repository->find_by_ids( $product->get_children() ) as $variation ) {
+			foreach ( $this->find_mpn_migration_products( $product->get_children() ) as $variation ) {
 				$migrated += $this->migrate_product_mpn( $variation );
 			}
 

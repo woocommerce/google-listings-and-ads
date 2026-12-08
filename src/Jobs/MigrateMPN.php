@@ -88,7 +88,7 @@ class MigrateMPN extends AbstractBatchedActionSchedulerJob implements OptionsAwa
 			return;
 		}
 
-		foreach ( $this->product_repository->find_by_ids( $items ) as $product ) {
+		foreach ( $this->find_mpn_migration_products( $items ) as $product ) {
 			$this->migrate_product_mpn( $product );
 		}
 	}

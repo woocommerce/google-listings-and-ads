@@ -280,6 +280,23 @@ class MigrateMPNTest extends UnitTest {
 		$this->assertSame( 'XYZ', wc_get_product( $product->get_id() )->get_mpn() );
 	}
 
+	public function test_process_items_loads_scheduled_products() {
+		$this->skip_without_core_mpn();
+		$product = $this->create_simple_product_with_mpn( 'XYZ' );
+
+		// WooCommerce leaves scheduled products out of a query without an explicit status.
+		$this->product_repository = $this->createMock( ProductRepository::class );
+		$this->product_repository->expects( $this->once() )
+			->method( 'find_by_ids' )
+			->with( [ $product->get_id() ], [ 'status' => [ 'publish', 'draft', 'pending', 'private', 'future' ] ] )
+			->willReturn( [ $product ] );
+		$this->create_job( $this->attribute_manager );
+
+		$this->job->handle_process_items_action( [ $product->get_id() ] );
+
+		$this->assertSame( 'XYZ', wc_get_product( $product->get_id() )->get_mpn() );
+	}
+
 	public function test_process_items_ignores_filters_on_the_core_mpn() {
 		$this->skip_without_core_mpn();
 		$product = $this->create_simple_product_with_mpn( 'LEGACY' );

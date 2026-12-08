@@ -120,7 +120,7 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 */
 	private function get_total_products_count(): int {
 		$args = [
-			'status' => [ 'publish', 'draft', 'pending', 'private', 'future' ],
+			'status' => $this->get_mpn_migration_statuses(),
 			'return' => 'ids',
 			'type'   => [ 'simple', 'variation' ],
 		];
@@ -169,7 +169,7 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 */
 	protected function process_items( array $items ): int {
 		$processed = 0;
-		foreach ( $this->product_repository->find_by_ids( $items ) as $product ) {
+		foreach ( $this->find_mpn_migration_products( $items ) as $product ) {
 			$processed += $this->migrate_product_mpn( $product );
 		}
 
