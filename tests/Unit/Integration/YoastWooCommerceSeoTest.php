@@ -72,11 +72,18 @@ class YoastWooCommerceSeoTest extends UnitTest {
 		$this->assertEquals( self::TEST_MPN, apply_filters( 'woocommerce_gla_mpn_migration_value', 'yoast_seo', $product ) );
 	}
 
-	public function test_mpn_migration_value_resolves_an_empty_value() {
+	public function test_mpn_migration_value_resolves_the_yoast_mapping_source() {
 		$product = $this->create_product_with_yoast_mpn();
 
-		$this->assertEquals( self::TEST_MPN, apply_filters( 'woocommerce_gla_mpn_migration_value', null, $product ) );
-		$this->assertEquals( self::TEST_MPN, apply_filters( 'woocommerce_gla_mpn_migration_value', '', $product ) );
+		$this->assertEquals( self::TEST_MPN, apply_filters( 'woocommerce_gla_mpn_migration_value', 'yoast_seo:mpn', $product ) );
+	}
+
+	public function test_mpn_migration_value_keeps_an_empty_value() {
+		// Product sync only uses the Yoast MPN when the merchant picked it, so the migration doesn't copy it otherwise.
+		$product = $this->create_product_with_yoast_mpn();
+
+		$this->assertNull( apply_filters( 'woocommerce_gla_mpn_migration_value', null, $product ) );
+		$this->assertSame( '', apply_filters( 'woocommerce_gla_mpn_migration_value', '', $product ) );
 	}
 
 	public function test_mpn_migration_value_resolves_the_yoast_mpn_of_a_variation_parent() {

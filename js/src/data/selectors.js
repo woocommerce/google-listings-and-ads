@@ -659,7 +659,7 @@ export const getGtinMigrationStatus = ( state ) => {
  * Return the MPN Migration status.
  *
  * @param {Object} state The state
- * @return {Object} The MPN Migration status.
+ * @return {string|null} The MPN Migration status: `ready`, `started`, `completed`, `unavailable`, or `null` before it loads.
  */
 export const getMpnMigrationStatus = ( state ) => {
 	return state.mpnMigrationStatus;

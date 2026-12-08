@@ -7,9 +7,10 @@ use Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits\MPNMigrationUtiliti
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Conditional;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Registerable;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\MigrateMPN;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductRepository;
-use Exception;
 use WP_CLI;
 
 defined( 'ABSPATH' ) || exit;
@@ -89,6 +90,8 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 		$progress->finish();
 		$total_time = microtime( true ) - $start_time;
 
+		$this->options()->update( OptionsInterface::MPN_MIGRATION_STATUS, MigrateMPN::MPN_MIGRATION_COMPLETED );
+
 		// Issue a warning if nothing is migrated.
 		if ( ! $processed ) {
 			WP_CLI::warning( __( 'No MPNs were copied.', 'google-listings-and-ads' ) );
@@ -117,7 +120,7 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 */
 	private function get_total_products_count(): int {
 		$args = [
-			'status' => 'publish',
+			'status' => [ 'publish', 'draft', 'pending', 'private', 'future' ],
 			'return' => 'ids',
 			'type'   => [ 'simple', 'variation' ],
 		];
@@ -133,7 +136,7 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 * @return int[] Array of WooCommerce product IDs
 	 */
 	private function get_items( int $batch_number ): array {
-		return $this->product_repository->find_all_product_ids( $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
+		return $this->get_mpn_migration_product_ids( $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
 	}
 
 	/**
@@ -153,7 +156,9 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 * @return int The batch size.
 	 */
 	private function get_batch_size(): int {
-		return apply_filters( 'woocommerce_gla_batched_cli_size', 100 );
+		$batch_size = (int) apply_filters( 'woocommerce_gla_batched_cli_size', 100 );
+
+		return $batch_size > 0 ? $batch_size : 100;
 	}
 
 	/**
@@ -163,41 +168,9 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 * @return int The number of items processed.
 	 */
 	protected function process_items( array $items ): int {
-		// update the product core MPN using G4W MPN
-		$products  = $this->product_repository->find_by_ids( $items );
 		$processed = 0;
-
-		foreach ( $products as $product ) {
-			// process variations
-			if ( $product instanceof \WC_Product_Variable ) {
-				$variations = $product->get_children();
-				$processed += $this->process_items( $variations );
-				continue;
-			}
-
-			// void if core MPN is already set.
-			if ( '' !== trim( (string) $product->get_mpn() ) ) {
-				$this->debug( $this->error_mpn_already_set( $product ) );
-				continue;
-			}
-
-			$mpn          = $this->get_mpn( $product );
-			$skip_message = $this->get_mpn_skip_message( $product, $mpn );
-			if ( null !== $skip_message ) {
-				$this->debug( $skip_message );
-				continue;
-			}
-
-			$mpn = $this->prepare_mpn( $mpn );
-
-			try {
-				$product->set_mpn( $mpn );
-				$product->save();
-				++$processed;
-				$this->debug( $this->successful_migrated_mpn( $product, $mpn ) );
-			} catch ( Exception $e ) {
-				$this->error( $this->error_mpn_not_saved( $product, $mpn, $e ) );
-			}
+		foreach ( $this->product_repository->find_by_ids( $items ) as $product ) {
+			$processed += $this->migrate_product_mpn( $product );
 		}
 
 		return $processed;
@@ -222,6 +195,16 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 */
 	protected function debug( string $message ): void {
 		WP_CLI::debug( $message );
+	}
+
+	/**
+	 * Add some info in the error console.
+	 *
+	 * @param string $message
+	 * @return void
+	 */
+	protected function report_mpn_not_saved( string $message ): void {
+		$this->error( $message );
 	}
 
 	/**

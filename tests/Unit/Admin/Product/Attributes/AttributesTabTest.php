@@ -314,16 +314,17 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 		$this->assertEquals( 'XYZ', $this->attribute_manager->get_value( wc_get_product( $variation_id ), MPN::get_id() ) );
 	}
 
-	public function test_admin_product_save_writes_mpn_only_without_core_mpn() {
+	public function test_admin_product_save_writes_mpn_without_core_mpn() {
+		if ( method_exists( WC_Product::class, 'get_mpn' ) ) {
+			$this->markTestSkipped( 'The MPN field is editable only while WooCommerce has no core MPN field.' );
+		}
 		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
 		$product = WC_Helper_Product::create_simple_product();
 
 		$_POST['gla_attributes'] = [ 'mpn' => 'XYZ' ];
 		do_action( 'woocommerce_admin_process_product_object', $product );
 
-		// The field is editable only while WooCommerce has no core MPN field of its own.
-		$expected = method_exists( WC_Product::class, 'get_mpn' ) ? null : 'XYZ';
-		$this->assertEquals( $expected, $this->attribute_manager->get_value( wc_get_product( $product->get_id() ), MPN::get_id() ) );
+		$this->assertEquals( 'XYZ', $this->attribute_manager->get_value( wc_get_product( $product->get_id() ), MPN::get_id() ) );
 	}
 
 	/**

@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\YoastWooCommerceSeo;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\MigrateMPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
@@ -23,6 +24,111 @@ defined( 'ABSPATH' ) || exit;
 trait MPNMigrationUtilities {
 
 	use OptionsAwareTrait;
+
+	/**
+	 * Get the IDs of the products to migrate: every product that isn't trashed, in a stable order.
+	 *
+	 * Variations are not included; they are processed through their variable product.
+	 *
+	 * @param int $limit  Maximum number of IDs to return.
+	 * @param int $offset Number of IDs to skip.
+	 *
+	 * @return int[]
+	 */
+	protected function get_mpn_migration_product_ids( int $limit, int $offset ): array {
+		return $this->product_repository->find_ids(
+			[
+				'status'  => [ 'publish', 'draft', 'pending', 'private', 'future' ],
+				'type'    => 'any',
+				'orderby' => 'ID',
+				'order'   => 'ASC',
+			],
+			$limit,
+			$offset
+		);
+	}
+
+	/**
+	 * Copies the Google for WooCommerce MPN of a product into its core MPN field, when that field is empty.
+	 *
+	 * Variable products are processed through their variations.
+	 *
+	 * @param WC_Product $product
+	 *
+	 * @return int The number of products whose MPN was copied.
+	 */
+	protected function migrate_product_mpn( WC_Product $product ): int {
+		if ( $product instanceof \WC_Product_Variable ) {
+			$migrated = 0;
+			foreach ( $this->product_repository->find_by_ids( $product->get_children() ) as $variation ) {
+				$migrated += $this->migrate_product_mpn( $variation );
+			}
+
+			return $migrated;
+		}
+
+		if ( $this->has_core_mpn( $product ) ) {
+			$this->debug( $this->error_mpn_already_set( $product ) );
+			return 0;
+		}
+
+		try {
+			$mpn = $this->get_mpn( $product );
+		} catch ( InvalidValue $e ) {
+			// The MPN attribute doesn't apply to this product type.
+			$this->debug( $this->error_mpn_not_found( $product ) );
+			return 0;
+		}
+
+		$skip_message = $this->get_mpn_skip_message( $product, $mpn );
+		if ( null !== $skip_message ) {
+			$this->debug( $skip_message );
+			return 0;
+		}
+
+		$mpn = $this->prepare_mpn( $mpn );
+
+		// The product may have been edited since it was loaded. Check the stored value again right before writing.
+		wp_cache_delete( $product->get_id(), 'post_meta' );
+		if ( '' !== trim( (string) get_post_meta( $product->get_id(), '_mpn', true ) ) ) {
+			$this->debug( $this->error_mpn_already_set( $product ) );
+			return 0;
+		}
+
+		try {
+			$product->set_mpn( $mpn );
+			$product->save();
+			$this->debug( $this->successful_migrated_mpn( $product, $mpn ) );
+			return 1;
+		} catch ( Exception $e ) {
+			$this->report_mpn_not_saved( $this->error_mpn_not_saved( $product, $mpn, $e ) );
+			return 0;
+		}
+	}
+
+	/**
+	 * Whether the product already has a core MPN, ignoring filters on the getter.
+	 *
+	 * @param WC_Product $product
+	 *
+	 * @return bool
+	 */
+	protected function has_core_mpn( WC_Product $product ): bool {
+		$mpn = $product->get_mpn( 'edit' );
+
+		return is_scalar( $mpn ) && '' !== trim( (string) $mpn );
+	}
+
+	/**
+	 * Reports a product whose MPN couldn't be saved.
+	 *
+	 * @param string $message
+	 *
+	 * @return void
+	 */
+	protected function report_mpn_not_saved( string $message ): void {
+		$this->debug( $message );
+	}
 
 	/**
 	 * Whether WooCommerce core has its own MPN field (added in WooCommerce 11.4).
@@ -140,7 +246,7 @@ trait MPNMigrationUtilities {
 		}
 
 		// The Yoast WooCommerce SEO placeholder is left as is when that plugin is not active to resolve it.
-		if ( 0 === strpos( $mpn, YoastWooCommerceSeo::SOURCE_VALUE ) ) {
+		if ( YoastWooCommerceSeo::SOURCE_VALUE === $mpn || 0 === strpos( $mpn, YoastWooCommerceSeo::SOURCE_VALUE . ':' ) ) {
 			return $this->error_mpn_invalid( $product, $mpn );
 		}
 

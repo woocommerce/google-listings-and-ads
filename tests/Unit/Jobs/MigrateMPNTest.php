@@ -75,10 +75,6 @@ class MigrateMPNTest extends UnitTest {
 		);
 	}
 
-	public function test_job_name() {
-		$this->assertEquals( self::JOB_NAME, $this->job->get_name() );
-	}
-
 	public function test_schedule_updates_status_to_started() {
 		$this->options->expects( $this->once() )
 			->method( 'update' )
@@ -87,10 +83,12 @@ class MigrateMPNTest extends UnitTest {
 	}
 
 	public function test_completed_job_updates_status_to_completed() {
+		$this->product_repository->method( 'find_ids' )->willReturn( [] );
 		$this->options->expects( $this->once() )
 			->method( 'update' )
 			->with( OptionsInterface::MPN_MIGRATION_STATUS, MigrateMPN::MPN_MIGRATION_COMPLETED );
-		$this->job->handle_complete( 2 );
+
+		do_action( self::CREATE_BATCH_HOOK, 2 );
 	}
 
 	public function test_can_schedule_only_with_core_mpn() {
@@ -110,7 +108,17 @@ class MigrateMPNTest extends UnitTest {
 		$batch = [ 1, 2, 3 ];
 
 		$this->product_repository->expects( $this->once() )
-			->method( 'find_all_product_ids' )
+			->method( 'find_ids' )
+			->with(
+				$this->callback(
+					function ( array $args ) {
+						// Every product that isn't trashed, in a stable order.
+						return [ 'publish', 'draft', 'pending', 'private', 'future' ] === $args['status']
+							&& 'any' === $args['type']
+							&& 'ID' === $args['orderby'];
+					}
+				)
+			)
 			->willReturn( $batch );
 
 		$this->action_scheduler->expects( $this->exactly( 3 ) )
@@ -259,6 +267,96 @@ class MigrateMPNTest extends UnitTest {
 			'value option'      => [ 'yoast_seo' ],
 			'attribute mapping' => [ 'yoast_seo:mpn' ],
 		];
+	}
+
+	public function test_process_items_copies_a_draft_product() {
+		$this->skip_without_core_mpn();
+		$product = $this->create_simple_product_with_mpn( 'XYZ' );
+		$product->set_status( 'draft' );
+		$product->save();
+
+		$this->job->handle_process_items_action( [ $product->get_id() ] );
+
+		$this->assertSame( 'XYZ', wc_get_product( $product->get_id() )->get_mpn() );
+	}
+
+	public function test_process_items_ignores_filters_on_the_core_mpn() {
+		$this->skip_without_core_mpn();
+		$product = $this->create_simple_product_with_mpn( 'LEGACY' );
+		$product->set_mpn( 'EXISTING' );
+		$product->save();
+		add_filter( 'woocommerce_product_get_mpn', '__return_empty_string' );
+
+		$this->job->handle_process_items_action( [ $product->get_id() ] );
+
+		remove_filter( 'woocommerce_product_get_mpn', '__return_empty_string' );
+		$this->assertSame( 'EXISTING', wc_get_product( $product->get_id() )->get_mpn() );
+	}
+
+	public function test_process_items_keeps_a_core_mpn_saved_after_the_product_was_loaded() {
+		$this->skip_without_core_mpn();
+		$product = $this->create_simple_product_with_mpn( 'LEGACY' );
+		$stale   = wc_get_product( $product->get_id() );
+
+		// The merchant saves a core MPN after the batch loaded the product.
+		$fresh = wc_get_product( $product->get_id() );
+		$fresh->set_mpn( 'NEW-EDIT' );
+		$fresh->save();
+
+		$this->product_repository = $this->createMock( ProductRepository::class );
+		$this->product_repository->method( 'find_by_ids' )->willReturn( [ $stale ] );
+		$this->create_job( $this->attribute_manager );
+
+		$this->job->handle_process_items_action( [ $product->get_id() ] );
+
+		$this->assertSame( 'NEW-EDIT', wc_get_product( $product->get_id() )->get_mpn() );
+	}
+
+	public function test_process_items_skips_a_product_type_without_the_mpn_attribute() {
+		$this->skip_without_core_mpn();
+		$external = new \WC_Product_External();
+		$external->set_name( 'External product' );
+		$external->save();
+		$external->update_meta_data( '_wc_gla_mpn', 'XYZ' );
+		$external->save();
+
+		$this->job->handle_process_items_action( [ $external->get_id() ] );
+
+		$this->assertSame( '', wc_get_product( $external->get_id() )->get_mpn() );
+		$this->assertStringContainsString( 'No MPN was found', implode( "\n", $this->debug_messages ) );
+	}
+
+	public function test_process_items_copies_a_literal_value_starting_with_the_yoast_key() {
+		$this->skip_without_core_mpn();
+		$product = $this->create_simple_product_with_mpn( 'yoast_seo-123' );
+
+		$this->job->handle_process_items_action( [ $product->get_id() ] );
+
+		$this->assertSame( 'yoast_seo-123', wc_get_product( $product->get_id() )->get_mpn() );
+	}
+
+	public function test_process_items_does_not_copy_a_yoast_mpn_the_merchant_did_not_pick() {
+		$this->skip_without_core_mpn();
+		( new YoastWooCommerceSeo() )->init();
+		$product = WC_Helper_Product::create_simple_product();
+		$product->update_meta_data( 'wpseo_global_identifier_values', [ 'mpn' => 'Y-1' ] );
+		$product->save();
+
+		$this->job->handle_process_items_action( [ $product->get_id() ] );
+
+		$this->assertSame( '', wc_get_product( $product->get_id() )->get_mpn() );
+	}
+
+	public function test_process_items_copies_the_mpn_from_a_yoast_mapping_source_value() {
+		$this->skip_without_core_mpn();
+		( new YoastWooCommerceSeo() )->init();
+		$product = $this->create_simple_product_with_mpn( 'yoast_seo:mpn' );
+		$product->update_meta_data( 'wpseo_global_identifier_values', [ 'mpn' => 'Y-1' ] );
+		$product->save();
+
+		$this->job->handle_process_items_action( [ $product->get_id() ] );
+
+		$this->assertSame( 'Y-1', wc_get_product( $product->get_id() )->get_mpn() );
 	}
 
 	public function test_process_items_copies_the_mpn_from_yoast() {

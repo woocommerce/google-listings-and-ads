@@ -88,37 +88,8 @@ class MigrateMPN extends AbstractBatchedActionSchedulerJob implements OptionsAwa
 			return;
 		}
 
-		// update the product core MPN using G4W MPN
-		$products = $this->product_repository->find_by_ids( $items );
-		foreach ( $products as $product ) {
-			// process variations
-			if ( $product instanceof \WC_Product_Variable ) {
-				$variations = $product->get_children();
-				$this->process_items( $variations );
-				continue;
-			}
-
-			if ( '' !== trim( (string) $product->get_mpn() ) ) {
-				$this->debug( $this->error_mpn_already_set( $product ) );
-				continue;
-			}
-
-			$mpn          = $this->get_mpn( $product );
-			$skip_message = $this->get_mpn_skip_message( $product, $mpn );
-			if ( null !== $skip_message ) {
-				$this->debug( $skip_message );
-				continue;
-			}
-
-			$mpn = $this->prepare_mpn( $mpn );
-
-			try {
-				$product->set_mpn( $mpn );
-				$product->save();
-				$this->debug( $this->successful_migrated_mpn( $product, $mpn ) );
-			} catch ( Exception $e ) {
-				$this->debug( $this->error_mpn_not_saved( $product, $mpn, $e ) );
-			}
+		foreach ( $this->product_repository->find_by_ids( $items ) as $product ) {
+			$this->migrate_product_mpn( $product );
 		}
 	}
 
@@ -153,7 +124,7 @@ class MigrateMPN extends AbstractBatchedActionSchedulerJob implements OptionsAwa
 	 * @throws Exception If an error occurs. The exception will be logged by ActionScheduler.
 	 */
 	protected function get_batch( int $batch_number ): array {
-		return $this->product_repository->find_all_product_ids( $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
+		return $this->get_mpn_migration_product_ids( $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
 	}
 
 	/**

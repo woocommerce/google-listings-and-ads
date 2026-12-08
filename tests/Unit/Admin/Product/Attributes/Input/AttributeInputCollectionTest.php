@@ -530,18 +530,22 @@ class AttributeInputCollectionTest extends UnitTest {
 	 * @param bool  $hidden_with_core_mpn Whether the field is hidden when WooCommerce has a core MPN field.
 	 */
 	public function test_mpn_input_visibility( $install_wc_version, bool $hidden_with_core_mpn ) {
-		$this->options
-			->method( 'get' )
-			->with( OptionsInterface::INSTALL_WC_VERSION )
-			->willReturn( $install_wc_version );
+		$options = woogle_get_container()->get( OptionsInterface::class );
+		if ( null === $install_wc_version ) {
+			$options->delete( OptionsInterface::INSTALL_WC_VERSION );
+		} else {
+			$options->update( OptionsInterface::INSTALL_WC_VERSION, $install_wc_version );
+		}
 
-		$input = new MPNInput();
-		$input->set_options_object( $this->options );
-		$input->set_field_visibility();
+		try {
+			$input = new MPNInput();
+		} finally {
+			$options->delete( OptionsInterface::INSTALL_WC_VERSION );
+		}
 
 		if ( method_exists( \WC_Product::class, 'get_mpn' ) ) {
 			$this->assertSame( $hidden_with_core_mpn, $input->is_hidden() );
-			$this->assertTrue( $input->is_hidden() || $input->is_readonly() );
+			$this->assertSame( ! $hidden_with_core_mpn, $input->is_readonly() );
 		} else {
 			// Without a core MPN field the G4W field stays editable, whatever the install version.
 			$this->assertFalse( $input->is_hidden() );
