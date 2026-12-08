@@ -16,11 +16,19 @@ describe( 'Catalog add to cart click tracking', () => {
 	// The classic loop button carries the quantity it adds in `data-quantity`.
 	// The Product Button block has no such attribute; it adds the `quantityToAdd`
 	// from its Interactivity API context on the wrapper.
-	const renderButtons = ( { loopQuantity, blockContext } = {} ) => {
+	const renderButtons = ( {
+		loopQuantity,
+		blockQuantity,
+		blockContext,
+	} = {} ) => {
 		const quantityAttribute =
 			loopQuantity === undefined
 				? ''
 				: `data-quantity="${ loopQuantity }"`;
+		const blockQuantityAttribute =
+			blockQuantity === undefined
+				? ''
+				: `data-quantity="${ blockQuantity }"`;
 		const contextAttribute =
 			blockContext === undefined
 				? ''
@@ -32,7 +40,7 @@ describe( 'Catalog add to cart click tracking', () => {
 			<div data-block-name="woocommerce/product-button"
 				data-wp-interactive="woocommerce/product-button" ${ contextAttribute }>
 				<button class="wp-block-button__link wc-block-components-product-button__button add_to_cart_button product_type_simple"
-					data-product_id="${ PRODUCT_IDS[ 'Product Button block' ] }">Add to cart</button>
+					data-product_id="${ PRODUCT_IDS[ 'Product Button block' ] }" ${ blockQuantityAttribute }>Add to cart</button>
 			</div>
 		`;
 
@@ -56,10 +64,6 @@ describe( 'Catalog add to cart click tracking', () => {
 		};
 	} );
 
-	afterEach( () => {
-		document.body.innerHTML = '';
-	} );
-
 	// Each row is a quantity the click handler must report: the one the button
 	// adds, or 1 when the markup doesn't hold a positive number.
 	test.each( [
@@ -69,6 +73,19 @@ describe( 'Catalog add to cart click tracking', () => {
 			'Product Button block',
 			'quantityToAdd 3 in its context',
 			{ blockContext: '{"quantityToAdd":3,"tempQuantity":0}' },
+		],
+		[
+			4,
+			'Product Button block',
+			'both data-quantity "4" and quantityToAdd 2',
+			{ blockQuantity: '4', blockContext: '{"quantityToAdd":2}' },
+		],
+		[ 2, 'classic loop', 'data-quantity "2.5"', { loopQuantity: '2.5' } ],
+		[
+			2,
+			'Product Button block',
+			'quantityToAdd 2.5 in its context',
+			{ blockContext: '{"quantityToAdd":2.5}' },
 		],
 		[ 1, 'classic loop', 'data-quantity "0"', { loopQuantity: '0' } ],
 		[ 1, 'classic loop', 'data-quantity "-2"', { loopQuantity: '-2' } ],

@@ -277,9 +277,20 @@ test.describe( 'GTag events', () => {
 		} );
 
 		test.afterAll( async () => {
-			await deleteProduct( minimumQuantityProductID );
-			await clearTagManagerContainer();
-			await switchTheme( DEFAULT_THEME );
+			// Run every cleanup even when one fails, or when beforeAll failed before
+			// creating the product, so no state leaks into later specs.
+			const results = await Promise.allSettled( [
+				clearTagManagerContainer(),
+				switchTheme( DEFAULT_THEME ),
+				minimumQuantityProductID &&
+					deleteProduct( minimumQuantityProductID ),
+			] );
+			const failure = results.find(
+				( { status } ) => status === 'rejected'
+			);
+			if ( failure ) {
+				throw failure.reason;
+			}
 		} );
 
 		for ( const [ themeType, theme ] of Object.entries( themes ) ) {
@@ -318,13 +329,10 @@ test.describe( 'GTag events', () => {
 					.first()
 					.click();
 
+				// The fixture makes the button add the minimum on every WooCommerce version.
 				await expect
 					.poll( getCartQuantity )
-					.toBeGreaterThan( quantityBefore );
-				const quantityAdded =
-					( await getCartQuantity() ) - quantityBefore;
-				// The fixture makes the button add the minimum on every WooCommerce version.
-				expect( quantityAdded ).toBe( MINIMUM_QUANTITY );
+					.toBe( quantityBefore + MINIMUM_QUANTITY );
 
 				const params = await getDataLayerEventParams(
 					page,
@@ -332,7 +340,7 @@ test.describe( 'GTag events', () => {
 				);
 				expect( params.items[ 0 ] ).toMatchObject( {
 					id: `gla_${ minimumQuantityProductID }`,
-					quantity: quantityAdded,
+					quantity: MINIMUM_QUANTITY,
 				} );
 
 				const ecommerce = await getDataLayerEcommerce(
@@ -341,7 +349,7 @@ test.describe( 'GTag events', () => {
 				);
 				expect( ecommerce.items[ 0 ] ).toMatchObject( {
 					item_id: `gla_${ minimumQuantityProductID }`,
-					quantity: quantityAdded,
+					quantity: MINIMUM_QUANTITY,
 				} );
 			} );
 		}
