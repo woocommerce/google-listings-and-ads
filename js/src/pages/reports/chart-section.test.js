@@ -15,12 +15,20 @@ jest.mock( '@woocommerce/components', () => ( {
 } ) );
 
 jest.mock( '@woocommerce/date', () => ( {
+	...jest.requireActual( '@woocommerce/date' ),
 	getChartTypeForQuery: () => 'line',
 } ) );
 
+// A one-day selected range, so the chart spans only the days the test intervals cover.
 jest.mock( '~/hooks/useUrlQuery', () => ( {
 	__esModule: true,
-	default: () => ( { selectedMetric: 'clicks' } ),
+	default: () => ( {
+		selectedMetric: 'clicks',
+		period: 'custom',
+		compare: 'previous_year',
+		after: '2026-10-01',
+		before: '2026-10-01',
+	} ),
 } ) );
 
 jest.mock( '~/hooks/useStoreCurrency', () => ( {

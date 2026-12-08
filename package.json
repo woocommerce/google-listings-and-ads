@@ -213,11 +213,11 @@
 			},
 			{
 				"path": "./js/build/reports.js",
-				"maxSize": "13 kB"
+				"maxSize": "13.3 kB"
 			},
 			{
 				"path": "./js/build/settings.js",
-				"maxSize": "14.3 kB"
+				"maxSize": "14.4 kB"
 			},
 			{
 				"path": "./js/build/price-benchmark.js",
