@@ -88,6 +88,11 @@ abstract class AbstractActionSchedulerJob implements ActionSchedulerJobInterface
 
 		try {
 			$this->process_items( $items );
+		} catch ( NonRetryableJobException $exception ) {
+			// Running the same items again would fail the same way, so fail without rescheduling.
+			$this->monitor->detach_timeout_monitor( $process_hook, $process_args );
+
+			throw $exception;
 		} catch ( Exception $exception ) {
 			// reschedule on failure
 			$this->action_scheduler->schedule_immediate( $process_hook, $process_args );
