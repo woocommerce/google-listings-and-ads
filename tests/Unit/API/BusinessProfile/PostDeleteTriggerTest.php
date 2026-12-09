@@ -172,7 +172,7 @@ class PostDeleteTriggerTest extends UnitTest {
 
 		wp_untrash_post( $post_id );
 
-		$this->assertSame( '', get_post_meta( $post_id, PostShareControl::SHARE_META_KEY, true ) );
+		$this->assertFalse( metadata_exists( 'post', $post_id, PostShareControl::SHARE_META_KEY ) );
 	}
 
 	public function test_restoring_a_trashed_post_whose_delete_succeeded_clears_its_last_sync_outcome() {
@@ -228,7 +228,7 @@ class PostDeleteTriggerTest extends UnitTest {
 
 		wp_untrash_post( $post_id );
 
-		$this->assertSame( '', get_post_meta( $post_id, PostShareControl::SHARE_META_KEY, true ) );
+		$this->assertFalse( metadata_exists( 'post', $post_id, PostShareControl::SHARE_META_KEY ) );
 	}
 
 	public function test_restoring_a_trashed_post_whose_delete_failed_keeps_the_sharing_toggle_on() {
@@ -302,7 +302,7 @@ class PostDeleteTriggerTest extends UnitTest {
 		// get_stored_result() rejects the copied result -- its wp_post_id doesn't match the
 		// duplicate's own ID -- so the restore treats the duplicate as never having been sent,
 		// not as still live at Google. Nothing was ever scheduled for this post either.
-		$this->assertSame( '', get_post_meta( $duplicate->ID, PostShareControl::SHARE_META_KEY, true ) );
+		$this->assertFalse( metadata_exists( 'post', $duplicate->ID, PostShareControl::SHARE_META_KEY ) );
 		$this->assertSame( '', get_post_meta( $duplicate->ID, LocalPostService::SYNC_OUTCOME_META_KEY, true ) );
 	}
 
