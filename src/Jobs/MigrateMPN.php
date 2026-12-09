@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Jobs;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\ActionScheduler\ActionSchedulerInterface;
-use Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits\MPNMigrationUtilities;
+use Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits\MPNMigrationCopy;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
@@ -26,12 +26,17 @@ defined( 'ABSPATH' ) || exit;
  */
 class MigrateMPN extends AbstractBatchedActionSchedulerJob implements OptionsAwareInterface {
 	use OptionsAwareTrait;
-	use MPNMigrationUtilities;
+	use MPNMigrationCopy;
 
 	public const MPN_MIGRATION_COMPLETED   = 'completed';
 	public const MPN_MIGRATION_STARTED     = 'started';
 	public const MPN_MIGRATION_READY       = 'ready';
 	public const MPN_MIGRATION_UNAVAILABLE = 'unavailable';
+
+	/**
+	 * The product statuses the migration covers: every status except trash and auto-draft.
+	 */
+	public const PRODUCT_STATUSES = [ 'publish', 'draft', 'pending', 'private', 'future' ];
 
 	/**
 	 * @var ProductRepository
@@ -138,6 +143,20 @@ class MigrateMPN extends AbstractBatchedActionSchedulerJob implements OptionsAwa
 		}
 
 		return $this->get_mpn_migration_product_ids( $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
+	}
+
+	/**
+	 * @return ProductRepository
+	 */
+	protected function get_product_repository(): ProductRepository {
+		return $this->product_repository;
+	}
+
+	/**
+	 * @return AttributeManager
+	 */
+	protected function get_attribute_manager(): AttributeManager {
+		return $this->attribute_manager;
 	}
 
 	/**

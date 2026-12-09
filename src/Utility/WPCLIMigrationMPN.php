@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Utility;
 
-use Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits\MPNMigrationUtilities;
+use Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits\MPNMigrationCopy;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Conditional;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Registerable;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
@@ -24,7 +24,7 @@ defined( 'ABSPATH' ) || exit;
  * @since x.x.x
  */
 class WPCLIMigrationMPN implements Service, Registerable, Conditional {
-	use MPNMigrationUtilities;
+	use MPNMigrationCopy;
 
 	/** @var AttributeManager  */
 	public AttributeManager $attribute_manager;
@@ -103,7 +103,7 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 			/* Translators: %1$d is the number of migrated MPNs and %2$d is the execution time in seconds. */
 				_n(
 					'%1$d MPN was migrated in %2$d seconds.',
-					'%1$d MPN were migrated in %2$d seconds.',
+					'%1$d MPNs were migrated in %2$d seconds.',
 					$processed,
 					'google-listings-and-ads'
 				),
@@ -120,7 +120,7 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 */
 	private function get_total_products_count(): int {
 		$args = [
-			'status' => $this->get_mpn_migration_statuses(),
+			'status' => MigrateMPN::PRODUCT_STATUSES,
 			'return' => 'ids',
 			'type'   => [ 'simple', 'variation' ],
 		];
@@ -184,6 +184,20 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 */
 	public static function is_needed(): bool {
 		return defined( 'WP_CLI' ) && WP_CLI;
+	}
+
+	/**
+	 * @return ProductRepository
+	 */
+	protected function get_product_repository(): ProductRepository {
+		return $this->product_repository;
+	}
+
+	/**
+	 * @return AttributeManager
+	 */
+	protected function get_attribute_manager(): AttributeManager {
+		return $this->attribute_manager;
 	}
 
 	/**

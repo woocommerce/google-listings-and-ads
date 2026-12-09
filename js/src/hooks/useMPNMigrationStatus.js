@@ -8,19 +8,20 @@ import { useCallback } from '@wordpress/element';
  */
 import useAppSelectDispatch from '~/hooks/useAppSelectDispatch';
 import useApiFetchCallback from '~/hooks/useApiFetchCallback';
+import { API_NAMESPACE } from '~/data/constants';
 
 const selectorName = 'getMpnMigrationStatus';
 
 const useMPNMigrationStatus = () => {
-	const { data, isResolving, invalidateResolution } =
+	const { data, hasFinishedResolution, invalidateResolution } =
 		useAppSelectDispatch( selectorName );
 
 	const [ startMigrationApiCall, { loading } ] = useApiFetchCallback( {
-		path: `/wc/gla/mpn-migration`,
+		path: `${ API_NAMESPACE }/mpn-migration`,
 		method: 'POST',
 	} );
 
-	const isLoading = loading || isResolving;
+	const isLoading = loading || ! hasFinishedResolution;
 
 	const startMigration = useCallback( async () => {
 		await startMigrationApiCall();

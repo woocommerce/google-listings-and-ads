@@ -65,7 +65,6 @@ class MPNMigrationController extends BaseController {
 		);
 	}
 
-
 	/**
 	 * Callback function for scheduling MPN migration job.
 	 *

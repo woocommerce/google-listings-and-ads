@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Notification\Ev
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\MigrateMPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\CachedNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\MpnMigrationAvailableEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SiteScopedNotificationEvaluatorInterface;
@@ -74,11 +75,40 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->assertEquals( NotificationSnoozeDurations::MPN_MIGRATION_AVAILABLE, $this->evaluator->get_snooze_duration() );
 	}
 
+	public function test_is_cached() {
+		$this->assertInstanceOf( CachedNotificationEvaluatorInterface::class, $this->evaluator );
+	}
+
+	public function test_should_not_show_before_the_first_refresh() {
+		$this->skip_without_core_mpn();
+		$this->create_product_with_g4w_mpn( 'G4W-1' );
+
+		$this->assertTrue( $this->evaluator->needs_refresh() );
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
+	public function test_does_not_need_refresh_when_the_migration_is_not_offerable() {
+		$this->skip_without_core_mpn();
+		$this->option_values[ OptionsInterface::MPN_MIGRATION_STATUS ] = MigrateMPN::MPN_MIGRATION_STARTED;
+
+		$this->assertFalse( $this->evaluator->needs_refresh() );
+	}
+
+	public function test_hides_as_soon_as_the_migration_starts() {
+		$this->skip_without_core_mpn();
+		$this->create_product_with_g4w_mpn( 'G4W-1' );
+		$this->assertTrue( $this->shows( $this->evaluator ) );
+
+		$this->option_values[ OptionsInterface::MPN_MIGRATION_STATUS ] = MigrateMPN::MPN_MIGRATION_STARTED;
+
+		$this->assertFalse( $this->evaluator->should_show() );
+	}
+
 	public function test_should_show_when_ready_and_a_product_has_an_mpn() {
 		$this->skip_without_core_mpn();
 		$this->create_product_with_g4w_mpn( 'G4W-1' );
 
-		$this->assertTrue( $this->evaluator->should_show() );
+		$this->assertTrue( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_not_show_without_core_mpn() {
@@ -87,7 +117,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		}
 		$this->create_product_with_g4w_mpn( 'G4W-1' );
 
-		$this->assertFalse( $this->evaluator->should_show() );
+		$this->assertFalse( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_not_show_on_a_store_first_installed_on_woocommerce_11_4() {
@@ -95,7 +125,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->option_values[ OptionsInterface::INSTALL_WC_VERSION ] = '11.4.0';
 		$this->create_product_with_g4w_mpn( 'G4W-1' );
 
-		$this->assertFalse( $this->evaluator->should_show() );
+		$this->assertFalse( $this->shows( $this->evaluator ) );
 	}
 
 	/**
@@ -108,7 +138,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->option_values[ OptionsInterface::MPN_MIGRATION_STATUS ] = $status;
 		$this->create_product_with_g4w_mpn( 'G4W-1' );
 
-		$this->assertFalse( $this->evaluator->should_show() );
+		$this->assertFalse( $this->shows( $this->evaluator ) );
 	}
 
 	public function not_ready_status_provider(): array {
@@ -125,7 +155,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->evaluator->set_merchant_center_object( $this->merchant_center );
 		$this->create_product_with_g4w_mpn( 'G4W-1' );
 
-		$this->assertFalse( $this->evaluator->should_show() );
+		$this->assertFalse( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_not_show_for_a_service_based_merchant() {
@@ -135,7 +165,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->evaluator = $this->create_evaluator();
 		$this->create_product_with_g4w_mpn( 'G4W-1' );
 
-		$this->assertFalse( $this->evaluator->should_show() );
+		$this->assertFalse( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_show_for_a_draft_product() {
@@ -144,7 +174,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$product->update_meta_data( '_wc_gla_mpn', 'G4W-1' );
 		$product->save();
 
-		$this->assertTrue( $this->evaluator->should_show() );
+		$this->assertTrue( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_not_show_when_only_a_trashed_product_has_an_mpn() {
@@ -154,7 +184,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$product->save();
 		wp_trash_post( $product->get_id() );
 
-		$this->assertFalse( $this->evaluator->should_show() );
+		$this->assertFalse( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_not_show_without_an_mpn_to_migrate() {
@@ -162,7 +192,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->create_product_with_g4w_mpn( '' );
 		WC_Helper_Product::create_simple_product();
 
-		$this->assertFalse( $this->evaluator->should_show() );
+		$this->assertFalse( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_show_when_only_a_variation_has_an_mpn() {
@@ -172,7 +202,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$variation->update_meta_data( '_wc_gla_mpn', 'VAR-1' );
 		$variation->save();
 
-		$this->assertTrue( $this->evaluator->should_show() );
+		$this->assertTrue( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_not_show_when_only_a_variable_product_has_an_mpn() {
@@ -182,7 +212,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$variable->update_meta_data( '_wc_gla_mpn', 'PARENT-1' );
 		$variable->save();
 
-		$this->assertFalse( $this->evaluator->should_show() );
+		$this->assertFalse( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_show_for_a_variable_product_mpn_when_the_attribute_applies_to_it() {
@@ -199,7 +229,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$variable->update_meta_data( '_wc_gla_mpn', 'PARENT-1' );
 		$variable->save();
 
-		$this->assertTrue( $this->evaluator->should_show() );
+		$this->assertTrue( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_not_show_for_a_variation_mpn_when_the_attribute_does_not_apply_to_variations() {
@@ -217,7 +247,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$variation->update_meta_data( '_wc_gla_mpn', 'VAR-1' );
 		$variation->save();
 
-		$this->assertFalse( $this->evaluator->should_show() );
+		$this->assertFalse( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_not_show_when_the_product_already_has_a_core_mpn() {
@@ -227,7 +257,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$product->set_mpn( 'CORE-1' );
 		$product->save();
 
-		$this->assertFalse( $this->evaluator->should_show() );
+		$this->assertFalse( $this->shows( $this->evaluator ) );
 	}
 
 	public function test_should_show_when_the_core_mpn_is_only_whitespace() {
@@ -237,7 +267,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$product->save();
 		update_post_meta( $product->get_id(), '_mpn', '   ' );
 
-		$this->assertTrue( $this->evaluator->should_show() );
+		$this->assertTrue( $this->shows( $this->evaluator ) );
 	}
 
 	/**
@@ -249,7 +279,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->skip_without_core_mpn();
 		$this->create_product_with_g4w_mpn( $value );
 
-		$this->assertFalse( $this->create_evaluator_with_yoast( false )->should_show() );
+		$this->assertFalse( $this->shows( $this->create_evaluator_with_yoast( false ) ) );
 	}
 
 	public function yoast_source_value_provider(): array {
@@ -268,7 +298,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->skip_without_core_mpn();
 		$this->create_product_with_g4w_mpn( $value );
 
-		$this->assertTrue( $this->create_evaluator_with_yoast( false )->should_show() );
+		$this->assertTrue( $this->shows( $this->create_evaluator_with_yoast( false ) ) );
 	}
 
 	public function literal_value_provider(): array {
@@ -288,7 +318,7 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$variable->save();
 		update_post_meta( $variable->get_id(), 'wpseo_global_identifier_values', [ 'mpn' => 'Y-1' ] );
 
-		$this->assertTrue( $this->create_evaluator_with_yoast( true )->should_show() );
+		$this->assertTrue( $this->shows( $this->create_evaluator_with_yoast( true ) ) );
 	}
 
 	/**
@@ -303,8 +333,8 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$post_id  = $on_variation ? $variable->get_children()[0] : $variable->get_id();
 		update_post_meta( $post_id, $meta_key, [ 'mpn' => 'Y-1' ] );
 
-		$this->assertTrue( $this->create_evaluator_with_yoast( true )->should_show() );
-		$this->assertFalse( $this->create_evaluator_with_yoast( false )->should_show() );
+		$this->assertTrue( $this->shows( $this->create_evaluator_with_yoast( true ) ) );
+		$this->assertFalse( $this->shows( $this->create_evaluator_with_yoast( false ) ) );
 	}
 
 	public function yoast_meta_key_provider(): array {
@@ -318,7 +348,20 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->skip_without_core_mpn();
 		WC_Helper_Product::create_simple_product();
 
-		$this->assertFalse( $this->create_evaluator_with_yoast( true )->should_show() );
+		$this->assertFalse( $this->shows( $this->create_evaluator_with_yoast( true ) ) );
+	}
+
+	/**
+	 * Refreshes the stored result, as the background job does, then reads it.
+	 *
+	 * @param MpnMigrationAvailableEvaluator $evaluator
+	 *
+	 * @return bool
+	 */
+	private function shows( MpnMigrationAvailableEvaluator $evaluator ): bool {
+		$evaluator->refresh();
+
+		return $evaluator->should_show();
 	}
 
 	/**

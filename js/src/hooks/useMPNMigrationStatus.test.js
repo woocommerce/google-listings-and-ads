@@ -30,7 +30,11 @@ describe( 'useMPNMigrationStatus', () => {
 
 		const { result } = renderHook( () => useMPNMigrationStatus() );
 
+		// Loading until the first read has finished.
+		expect( result.current[ 1 ] ).toBe( true );
+
 		await waitFor( () => expect( result.current[ 0 ] ).toBe( 'ready' ) );
+		expect( result.current[ 1 ] ).toBe( false );
 		expect( apiFetch ).toHaveBeenCalledWith(
 			expect.objectContaining( { path: '/wc/gla/mpn-migration' } )
 		);

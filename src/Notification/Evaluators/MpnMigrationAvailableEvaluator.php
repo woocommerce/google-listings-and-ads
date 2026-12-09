@@ -9,7 +9,8 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Integration\YoastWooCommerceSeo;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\MigrateMPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterAwareTrait;
-use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationEvaluatorInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\CachedNotificationEvaluatorInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\CachedNotificationEvaluatorTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationPriorities;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SiteScopedNotificationEvaluatorInterface;
@@ -30,14 +31,22 @@ defined( 'ABSPATH' ) || exit;
  * store that had the Google for WooCommerce MPN field) and at least one product has an MPN
  * the migration could copy. It stops firing once the migration starts.
  *
+ * Looking for a product to copy can scan every stored MPN, so that check is cached and refreshed
+ * in the background. The cheaper checks run on every request, so the notification hides as soon
+ * as the migration starts.
+ *
  * The migration belongs to the store, so the notification's state is stored per site, not per user.
  *
  * @since x.x.x
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators
  */
-class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorInterface, MerchantCenterAwareInterface, OptionsAwareInterface, Service {
+class MpnMigrationAvailableEvaluator implements CachedNotificationEvaluatorInterface, SiteScopedNotificationEvaluatorInterface, MerchantCenterAwareInterface, OptionsAwareInterface, Service {
 
+	use CachedNotificationEvaluatorTrait {
+		should_show as protected get_stored_result;
+		needs_refresh as protected stored_result_needs_refresh;
+	}
 	use MerchantCenterAwareTrait;
 	use MPNMigrationUtilities;
 	use PluginHelper;
@@ -81,9 +90,42 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 	/**
 	 * Whether the notification's condition is currently met.
 	 *
+	 * The migration checks run before the stored result, so the notification hides as soon as
+	 * the migration starts, without waiting for a refresh.
+	 *
 	 * @return bool
 	 */
 	public function should_show(): bool {
+		return $this->is_migration_offerable() && $this->get_stored_result();
+	}
+
+	/**
+	 * Whether the stored result is missing or stale and should be recalculated.
+	 *
+	 * A store that can't start the migration never needs the product lookup.
+	 *
+	 * @return bool
+	 */
+	public function needs_refresh(): bool {
+		return $this->is_migration_offerable() && $this->stored_result_needs_refresh();
+	}
+
+	/**
+	 * Evaluate whether the notification condition is met.
+	 *
+	 * @return bool
+	 */
+	protected function evaluate_condition(): bool {
+		return $this->has_mpn_to_migrate();
+	}
+
+	/**
+	 * Whether the store can start the migration: it is ready, the store isn't service-based,
+	 * and Merchant Center is connected.
+	 *
+	 * @return bool
+	 */
+	protected function is_migration_offerable(): bool {
 		if ( MigrateMPN::MPN_MIGRATION_READY !== $this->get_mpn_migration_status() ) {
 			return false;
 		}
@@ -93,11 +135,7 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 			return false;
 		}
 
-		if ( ! $this->merchant_center->is_connected() ) {
-			return false;
-		}
-
-		return $this->has_mpn_to_migrate();
+		return $this->merchant_center->is_connected();
 	}
 
 	/**
@@ -186,7 +224,7 @@ class MpnMigrationAvailableEvaluator implements SiteScopedNotificationEvaluatorI
 	 */
 	protected function has_meta_value( string $meta_key, bool $is_mpn_source = false ): bool {
 		// Same statuses as the migration job, so trashed products don't count.
-		$statuses = $this->get_mpn_migration_statuses();
+		$statuses = MigrateMPN::PRODUCT_STATUSES;
 		$args     = [ $this->wpdb->postmeta, $this->wpdb->posts, $meta_key ];
 
 		$mpn_source_clause = '';

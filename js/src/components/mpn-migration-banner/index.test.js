@@ -59,7 +59,8 @@ describe( 'MpnMigrationBanner', () => {
 		jest.clearAllMocks();
 		startMigration = jest.fn().mockResolvedValue();
 		createNotice = jest.fn();
-		replace = jest.fn();
+		// Removing the query arg from the URL, as the real history would.
+		replace = jest.fn( () => getQuery.mockReturnValue( {} ) );
 		useDispatchCoreNotices.mockReturnValue( { createNotice } );
 		getQuery.mockReturnValue( {} );
 		getHistory.mockReturnValue( { replace } );
@@ -77,7 +78,7 @@ describe( 'MpnMigrationBanner', () => {
 		}
 	);
 
-	it( 'opens the confirmation modal from the query arg and removes the arg', () => {
+	it( 'opens the confirmation modal from the query arg', () => {
 		requestConfirmation();
 		mockStatus( 'ready' );
 		render( <MpnMigrationBanner /> );
@@ -85,63 +86,67 @@ describe( 'MpnMigrationBanner', () => {
 		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
 			'Confirm MPN migration'
 		);
+		expect( recordGlaEvent ).toHaveBeenCalledTimes( 1 );
 		expect( recordGlaEvent ).toHaveBeenCalledWith(
 			'gla_modal_open',
 			context
 		);
-		expect( getNewPath ).toHaveBeenCalledWith( {
-			'mpn-migration': undefined,
-		} );
-		expect( replace ).toHaveBeenCalledWith( 'path-without-mpn-migration' );
-	} );
-
-	it( 'waits for the status before handling the query arg', () => {
-		requestConfirmation();
-		mockStatus( undefined, true );
-		render( <MpnMigrationBanner /> );
-
-		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 		expect( replace ).not.toHaveBeenCalled();
 	} );
 
+	it( 'waits for the status before opening the modal', () => {
+		requestConfirmation();
+		mockStatus( undefined, true );
+		const { rerender } = render( <MpnMigrationBanner /> );
+
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+
+		mockStatus( 'ready' );
+		rerender( <MpnMigrationBanner /> );
+
+		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
+	} );
+
 	it.each( [ 'started', 'completed', 'unavailable' ] )(
-		'removes the query arg without opening the modal when the status is %s',
+		'does not open the modal when the status is %s',
 		( status ) => {
 			requestConfirmation();
 			mockStatus( status );
 			render( <MpnMigrationBanner /> );
 
 			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
-			expect( getNewPath ).toHaveBeenCalledWith( {
-				'mpn-migration': undefined,
-			} );
-			expect( replace ).toHaveBeenCalledWith(
-				'path-without-mpn-migration'
-			);
+			expect( recordGlaEvent ).not.toHaveBeenCalled();
 		}
 	);
 
-	it( 'closes the modal without starting the migration', async () => {
+	it( 'closes the modal by removing the query arg, without starting the migration', async () => {
 		requestConfirmation();
 		mockStatus( 'ready' );
-		render( <MpnMigrationBanner /> );
+		const { rerender } = render( <MpnMigrationBanner /> );
 
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Never mind' } )
 		);
 
-		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		expect( getNewPath ).toHaveBeenCalledWith( {
+			'mpn-migration': undefined,
+		} );
+		expect( replace ).toHaveBeenCalledWith( 'path-without-mpn-migration' );
 		expect( recordGlaEvent ).toHaveBeenCalledWith(
 			'gla_modal_closed',
 			context
 		);
 		expect( startMigration ).not.toHaveBeenCalled();
+
+		// The URL change re-renders the page.
+		rerender( <MpnMigrationBanner /> );
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'starts the migration, closes the modal, and shows a success notice', async () => {
 		requestConfirmation();
 		mockStatus( 'ready' );
-		render( <MpnMigrationBanner /> );
+		const { rerender } = render( <MpnMigrationBanner /> );
 
 		await clickStartMigration();
 
@@ -152,6 +157,14 @@ describe( 'MpnMigrationBanner', () => {
 				'MPN migration was successfully scheduled.'
 			)
 		);
+		expect( replace ).toHaveBeenCalledWith( 'path-without-mpn-migration' );
+		expect( recordGlaEvent ).not.toHaveBeenCalledWith(
+			'gla_modal_closed',
+			context
+		);
+
+		// The URL change re-renders the page.
+		rerender( <MpnMigrationBanner /> );
 		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 		expect( recordGlaEvent ).toHaveBeenCalledWith(
 			'gla_mpn_migration_banner_migration_start',
@@ -178,6 +191,7 @@ describe( 'MpnMigrationBanner', () => {
 			)
 		);
 		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
+		expect( replace ).not.toHaveBeenCalled();
 		expect( recordGlaEvent ).toHaveBeenCalledWith(
 			'gla_mpn_migration_banner_migration_failed',
 			{ ...context, error: 'Nope' }
