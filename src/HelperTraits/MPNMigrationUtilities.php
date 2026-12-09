@@ -8,6 +8,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Integration\YoastWooCommerceSeo;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\MigrateMPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\CoreMpnUtility;
 use Exception;
 use WC_Product;
 use WC_Product_Variation;
@@ -144,9 +145,7 @@ trait MPNMigrationUtilities {
 	 * @return bool
 	 */
 	protected function has_core_mpn( WC_Product $product ): bool {
-		$mpn = $product->get_mpn( 'edit' );
-
-		return is_scalar( $mpn ) && '' !== trim( (string) $mpn );
+		return null !== CoreMpnUtility::get_core_mpn( $product, 'edit' );
 	}
 
 	/**
