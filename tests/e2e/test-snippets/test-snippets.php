@@ -82,3 +82,54 @@ add_filter(
 	},
 	PHP_INT_MAX
 );
+
+/**
+ * Get the E2E minimum purchase quantity set on a product, or 0 when there is none.
+ *
+ * @param mixed $product Product object or ID.
+ * @return int
+ */
+function get_e2e_minimum_quantity( $product ): int {
+	$product = $product instanceof \WC_Product ? $product : wc_get_product( $product );
+
+	return $product ? absint( $product->get_meta( 'gla_e2e_minimum_quantity' ) ) : 0;
+}
+
+/*
+ * Give products with the `gla_e2e_minimum_quantity` meta that minimum purchase quantity,
+ * and make catalog Add to Cart buttons add it on every WooCommerce version. WooCommerce
+ * 11.4 adds the minimum itself and sets both button types from the loop args; earlier
+ * versions add 1 unless the loop args (classic) or `woocommerce_add_to_cart_quantity`
+ * (Product Button block) raise it.
+ */
+add_filter(
+	'woocommerce_quantity_input_min',
+	function ( $min, $product ) {
+		return max( (int) $min, get_e2e_minimum_quantity( $product ) );
+	},
+	10,
+	2
+);
+
+add_filter(
+	'woocommerce_loop_add_to_cart_args',
+	function ( $args, $product ) {
+		$minimum = get_e2e_minimum_quantity( $product );
+		if ( $minimum > 0 && is_array( $args ) ) {
+			$args['quantity'] = max( (int) ( $args['quantity'] ?? 1 ), $minimum );
+		}
+
+		return $args;
+	},
+	10,
+	2
+);
+
+add_filter(
+	'woocommerce_add_to_cart_quantity',
+	function ( $quantity, $product_id ) {
+		return max( (int) $quantity, get_e2e_minimum_quantity( $product_id ) );
+	},
+	10,
+	2
+);

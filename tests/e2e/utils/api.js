@@ -45,6 +45,41 @@ export async function createSimpleProduct() {
 }
 
 /**
+ * Creates a simple product with a minimum purchase quantity, which the
+ * GLA Test Snippets plugin applies through `woocommerce_quantity_input_min`.
+ *
+ * @param {number} minimumQuantity Minimum purchase quantity.
+ * @return {Promise<number>} Product ID of the created product.
+ */
+export async function createMinimumQuantityProduct( minimumQuantity ) {
+	return await api()
+		.post( 'products', {
+			...config.products.simple,
+			name: 'Minimum quantity product',
+			// Untagged, so other tests don't pick it as a related product.
+			tags: [],
+			meta_data: [
+				{
+					key: 'gla_e2e_minimum_quantity',
+					value: String( minimumQuantity ),
+				},
+			],
+		} )
+		.then( ( response ) => response.data.id );
+}
+
+/**
+ * Permanently deletes a product.
+ *
+ * @param {number} productId Product ID.
+ */
+export async function deleteProduct( productId ) {
+	await api().delete( `products/${ productId }`, {
+		params: { force: true },
+	} );
+}
+
+/**
  * Creates a variable product.
  *
  * @return {Promise<number>} Product ID of the created product.
@@ -97,6 +132,29 @@ export async function setConversionID() {
  */
 export async function clearConversionID() {
 	await api().delete( 'gla-test/conversion-id' );
+}
+
+/**
+ * Connect a fake Tag Manager container.
+ */
+export async function setTagManagerContainer() {
+	await api().post( 'gla-test/tag-manager' );
+}
+
+/**
+ * Clear the fake Tag Manager container.
+ */
+export async function clearTagManagerContainer() {
+	await api().delete( 'gla-test/tag-manager' );
+}
+
+/**
+ * Switch the active theme.
+ *
+ * @param {string} stylesheet Stylesheet (directory name) of an installed theme.
+ */
+export async function switchTheme( stylesheet ) {
+	await api().post( 'gla-test/theme', { stylesheet } );
 }
 
 /**

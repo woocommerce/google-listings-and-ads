@@ -3,6 +3,9 @@
 echo -e 'Activate twentytwentytwo theme \n'
 wp-env run cli wp theme activate twentytwentytwo
 
+echo -e 'Install Storefront theme for classic theme tests \n'
+wp-env run cli wp theme install storefront
+
 echo -e 'Install WooCommerce \n'
 wp-env run cli -- wp plugin install woocommerce --activate
 

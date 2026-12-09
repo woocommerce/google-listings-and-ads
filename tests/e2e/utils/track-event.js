@@ -117,3 +117,23 @@ export async function getDataLayerEventParams( page, eventName ) {
 		.filter( ( i ) => i[ 0 ] === 'event' && i[ 1 ] === eventName )
 		.pop()?.[ 2 ];
 }
+
+/**
+ * Retrieve the ecommerce data of a GA4-schema event pushed to the dataLayer.
+ *
+ * These are the pushes made while a Tag Manager container is connected, as
+ * opposed to the gtag event calls `getDataLayerEventParams` reads.
+ *
+ * @param {Page} page
+ * @param {string} eventName Event name to match.
+ * @return {Promise<Object|undefined>} Ecommerce data of the last matching event.
+ */
+export async function getDataLayerEcommerce( page, eventName ) {
+	return await page.evaluate(
+		( name ) =>
+			( window.dataLayer || [] )
+				.filter( ( item ) => item.event === name && item.ecommerce )
+				.pop()?.ecommerce,
+		eventName
+	);
+}
