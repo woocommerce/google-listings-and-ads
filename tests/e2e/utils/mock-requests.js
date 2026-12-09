@@ -44,6 +44,13 @@ const proxyFulfill = ( instance, options ) => {
 };
 
 /**
+ * The message the plugin returns when Google refuses to link a store to a channel
+ * that is not eligible for YouTube Shopping.
+ */
+const YOUTUBE_CHANNEL_NOT_ELIGIBLE_MESSAGE =
+	"Google refused this channel because it isn't eligible for YouTube Shopping. Disconnect YouTube and connect again, then pick a different channel or Brand Account.";
+
+/**
  * Mock Requests
  *
  * This class is used to mock requests to the server.
@@ -1441,18 +1448,40 @@ export default class MockRequests {
 	}
 
 	/**
+	 * Mock the YouTube connection request for a store whose channel Google refused to link:
+	 * setup is incomplete, and the response carries the saved refusal next to the channel.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockYouTubeAccountRefused() {
+		await this.fulfillYouTubeAccountConnection( {
+			status: 'incomplete',
+			channel: {
+				id: 'a89ahifdaffe234',
+				label: 'My YouTube Channel',
+			},
+			error: '',
+			link_failure: {
+				reason: 'CHANNEL_NOT_ELIGIBLE',
+				message: YOUTUBE_CHANNEL_NOT_ELIGIBLE_MESSAGE,
+			},
+		} );
+	}
+
+	/**
 	 * Mock helper that simulates a YouTube account connection with an ineligible channel by calling
-	 * `fulfillYouTubeAccountConnection` with a predefined payload.
-	 * The payload includes an error message and code indicating that the channel is not eligible for the linking program.
+	 * `fulfillYouTubeCompleteSetup` with a predefined payload.
+	 * The payload carries the plugin's message for the merchant, next to the error object
+	 * in which Google says that the channel is not eligible for the linking program.
 	 *
 	 * This method is asynchronous and awaits the underlying fulfillment call.
 	 *
-	 * @return {Promise<*>} Resolves with whatever value `fulfillYouTubeAccountConnection` returns.
+	 * @return {Promise<*>} Resolves with whatever value `fulfillYouTubeCompleteSetup` returns.
 	 */
 	async mockNotEligibleYouTubeChannel() {
 		await this.fulfillYouTubeCompleteSetup(
 			{
-				message: 'The channel is not eligible for the linking program.',
+				message: YOUTUBE_CHANNEL_NOT_ELIGIBLE_MESSAGE,
 				error: {
 					code: 403,
 					message:
