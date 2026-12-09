@@ -23,11 +23,37 @@ import ConfirmMigrationModal, { closeModal } from './confirm-migration-modal';
 import MigrationStatusLink from './migration-status-link';
 
 /**
+ * The "Start migration" button in the MPN migration confirmation dialog is clicked.
+ *
+ * @event gla_mpn_migration_banner_migration_start
+ * @property {string} context Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+ */
+
+/**
+ * The MPN migration was scheduled successfully.
+ *
+ * @event gla_mpn_migration_banner_migration_scheduled
+ * @property {string} context Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+ */
+
+/**
+ * The MPN migration could not be scheduled.
+ *
+ * @event gla_mpn_migration_banner_migration_failed
+ * @property {string} context Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+ * @property {string} error The error message returned when scheduling the migration.
+ */
+
+/**
  * The MPN migration confirmation dialog, and a notice while the migration runs.
  *
  * The dialog opens when the page is loaded with `mpn-migration=confirm` and the
  * migration is ready to start. That is where the "Start migration" button of the
  * MPN migration notification leads. Closing the dialog removes the query arg.
+ *
+ * @fires gla_mpn_migration_banner_migration_start with `{ context: 'mpn_migration_banner' }` when the "Start migration" button is clicked.
+ * @fires gla_mpn_migration_banner_migration_scheduled with `{ context: 'mpn_migration_banner' }` when the migration is scheduled.
+ * @fires gla_mpn_migration_banner_migration_failed with `{ context: 'mpn_migration_banner', error }` when the migration cannot be scheduled.
  */
 const MpnMigrationBanner = () => {
 	const { createNotice } = useDispatchCoreNotices();

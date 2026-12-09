@@ -1311,6 +1311,43 @@ A modal is open
 - [`ReviewRequest`](../../js/src/pages/product-feed/review-request/index.js#L30) with `context: REQUEST_REVIEW`
 - [`SubmissionSuccessGuide`](../../js/src/pages/product-feed/submission-success-guide/index.js#L259) with `context: GUIDE_NAMES.SUBMISSION_SUCCESS`
 
+### [`gla_mpn_migration_banner_migration_failed`](../../js/src/components/mpn-migration-banner/index.js#L39)
+The MPN migration could not be scheduled.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+`error` | `string` | The error message returned when scheduling the migration.
+#### Emitters
+- [`MpnMigrationBanner`](../../js/src/components/mpn-migration-banner/index.js#L58) with `{ context: 'mpn_migration_banner', error }` when the migration cannot be scheduled.
+
+### [`gla_mpn_migration_banner_migration_scheduled`](../../js/src/components/mpn-migration-banner/index.js#L32)
+The MPN migration was scheduled successfully.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+#### Emitters
+- [`MpnMigrationBanner`](../../js/src/components/mpn-migration-banner/index.js#L58) with `{ context: 'mpn_migration_banner' }` when the migration is scheduled.
+
+### [`gla_mpn_migration_banner_migration_start`](../../js/src/components/mpn-migration-banner/index.js#L25)
+The "Start migration" button in the MPN migration confirmation dialog is clicked.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+#### Emitters
+- [`MpnMigrationBanner`](../../js/src/components/mpn-migration-banner/index.js#L58) with `{ context: 'mpn_migration_banner' }` when the "Start migration" button is clicked.
+
+### [`gla_mpn_migration_banner_status_link_click`](../../js/src/components/mpn-migration-banner/migration-status-link.js#L8)
+The link to the Scheduled Actions page is clicked, to check the MPN migration progress.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the link was clicked. Possible value: `mpn_migration_banner`.
+#### Emitters
+- [`MigrationStatusLink`](../../js/src/components/mpn-migration-banner/migration-status-link.js#L22) with `{ context: 'mpn_migration_banner' }`
+
 ### [`gla_multilingual_flat_notice_settings_link_click`](../../js/src/pages/markets/components/markets-dashboard/multilingual-flat-shipping-notice/index.js#L17)
 
 #### Emitters
