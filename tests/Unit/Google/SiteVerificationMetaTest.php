@@ -49,10 +49,7 @@ class SiteVerificationMetaTest extends UnitTest {
 	}
 
 	public function test_meta_tag_not_in_header() {
-		$this->assertStringNotContainsString(
-			'meta name="google-site-verification"',
-			$this->get_wp_head()
-		);
+		$this->assertNull( $this->get_verification_meta_content( $this->get_wp_head() ) );
 	}
 
 	/**
