@@ -3,18 +3,22 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\DependencyManagement;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\Connection as BusinessProfileConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\ScopesInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as SearchConsoleConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\NotificationController;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\AbandonedOnboardingEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\BadgeWidgetEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\BusinessProfileAvailableEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CampaignNoSalesEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CollectReviewsEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CouponsNotSyncedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CyoSurveyNoSpendEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CyoSurveySpendEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\EnhancedConversionsOffEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\GoogleAccountDisconnectedEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\GoogleAccountNoAccessEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\NotOnboardedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\PausedCampaignEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\ProductIssuesEvaluator;
@@ -53,12 +57,15 @@ class CoreServiceProviderTest extends ContainerAwareUnitTest {
 	private const EVALUATOR_CLASSES = [
 		AbandonedOnboardingEvaluator::class,
 		BadgeWidgetEvaluator::class,
+		BusinessProfileAvailableEvaluator::class,
 		CampaignNoSalesEvaluator::class,
 		CollectReviewsEvaluator::class,
 		CouponsNotSyncedEvaluator::class,
 		CyoSurveyNoSpendEvaluator::class,
 		CyoSurveySpendEvaluator::class,
 		EnhancedConversionsOffEvaluator::class,
+		GoogleAccountDisconnectedEvaluator::class,
+		GoogleAccountNoAccessEvaluator::class,
 		NotOnboardedEvaluator::class,
 		PausedCampaignEvaluator::class,
 		ProductIssuesEvaluator::class,
@@ -78,6 +85,7 @@ class CoreServiceProviderTest extends ContainerAwareUnitTest {
 
 		$feature_classes = array_map( 'get_class', $this->container->get( ScopesInterface::class ) );
 
+		$this->assertContains( BusinessProfileConnection::class, $feature_classes );
 		$this->assertContains( SearchConsoleConnection::class, $feature_classes );
 		$this->assertContains( TagManagerConnection::class, $feature_classes );
 	}

@@ -72,3 +72,10 @@ global.glaData = {
 		version: undefined,
 	},
 };
+
+// Mock the inline script data for the Google Business Profile post-sharing controls.
+global.glaBusinessProfileData = {
+	businessProfileLocation: null,
+	businessProfilePost: null,
+	businessProfileSummaryMaxLength: 1500,
+};

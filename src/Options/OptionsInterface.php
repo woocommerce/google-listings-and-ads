@@ -24,6 +24,7 @@ interface OptionsInterface {
 	public const ADS_CONVERSION_ACTION                     = 'ads_conversion_action';
 	public const ADS_EU_POLITICAL_DECLARATIONS_COMPLETE    = 'ads_eu_political_declarations_complete';
 	public const ADS_SETUP_COMPLETED_AT                    = 'ads_setup_completed_at';
+	public const BUSINESS_PROFILE                          = 'business_profile';
 	public const CAMPAIGN_CONVERT_STATUS                   = 'campaign_convert_status';
 	public const CLAIMED_URL_HASH                          = 'claimed_url_hash';
 	public const CONTACT_INFO_SETUP                        = 'contact_info_setup';
@@ -41,6 +42,7 @@ interface OptionsInterface {
 	public const MAPI_FAILED_DATA_SOURCES                  = 'mapi_failed_data_sources';
 	public const MAPI_RECREATED_DATA_SOURCES               = 'mapi_recreated_data_sources';
 	public const MC_SETUP_COMPLETED_AT                     = 'mc_setup_completed_at';
+	public const MERCHANT_ACCESS_DENIED_AT                 = 'merchant_access_denied_at';
 	public const MERCHANT_ACCOUNT_STATE                    = 'merchant_account_state';
 	public const MERCHANT_CENTER                           = 'merchant_center';
 	public const MERCHANT_ID                               = 'merchant_id';
@@ -87,6 +89,7 @@ interface OptionsInterface {
 		self::ADS_CONVERSION_ACTION                     => true,
 		self::ADS_EU_POLITICAL_DECLARATIONS_COMPLETE    => true,
 		self::ADS_SETUP_COMPLETED_AT                    => true,
+		self::BUSINESS_PROFILE                          => true,
 		self::CAMPAIGN_CONVERT_STATUS                   => true,
 		self::CLAIMED_URL_HASH                          => true,
 		self::CONTACT_INFO_SETUP                        => true,
@@ -103,6 +106,7 @@ interface OptionsInterface {
 		self::MAPI_FAILED_DATA_SOURCES                  => true,
 		self::MAPI_RECREATED_DATA_SOURCES               => true,
 		self::MC_SETUP_COMPLETED_AT                     => true,
+		self::MERCHANT_ACCESS_DENIED_AT                 => true,
 		self::MERCHANT_ACCOUNT_STATE                    => true,
 		self::MERCHANT_CENTER                           => true,
 		self::MERCHANT_ID                               => true,

@@ -1,18 +1,24 @@
 /**
  * External dependencies
  */
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import { getHistory } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
  */
 import useNotificationsSystemMap from './useNotificationsSystemMap';
-import { useAppDispatch } from '~/data';
+import useGoogleAccount from '~/hooks/useGoogleAccount';
 import useGoogleMCAccount from '~/hooks/useGoogleMCAccount';
 import useSettings from '~/hooks/useSettings';
 import { handleApiError } from '~/utils/handleError';
 import { getAccountsSettingsUrl } from '~/utils/urls';
+import { glaData } from '~/constants';
+import { useAppDispatch } from '~/data';
+
+jest.mock( '~/hooks/useGoogleAccount', () =>
+	jest.fn().mockName( 'useGoogleAccount' )
+);
 
 jest.mock( '~/hooks/useGoogleMCAccount', () =>
 	jest.fn().mockName( 'useGoogleMCAccount' )
@@ -51,6 +57,10 @@ describe( 'useNotificationsSystemMap', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 
+		useGoogleAccount.mockReturnValue( {
+			google: { active: 'yes', email: 'john@doe.email' },
+			hasFinishedResolution: true,
+		} );
 		useGoogleMCAccount.mockReturnValue( {
 			hasGoogleMCConnection: true,
 			hasFinishedResolution: true,
@@ -67,6 +77,34 @@ describe( 'useNotificationsSystemMap', () => {
 			dismissNotification: persistDismissal,
 		} );
 		getHistory.mockReturnValue( { push } );
+	} );
+
+	describe( 'business-profile-available', () => {
+		it( 'returns the Business Profile availability copy', () => {
+			const { result } = renderHook( () => useNotificationsSystemMap() );
+			const config = result.current[ 'business-profile-available' ];
+
+			expect( config.title ).toBe(
+				'Share your WordPress posts on Google'
+			);
+			expect( config.description ).toBe(
+				'Connect your Google Business Profile to publish WordPress posts to your selected business location on Google.'
+			);
+		} );
+
+		it( 'links the CTA to the Business Profile card on the accounts settings page', () => {
+			const { result } = renderHook( () => useNotificationsSystemMap() );
+			const { actions } = result.current[ 'business-profile-available' ];
+
+			expect( actions ).toHaveLength( 1 );
+			expect( actions[ 0 ] ).toMatchObject( {
+				id: 'connect-business-profile',
+				href: getAccountsSettingsUrl( {
+					'focus-account-card': 'business-profile',
+				} ),
+				children: 'Connect now',
+			} );
+		} );
 	} );
 
 	it( 'defines the google-customer-reviews-collect-reviews notification content and CTA', () => {
@@ -101,6 +139,95 @@ describe( 'useNotificationsSystemMap', () => {
 				children: 'Add widget',
 				onClick: expect.any( Function ),
 			} )
+		);
+	} );
+
+	it( 'defines the google-account-disconnected notification with a CTA to the Google account reconnect page', () => {
+		const { result } = renderHook( () => useNotificationsSystemMap() );
+		const config = result.current[ 'google-account-disconnected' ];
+
+		expect( config.title ).toBe( 'Reconnect your Google account' );
+		expect( config.description ).toMatch(
+			'Your Google account was disconnected from this store. Product sync and campaign management have stopped.'
+		);
+		expect( config.actions ).toHaveLength( 1 );
+		expect( config.actions[ 0 ] ).toEqual(
+			expect.objectContaining( {
+				children: 'Reconnect account',
+				href: expect.stringContaining(
+					'subpath=%2Freconnect-google-account'
+				),
+			} )
+		);
+	} );
+
+	it( 'defines the google-account-no-access notification with the connected email and a CTA to the Google account reconnect page', () => {
+		const { result } = renderHook( () => useNotificationsSystemMap() );
+		const config = result.current[ 'google-account-no-access' ];
+
+		expect( config.isReady ).toBe( true );
+		expect( config.title ).toBe(
+			"Your Google account doesn't have access"
+		);
+		render( config.description );
+		expect( screen.getByText( 'john@doe.email' ).tagName ).toBe( 'STRONG' );
+		expect(
+			screen.getByText(
+				/Google Merchant Center and\/or Google Ads account/
+			)
+		).toBeTruthy();
+		expect( config.actions ).toHaveLength( 1 );
+		expect( config.actions[ 0 ] ).toEqual(
+			expect.objectContaining( {
+				children: 'Reconnect account',
+				href: expect.stringContaining(
+					'subpath=%2Freconnect-google-account'
+				),
+			} )
+		);
+	} );
+
+	describe( 'for a store that set up Google Ads only', () => {
+		beforeEach( () => {
+			glaData.mcSetupComplete = false;
+		} );
+
+		afterEach( () => {
+			glaData.mcSetupComplete = true;
+		} );
+
+		it( 'leaves product sync out of the google-account-disconnected notification', () => {
+			const { result } = renderHook( () => useNotificationsSystemMap() );
+			const { description } =
+				result.current[ 'google-account-disconnected' ];
+
+			expect( description ).toBe(
+				'Your Google account was disconnected from this store. Campaign management has stopped. Reconnect your Google account to restart it.'
+			);
+		} );
+
+		it( 'names only the Google Ads account in the google-account-no-access notification', () => {
+			const { result } = renderHook( () => useNotificationsSystemMap() );
+
+			render( result.current[ 'google-account-no-access' ].description );
+
+			expect(
+				screen.getByText( /access to the store's Google Ads account/ )
+			).toBeTruthy();
+			expect( screen.queryByText( /Product sync/ ) ).toBeNull();
+		} );
+	} );
+
+	it( 'is not ready to show the google-account-no-access notification until the Google account resolves', () => {
+		useGoogleAccount.mockReturnValue( {
+			google: undefined,
+			hasFinishedResolution: false,
+		} );
+
+		const { result } = renderHook( () => useNotificationsSystemMap() );
+
+		expect( result.current[ 'google-account-no-access' ].isReady ).toBe(
+			false
 		);
 	} );
 

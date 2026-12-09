@@ -23,9 +23,15 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAssetGroupAsset;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAsset;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\BudgetMetrics;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\BudgetRecommendations;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\AccountManagementApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\BusinessInformationApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\BusinessProfileApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\VerificationsApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\JetpackAuthCircuitBreaker;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantAccessCircuitBreaker;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MerchantApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MerchantApiException;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\TagManagerApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountBusinessInfoService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountHomepageService;
@@ -76,6 +82,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Psr\Http\Message\RequestI
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Psr\Http\Message\ResponseInterface;
 use Google\Ads\GoogleAds\Util\V23\GoogleAdsFailures;
 use Jetpack_Options;
+use Throwable;
 
 /**
  * Class GoogleServiceProvider
@@ -155,6 +162,10 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		AdsAsset::class                           => true,
 		BudgetMetrics::class                      => true,
 		BudgetRecommendations::class              => true,
+		AccountManagementApiClient::class         => true,
+		BusinessInformationApiClient::class       => true,
+		BusinessProfileApiClient::class           => true,
+		VerificationsApiClient::class             => true,
 		'connect_server_root'                     => true,
 		Connection::class                         => true,
 		MerchantApiClient::class                  => true,
@@ -345,9 +356,12 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	}
 
 	/**
-	 * Retry middleware for transient Merchant API failures: HTTP 429, 5xx,
-	 * connection errors, and response timeouts. Honors a Retry-After header when
-	 * present, otherwise uses capped exponential backoff with jitter.
+	 * Retry middleware for transient failures of every Google request sent through this
+	 * client: HTTP 429, 5xx, connection errors, and response timeouts. Honors a Retry-After header when present,
+	 * otherwise uses capped exponential backoff with jitter. Creating a Business Profile post
+	 * and reading a location's verification state are never retried; see
+	 * {@see self::is_business_profile_post_create()} and
+	 * {@see self::is_business_profile_verification_read()}.
 	 *
 	 * @return callable
 	 */
@@ -356,7 +370,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 
 		return GuzzleMiddleware::retry(
 			function ( int $retries, RequestInterface $request, ?ResponseInterface $response = null, ?\Throwable $reason = null ) use ( $limit ): bool {
-				if ( $retries >= $limit ) {
+				if ( $retries >= $limit || $this->is_business_profile_post_create( $request ) || $this->is_business_profile_verification_read( $request ) ) {
 					return false;
 				}
 
@@ -462,6 +476,32 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	}
 
 	/**
+	 * Whether a request creates a Google Business Profile post. It's sent while the editor waits
+	 * on a publish, and the merchant retries a failed one by saving the post again, so it's only
+	 * ever sent once.
+	 *
+	 * @param RequestInterface $request
+	 *
+	 * @return bool
+	 */
+	protected function is_business_profile_post_create( RequestInterface $request ): bool {
+		return 'POST' === strtoupper( $request->getMethod() ) && '/localPosts' === substr( $request->getUri()->getPath(), -11 );
+	}
+
+	/**
+	 * Whether a request reads a Google Business Profile location's verification state. It's sent
+	 * while the editor waits on a publish, and a failed read only means the post is stored as a
+	 * plain success, so it's only ever sent once.
+	 *
+	 * @param RequestInterface $request
+	 *
+	 * @return bool
+	 */
+	protected function is_business_profile_verification_read( RequestInterface $request ): bool {
+		return 'GET' === strtoupper( $request->getMethod() ) && '/VoiceOfMerchantState' === substr( $request->getUri()->getPath(), -21 );
+	}
+
+	/**
 	 * Register ads client.
 	 */
 	protected function register_ads_client() {
@@ -509,6 +549,30 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		$this->share( MapiAccountRegionsService::class, MerchantApiClient::class );
 		$this->share( MapiAccountServicesService::class, MerchantApiClient::class );
 
+		// Business Profile is split across four real hosts: this one is the legacy My Business
+		// v4 API (local posts). The other three each need their own base URL, so each gets its
+		// own class -- a type-hinted constructor can't otherwise tell apart multiple instances
+		// of the same generic client.
+		$this->share(
+			BusinessProfileApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/google-gbp/v4' )
+		);
+		$this->share(
+			AccountManagementApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/google-gbp-account-management/v1' )
+		);
+		$this->share(
+			BusinessInformationApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/google-gbp-business-information/v1' )
+		);
+		$this->share(
+			VerificationsApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/google-gbp-verifications/v1' )
+		);
 		$this->share(
 			TagManagerApiClient::class,
 			ClientInterface::class,
@@ -569,6 +633,9 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	 * Marks either the Jetpack or the Google account as disconnected. A Jetpack
 	 * authentication failure also pauses syncing (see JetpackAuthCircuitBreaker);
 	 * a Google one already stops it through the GOOGLE_CONNECTED option.
+	 * A Merchant API reply saying the Google account has no access to the Merchant Center
+	 * account is not a sign-in failure: the Google account stays connected, and syncing is
+	 * paused instead (see MerchantAccessCircuitBreaker).
 	 *
 	 * @since 1.12.5
 	 *
@@ -594,9 +661,35 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 			// Log original exception before throwing reconnect exception.
 			do_action( 'woocommerce_gla_exception', RequestException::create( $request, $response ), __METHOD__ );
 
+			// The Google account is still signed in but has no access to the Merchant Center account.
+			// Keep it connected, so the account check can report no access instead of a disconnect,
+			// and pause syncing so jobs stop sending requests that are rejected the same way.
+			if ( $this->is_merchant_account_access_denied( $response ) ) {
+				$this->getContainer()->get( MerchantAccessCircuitBreaker::class )->trip();
+				throw AccountReconnect::google_account_no_access();
+			}
+
 			$this->set_google_disconnected();
 			throw AccountReconnect::google_disconnected();
 		}
+	}
+
+	/**
+	 * Whether a 401 response is the Merchant API saying the Google account has no access to the
+	 * Merchant Center account. Any body that can't be read or decoded counts as a different error.
+	 *
+	 * @param ResponseInterface $response
+	 *
+	 * @return bool
+	 */
+	protected function is_merchant_account_access_denied( ResponseInterface $response ): bool {
+		try {
+			$decoded = json_decode( (string) $response->getBody(), true );
+		} catch ( Throwable $e ) {
+			return false;
+		}
+
+		return is_array( $decoded ) && MerchantApiException::response_denies_account_access( $decoded );
 	}
 
 	/**

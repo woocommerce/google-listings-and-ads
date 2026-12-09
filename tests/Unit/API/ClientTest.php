@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\API;
 use Automattic\Jetpack\Connection\Manager;
 use Automattic\Jetpack\Connection\Tokens;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\JetpackAuthCircuitBreaker;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantAccessCircuitBreaker;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\AccountReconnect;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\Ads\GoogleAdsClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\DependencyManagement\GoogleServiceProvider;
@@ -15,14 +16,17 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Client;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Exception\ConnectException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Exception\RequestException;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Exception\TransferException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Handler\MockHandler;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\HandlerStack;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Psr7\Request;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Psr7\Response;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Psr\Http\Message\StreamInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\Container;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use ReflectionClass;
 use ReflectionMethod;
+use RuntimeException;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -36,6 +40,9 @@ class ClientTest extends UnitTest {
 
 	/** @var MockObject|JetpackAuthCircuitBreaker $circuit_breaker */
 	protected $circuit_breaker;
+
+	/** @var MockObject|MerchantAccessCircuitBreaker $merchant_access_breaker */
+	protected $merchant_access_breaker;
 
 	/** @var MockObject|Manager $manager */
 	protected $manager;
@@ -62,13 +69,15 @@ class ClientTest extends UnitTest {
 	public function setUp(): void {
 		parent::setUp();
 
-		$this->circuit_breaker = $this->createMock( JetpackAuthCircuitBreaker::class );
-		$this->manager         = $this->createMock( Manager::class );
-		$this->note            = $this->createMock( ReconnectWordPress::class );
-		$this->options         = $this->createMock( OptionsInterface::class );
+		$this->circuit_breaker         = $this->createMock( JetpackAuthCircuitBreaker::class );
+		$this->merchant_access_breaker = $this->createMock( MerchantAccessCircuitBreaker::class );
+		$this->manager                 = $this->createMock( Manager::class );
+		$this->note                    = $this->createMock( ReconnectWordPress::class );
+		$this->options                 = $this->createMock( OptionsInterface::class );
 
 		$this->container = new Container();
 		$this->container->addShared( JetpackAuthCircuitBreaker::class, $this->circuit_breaker );
+		$this->container->addShared( MerchantAccessCircuitBreaker::class, $this->merchant_access_breaker );
 		$this->container->addShared( Manager::class, $this->manager );
 		$this->container->addShared( ReconnectWordPress::class, $this->note );
 		$this->container->addShared( OptionsInterface::class, $this->options );
@@ -338,6 +347,84 @@ class ClientTest extends UnitTest {
 		$this->assertEquals( 200, $response->getStatusCode() );
 	}
 
+	/**
+	 * @dataProvider data_provider_transient_failures
+	 *
+	 * @param Response|ConnectException $failure
+	 */
+	public function test_retry_on_transient_error_never_retries_a_business_profile_post_create( $failure ) {
+		$client = $this->mock_client_with_handler(
+			'retry_on_transient_error',
+			[
+				$failure,
+				new Response( 200, [], 'ok' ),
+			]
+		);
+
+		// The first failure surfaces instead of consuming the queued success.
+		$this->expectException( TransferException::class );
+		$client->request( 'POST', 'https://testing.local/google/google-gbp/v4/accounts/1/locations/2/localPosts' );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function data_provider_transient_failures(): array {
+		return [
+			'rate limited'     => [ new Response( 429, [], 'rate limited' ) ],
+			'server error'     => [ new Response( 503, [], 'unavailable' ) ],
+			'connection error' => [ new ConnectException( 'connection refused', new Request( 'POST', 'https://testing.local' ) ) ],
+		];
+	}
+
+	/**
+	 * @dataProvider data_provider_transient_failures
+	 *
+	 * @param Response|ConnectException $failure
+	 */
+	public function test_retry_on_transient_error_never_retries_a_business_profile_verification_read( $failure ) {
+		$client = $this->mock_client_with_handler(
+			'retry_on_transient_error',
+			[
+				$failure,
+				new Response( 200, [], 'ok' ),
+			]
+		);
+
+		// The first failure surfaces instead of consuming the queued success.
+		$this->expectException( TransferException::class );
+		$client->request( 'GET', 'https://testing.local/google/google-gbp-verifications/v1/locations/2/VoiceOfMerchantState' );
+	}
+
+	public function test_retry_on_transient_error_still_retries_a_rate_limited_post_to_the_verification_path() {
+		$client = $this->mock_client_with_handler(
+			'retry_on_transient_error',
+			[
+				new Response( 429, [], 'rate limited' ),
+				new Response( 200, [], 'ok' ),
+			]
+		);
+
+		// Only the GET read is excluded, so a 429 on any other method retries as usual.
+		$response = $client->request( 'POST', 'https://testing.local/google/google-gbp-verifications/v1/locations/2/VoiceOfMerchantState' );
+
+		$this->assertEquals( 200, $response->getStatusCode() );
+	}
+
+	public function test_retry_on_transient_error_still_retries_a_business_profile_location_read() {
+		$client = $this->mock_client_with_handler(
+			'retry_on_transient_error',
+			[
+				new Response( 429, [], 'rate limited' ),
+				new Response( 200, [], 'ok' ),
+			]
+		);
+
+		$response = $client->request( 'GET', 'https://testing.local/google/google-gbp-business-information/v1/accounts/1/locations' );
+
+		$this->assertEquals( 200, $response->getStatusCode() );
+	}
+
 	public function test_retry_on_transient_error_retries_connect_timeouts_for_any_method() {
 		$request = new Request( 'POST', 'https://testing.local/datasources/v1/accounts/1/dataSources' );
 		$client  = $this->mock_client_with_handler(
@@ -555,6 +642,95 @@ class ClientTest extends UnitTest {
 
 		$client   = $this->mock_client_with_handler( 'handle_response_status', $mocked_responses );
 		$response = $client->request( 'GET', 'https://testing.local' );
+	}
+
+	/**
+	 * Confirm that a Merchant API reply saying the Google account has no access to the
+	 * Merchant Center account keeps Google connected and sends the merchant to the reconnect page.
+	 */
+	public function test_handle_response_status_merchant_account_access_denied() {
+		$body = wp_json_encode(
+			[
+				'error' => [
+					'code'    => 401,
+					'message' => 'The caller does not have access to the accounts: [1234567890]',
+					'status'  => 'UNAUTHENTICATED',
+					'details' => [
+						[
+							'@type'    => 'type.googleapis.com/google.rpc.ErrorInfo',
+							'reason'   => 'unauthorized',
+							'domain'   => 'merchantapi.googleapis.com',
+							'metadata' => [
+								'ACCOUNT_IDS' => '[1234567890]',
+								'REASON'      => 'PERMISSION_DENIED_ACCOUNTS',
+							],
+						],
+					],
+				],
+			]
+		);
+
+		$this->options->expects( $this->never() )->method( 'update' );
+		$this->merchant_access_breaker->expects( $this->once() )->method( 'trip' );
+
+		$client = $this->mock_client_with_handler( 'handle_response_status', [ new Response( 401, [], $body ) ] );
+
+		try {
+			$client->request( 'GET', 'https://testing.local/google/google-merchant/accounts/v1/accounts/1234567890/users/me' );
+			$this->fail( 'Expected an AccountReconnect exception.' );
+		} catch ( AccountReconnect $e ) {
+			$this->assertTrue( $e->is_google_account_no_access() );
+			// The admin pages redirect to the Google account reconnect page on this code.
+			$this->assertSame( 'GOOGLE_DISCONNECTED', $e->get_response_data()['code'] );
+		}
+	}
+
+	/**
+	 * Confirm that a 401 whose body isn't a Merchant API no-access reply still marks Google as disconnected.
+	 *
+	 * @dataProvider provide_other_unauthorized_bodies
+	 *
+	 * @param string $body
+	 */
+	public function test_handle_response_status_other_unauthorized_body_reconnects_google( string $body ) {
+		$this->options->expects( $this->once() )->method( 'update' )->with( OptionsInterface::GOOGLE_CONNECTED, false );
+		$this->merchant_access_breaker->expects( $this->never() )->method( 'trip' );
+
+		$this->expectExceptionMessage( AccountReconnect::google_disconnected()->getMessage() );
+
+		$client = $this->mock_client_with_handler( 'handle_response_status', [ new Response( 401, [], $body ) ] );
+		$client->request( 'GET', 'https://testing.local/google/google-merchant/accounts/v1/accounts/1234567890/users/me' );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function provide_other_unauthorized_bodies(): array {
+		return [
+			'empty body'          => [ '' ],
+			'not JSON'            => [ 'Unauthorized' ],
+			'JSON scalar'         => [ '"Unauthorized"' ],
+			'expired sign-in'     => [ '{"error":{"code":401,"status":"UNAUTHENTICATED","message":"Request had invalid authentication credentials."}}' ],
+			'details not a list'  => [ '{"error":{"details":"PERMISSION_DENIED_ACCOUNTS"}}' ],
+			'detail not an array' => [ '{"error":{"details":["PERMISSION_DENIED_ACCOUNTS"]}}' ],
+			'metadata a string'   => [ '{"error":{"details":[{"domain":"merchantapi.googleapis.com","metadata":"PERMISSION_DENIED_ACCOUNTS"}]}}' ],
+			'other domain'        => [ '{"error":{"details":[{"domain":"googleads.googleapis.com","metadata":{"REASON":"PERMISSION_DENIED_ACCOUNTS"}}]}}' ],
+		];
+	}
+
+	/**
+	 * Confirm that a 401 body that can't be read still marks Google as disconnected.
+	 */
+	public function test_handle_response_status_unreadable_body_reconnects_google() {
+		$stream = $this->createMock( StreamInterface::class );
+		$stream->method( '__toString' )->willThrowException( new RuntimeException( 'Unable to read from stream' ) );
+
+		$this->options->expects( $this->once() )->method( 'update' )->with( OptionsInterface::GOOGLE_CONNECTED, false );
+
+		$this->expectExceptionMessage( AccountReconnect::google_disconnected()->getMessage() );
+
+		$client = $this->mock_client_with_handler( 'handle_response_status', [ ( new Response( 401 ) )->withBody( $stream ) ] );
+		$client->request( 'GET', 'https://testing.local/google/google-merchant/accounts/v1/accounts/1234567890/users/me' );
 	}
 
 	/**

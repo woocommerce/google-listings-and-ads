@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Jobs;
 use Automattic\WooCommerce\GoogleListingsAndAds\ActionScheduler\ActionSchedulerInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use Exception;
+use Throwable;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -88,6 +89,11 @@ abstract class AbstractActionSchedulerJob implements ActionSchedulerJobInterface
 
 		try {
 			$this->process_items( $items );
+		} catch ( NonRetryableJobException $exception ) {
+			// Running the same items again would fail the same way, so fail without rescheduling.
+			$this->monitor->detach_timeout_monitor( $process_hook, $process_args );
+
+			throw $exception;
 		} catch ( Exception $exception ) {
 			// reschedule on failure
 			$this->action_scheduler->schedule_immediate( $process_hook, [ $this->get_retry_items( $items ) ] );
@@ -171,4 +177,14 @@ abstract class AbstractActionSchedulerJob implements ActionSchedulerJobInterface
 	 * @throws Exception If an error occurs. The exception will be logged by ActionScheduler.
 	 */
 	abstract protected function process_items( array $items );
+
+	/**
+	 * Report a hook callback that threw, so it can't break the job it was dispatched from.
+	 *
+	 * @param string    $hook  The hook whose callback threw.
+	 * @param Throwable $error
+	 */
+	protected function report_listener_error( string $hook, Throwable $error ): void {
+		do_action( 'woocommerce_gla_error', sprintf( 'A %s callback threw: %s', $hook, $error->getMessage() ), __METHOD__ );
+	}
 }

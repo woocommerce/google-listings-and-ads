@@ -44,10 +44,11 @@ class DeleteAllProducts extends AbstractProductSyncerBatchedJob {
 	 * @param int[] $items A single batch of WooCommerce product IDs from the get_batch() method.
 	 *
 	 * @throws ProductSyncerException If an error occurs. The exception will be logged by ActionScheduler.
+	 * @throws NonRetryableJobException If a product fails to delete for a reason that will not be retried.
 	 */
 	protected function process_items( array $items ) {
 		$products = $this->product_repository->find_by_ids( $items );
-		$this->product_syncer->delete( $products );
+		NonRetryableJobException::throw_if_delete_failed( $this->product_syncer->delete( $products ) );
 	}
 
 	/**
