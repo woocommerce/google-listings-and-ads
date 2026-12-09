@@ -12,6 +12,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\Condition;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeSystem;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeType;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AgeGroup;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\CoreMpnUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\GooglePriceConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\ImageUrlConstraint;
@@ -1145,18 +1146,8 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 	 * @return $this
 	 */
 	protected function map_mpn(): WCProductAdapter {
-		// compatibility-code "WC < 11.4" -- Core MPN field was added in 11.4
-		if ( ! method_exists( $this->wc_product, 'get_mpn' ) ) {
-			return $this;
-		}
-
-		$mpn = $this->wc_product->get_mpn();
-		if ( ! is_scalar( $mpn ) || is_bool( $mpn ) ) {
-			return $this;
-		}
-
-		$mpn = trim( (string) $mpn );
-		if ( '' !== $mpn ) {
+		$mpn = CoreMpnUtility::get_core_mpn( $this->wc_product );
+		if ( null !== $mpn ) {
 			$this->setMpn( $mpn );
 		}
 
