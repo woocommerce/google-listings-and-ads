@@ -30,5 +30,9 @@ class InstallTimestamp implements Conditional, FirstInstallInterface, OptionsAwa
 	public function first_install(): void {
 		$this->options->add( OptionsInterface::INSTALL_TIMESTAMP, time() );
 		$this->options->add( OptionsInterface::INSTALL_VERSION, $this->get_version() );
+
+		if ( defined( 'WC_VERSION' ) ) {
+			$this->options->add( OptionsInterface::INSTALL_WC_VERSION, WC_VERSION );
+		}
 	}
 }

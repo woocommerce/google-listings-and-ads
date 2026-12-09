@@ -24,6 +24,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CyoSurve
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\EnhancedConversionsOffEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\GoogleAccountDisconnectedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\GoogleAccountNoAccessEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\MpnMigrationAvailableEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\NotOnboardedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\PausedCampaignEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\ProductIssuesEvaluator;
@@ -41,9 +42,11 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationEvaluat
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OnboardingCompleted;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\ServiceBasedMerchantState;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductImageSizeAudit;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
+use wpdb;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -76,6 +79,7 @@ class NotificationsServiceProvider extends AbstractServiceProvider {
 		EnhancedConversionsOffEvaluator::class    => true,
 		GoogleAccountDisconnectedEvaluator::class => true,
 		GoogleAccountNoAccessEvaluator::class     => true,
+		MpnMigrationAvailableEvaluator::class     => true,
 		NotOnboardedEvaluator::class              => true,
 		PausedCampaignEvaluator::class            => true,
 		ProductIssuesEvaluator::class             => true,
@@ -107,6 +111,7 @@ class NotificationsServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( TrackingOffEvaluator::class );
 		$this->share_with_tags( ProductIssuesEvaluator::class, ServiceBasedMerchantState::class );
 		$this->share_with_tags( SmallProductImagesEvaluator::class, ServiceBasedMerchantState::class, ProductImageSizeAudit::class );
+		$this->share_with_tags( MpnMigrationAvailableEvaluator::class, wpdb::class, ServiceBasedMerchantState::class, AttributeManager::class );
 		$this->share_with_tags( PaidOrdersEvaluator::class );
 		$this->share_with_tags( ReadyButNoSalesEvaluator::class, WC::class );
 		$this->share_with_tags( CouponsNotSyncedEvaluator::class, MerchantCenterService::class, TargetAudience::class );

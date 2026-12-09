@@ -11,6 +11,7 @@ import {
 	getAccountAwareUrl,
 	getAccountsSettingsUrl,
 	getReportsUrl,
+	getScheduledActionsUrl,
 	getSearchConsolePropertyUrl,
 	getSearchConsolePerformanceReportUrl,
 } from '~/utils/urls';
@@ -55,6 +56,14 @@ describe( 'getAccountsSettingsUrl', () => {
 			section: 'accounts',
 			'focus-account-card': 'search-console',
 		} );
+	} );
+} );
+
+describe( 'getScheduledActionsUrl', () => {
+	it( 'returns the Scheduled Actions URL filtered by the search, newest first', () => {
+		expect( getScheduledActionsUrl( 'migrate_mpn' ) ).toBe(
+			'admin.php?page=wc-status&tab=action-scheduler&s=migrate_mpn&orderby=schedule&order=desc'
+		);
 	} );
 } );
 

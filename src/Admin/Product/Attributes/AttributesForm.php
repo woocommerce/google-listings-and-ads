@@ -5,10 +5,12 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Form;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\FormException;
+use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Input;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\InputInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Select;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\SelectWithTextInput;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\Input\GTINInput;
+use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\Input\MPNInput;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\ValidateInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeInterface;
@@ -140,6 +142,13 @@ class AttributesForm extends Form {
 					$new_input->set_readonly( $gtin_input->is_readonly() );
 				}
 
+				// When MPN uses the SelectWithTextInput field, copy the readonly/hidden attributes from the MPNInput field.
+				if ( $input->name === 'mpn' ) {
+					$mpn_input = new MPNInput();
+					$new_input->set_hidden( $mpn_input->is_hidden() );
+					$new_input->set_readonly( $mpn_input->is_readonly() );
+				}
+
 				return self::init_input( $new_input, $attribute );
 			}
 
@@ -150,6 +159,29 @@ class AttributesForm extends Form {
 		}
 
 		return $input;
+	}
+
+	/**
+	 * Removes the values of read-only and hidden attributes from the given form data.
+	 *
+	 * The merchant can't change these attributes, and the submitted value of some of them is
+	 * not the stored one (a read-only select is disabled, so browsers don't submit it), so
+	 * saving them could wipe the stored value.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param array $data Form data keyed by attribute ID, as returned by `get_data()` after submission.
+	 *
+	 * @return array
+	 */
+	public function remove_non_editable_values( array $data ): array {
+		foreach ( $this->get_children() as $attribute_id => $input ) {
+			if ( $input instanceof Input && ( $input->is_readonly() || $input->is_hidden() ) ) {
+				unset( $data[ $attribute_id ] );
+			}
+		}
+
+		return $data;
 	}
 
 	/**

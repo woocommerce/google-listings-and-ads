@@ -17,6 +17,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CyoSurve
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\EnhancedConversionsOffEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\GoogleAccountDisconnectedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\GoogleAccountNoAccessEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\MpnMigrationAvailableEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\NotOnboardedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\PausedCampaignEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\ProductIssuesEvaluator;
@@ -63,6 +64,7 @@ class CoreServiceProviderTest extends ContainerAwareUnitTest {
 		EnhancedConversionsOffEvaluator::class,
 		GoogleAccountDisconnectedEvaluator::class,
 		GoogleAccountNoAccessEvaluator::class,
+		MpnMigrationAvailableEvaluator::class,
 		NotOnboardedEvaluator::class,
 		PausedCampaignEvaluator::class,
 		ProductIssuesEvaluator::class,

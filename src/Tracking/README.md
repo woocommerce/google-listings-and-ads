@@ -547,18 +547,18 @@ Triggered when datepicker (date ranger picker) is updated,
 `after` | `string` | Value selected in datepicker.
 #### Emitters
 - [`AppDateRangeFilterPicker`](../../js/src/pages/dashboard/app-date-range-filter-picker/index.js#L27) with `report: props.trackEventReportId` and `data` given by `DateRangeFilterPicker`'s `onRangeSelect` callback.
-- [`ProductsReportFilters`](../../js/src/pages/reports/products/products-report-filters.js#L39)
+- [`ProductsReportFilters`](../../js/src/pages/reports/products/products-report-filters.js#L44)
 - [`ProgramsReportFilters`](../../js/src/pages/reports/programs/programs-report-filters.js#L38)
 - [`SearchConsoleReportFilters`](../../js/src/pages/reports/search-console/search-console-report-filters.js#L32)
 
-### [`gla_disconnected_accounts`](../../js/src/pages/settings/accounts/index.js#L37)
+### [`gla_disconnected_accounts`](../../js/src/pages/settings/accounts/index.js#L40)
 Accounts are disconnected from the Settings > Accounts subtab.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
 `context` | `string` | (`all-accounts`\|`youtube-account`\|`google-tag-manager-account`\|`search-console-account`) - indicate which accounts have been disconnected.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/accounts/index.js#L52)
+- [`exports`](../../js/src/pages/settings/accounts/index.js#L55)
 
 ### [`gla_documentation_link_click`](../../js/src/components/app-documentation-link/index.js#L6)
 When a documentation link is clicked.
@@ -590,7 +590,7 @@ When a documentation link is clicked.
 	- with `{ context: 'edit-ads', link_id: 'eu-political-content', href: 'https://support.google.com/adspolicy/answer/6014595' }`
 - [`FaqLink`](../../js/src/pages/price-benchmark/faq-link.js#L20) with `{ context: 'price-benchmark-suggestions', link_id: 'price-benchmark-suggestions-faq' }` and the URL.
 - [`Faqs`](../../js/src/components/paid-ads/asset-group/faqs.js#L22) with `{ context: 'assets-faq', linkId: 'assets-faq-about-ad-formats-available-in-different-campaign-types', href: 'https://support.google.com/google-ads/answer/1722124' }`.
-- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L448)
+- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L447)
 	- with `{ context: 'faqs', linkId: 'general-requirements', href: 'https://woocommerce.com/document/google-for-woocommerce/get-started/requirements/#general-requirements' }`.
 	- with `{ context: 'faqs', linkId: 'claiming-urls', href: 'https://support.google.com/merchants/answer/7527436' }`.
 	- with `{ context: 'faqs', linkId: 'google-merchant-center-requirements', href: 'https://woocommerce.com/document/google-for-woocommerce/get-started/requirements/#google-merchant-center-requirements' }`.
@@ -601,7 +601,7 @@ When a documentation link is clicked.
 - [`Faqs`](../../js/src/pages/onboarding/setup-stepper/setup-accounts/faqs.js#L68) with `{ context: 'faqs', link_id: 'find-a-partner', href: 'https://comparisonshoppingpartners.withgoogle.com/find_a_partner/' }`
 - [`GetStartedCard`](../../js/src/pages/get-started/get-started-card/index.js#L23) with `{ context: 'get-started', linkId: 'wp-terms-of-service', href: 'https://wordpress.com/tos/' }`.
 - [`GetStartedWithHeroCard`](../../js/src/pages/get-started/get-started-with-hero-card/index.js#L24) with `{ context: 'get-started-with-hero', linkId: 'wp-terms-of-service', href: 'https://wordpress.com/tos/' }`.
-- [`GoogleMCDisclaimer`](../../js/src/pages/onboarding/setup-stepper/setup-accounts/index.js#L36)
+- [`GoogleMCDisclaimer`](../../js/src/pages/onboarding/setup-stepper/setup-accounts/index.js#L37)
 	- with `{ context: 'setup-mc-accounts', link_id: 'comparison-shopping-services', href: 'https://support.google.com/merchants/topic/9080307' }`
 	- with `{ context: 'setup-mc-accounts', link_id: 'comparison-shopping-partners-find-a-partner', href: 'https://comparisonshoppingpartners.withgoogle.com/find_a_partner/' }`
 - [`IssuesTableDataModal`](../../js/src/pages/product-feed/issues-table-card/issues-table-data-modal.js#L21) with { context: 'issues-data-table-modal' }
@@ -609,7 +609,7 @@ When a documentation link is clicked.
 - [`ReclaimUrlCard`](../../js/src/components/google-mc-account-card/reclaim-url-card/index.js#L40) with `{ context: 'setup-mc', link_id: 'claim-url', href: 'https://support.google.com/merchants/answer/176793' }`
 - [`RequestFullAccessGoogleAccountCard`](../../js/src/components/google-account-card/request-full-access-google-account-card.js#L26) with `{ context: 'setup-mc-accounts', link_id: 'required-google-permissions', href: 'https://woocommerce.com/document/google-for-woocommerce/get-started/setup-and-configuration/#required-google-permissions' }`
 - [`SetupEnhancedConversions`](../../js/src/pages/settings/enhanced-conversions/setup-enhanced-conversions.js#L24) with `{ context: 'setup-enhanced-conversions', link_id: 'enhanced-conversions-read-more', href: 'https://support.google.com/google-ads/answer/9888656' }`
-- [`ShippingRateMethodSection`](../../js/src/components/shipping-rate-section/shipping-rate-method-section.js#L27)
+- [`ShippingRateMethodSection`](../../js/src/components/shipping-rate-section/shipping-rate-method-section.js#L28)
 	- with `{ context: 'setup-mc-shipping', link_id: 'shipping-read-more', href: 'https://support.google.com/merchants/answer/7050921' }`
 	- with `{ context: 'setup-mc-shipping', link_id: 'shipping-manual', href: 'https://www.google.com/retail/solutions/merchant-center/' }`
 - [`ShippingTimeSection`](../../js/src/components/free-listings/configure-product-listings/shipping-time-section.js#L17) with `{ context: 'setup-mc-shipping', link_id: 'shipping-read-more', href: 'https://support.google.com/merchants/answer/7050921' }`
@@ -645,7 +645,7 @@ Triggered when edit links are clicked from product feed table.
 #### Emitters
 - [`ProductFeedTableCard`](../../js/src/pages/product-feed/product-feed-table-card/index.js#L65)
 
-### [`gla_edit_product_issue_click`](../../js/src/pages/product-feed/issues-table-card/index.js#L44)
+### [`gla_edit_product_issue_click`](../../js/src/pages/product-feed/issues-table-card/index.js#L43)
 Triggered when edit links are clicked from Issues to resolve table.
 #### Properties
 | name | type | description |
@@ -704,7 +704,7 @@ Clicking on faq item to collapse or expand it.
 	- with `{ context: 'campaign-management', id: 'what-will-my-ads-look-like', action: 'expand' | 'collapse' }`.
 	- with `{ context: 'campaign-management', id: 'what-makes-these-ads-different-from-service-ads', action: 'expand' | 'collapse' }`.
 	- with `{ context: 'campaign-management', id: 'what-makes-these-ads-different-from-product-ads', action: 'expand' | 'collapse' }`.
-- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L448)
+- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L447)
 	- with `{ context: 'get-started', id: 'what-do-i-need-to-get-started', action: 'expand' }`.
 	- with `{ context: 'get-started', id: 'what-do-i-need-to-get-started', action: 'collapse' }`.
 	- with `{ context: 'get-started', id: 'what-if-i-already-have-free-listings', action: 'expand' }`.
@@ -743,7 +743,7 @@ Triggered when changing products & variations filter,
 `filter` | `string` | Value of the filter (e.g. `"all" \| "single-product" \| "compare-products"`)
 `filter_variation` | `string` | Value of the variation filter (e.g. `"single-variation" \| "compare-variations"`)
 #### Emitters
-- [`ProductsReportFilters`](../../js/src/pages/reports/products/products-report-filters.js#L39)
+- [`ProductsReportFilters`](../../js/src/pages/reports/products/products-report-filters.js#L44)
 - [`ProgramsReportFilters`](../../js/src/pages/reports/programs/programs-report-filters.js#L38)
 
 ### [`gla_gen_ai_edit_image_confirmation_cancel_button_click`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L54)
@@ -975,14 +975,14 @@ Clicking on the button to connect the Google Search Console account.
 - [`ConnectGoogleSearchConsoleAccountCard`](../../js/src/pages/settings/accounts/google-search-console-account-card/connect-google-search-console-account-card.js#L41)
 - [`ConnectPrompt`](../../js/src/pages/reports/search-console/connect-prompt/index.js#L93) with `{ context: 'reports-search-console' }`.
 
-### [`gla_google_search_console_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L150)
+### [`gla_google_search_console_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L188)
 Clicking on the button to disconnect the Google Search Console account.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
 `context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-search-console'.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L170) When the user confirms the disconnection of the Google Search Console account.
+- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L209) When the user confirms the disconnection of the Google Search Console account.
 
 ### [`gla_google_search_console_connect_button_click`](../../js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/indicator.js#L36)
 Clicking on the button to (re)connect the Google Search Console account — covers reconnecting after
@@ -1056,6 +1056,7 @@ Clicking on the link to view all store pages in Google Search Console.
 `context` | `string` | Indicates from which page the link was clicked. Possible value: 'reports-search-console'.
 #### Emitters
 - [`ViewAllInSearchConsoleLink`](../../js/src/pages/reports/search-console/view-all-in-search-console-link.js#L54)
+
 ### [`gla_google_tag_manager_account_connect_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/indicator.js#L14)
 Clicking on the button to connect the selected Google Tag Manager account.
 #### Properties
@@ -1065,14 +1066,14 @@ Clicking on the button to connect the selected Google Tag Manager account.
 #### Emitters
 - [`exports`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/indicator.js#L36)
 
-### [`gla_google_tag_manager_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L150)
+### [`gla_google_tag_manager_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L181)
 Clicking on the button to disconnect the Google Tag Manager account.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
 `context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L170) When the user confirms the disconnection of the Google Tag Manager account.
+- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L209) When the user confirms the disconnection of the Google Tag Manager account.
 
 ### [`gla_google_tag_manager_allow_access_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/allow-access-google-tag-manager-account-card.js#L20)
 Clicking the button to grant the Google Tag Manager scope.
@@ -1244,6 +1245,7 @@ Clicking on the "Yes, I want a new account" button in the warning modal for crea
 - [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal', action }`
 - [`ChangePrice`](../../js/src/pages/price-benchmark/change-price.js#L36) with `{ context: 'price-benchmark-change-price-modal', action: 'change-price' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal', action: 'close' }` and the product ID.
+- [`ConfirmMigrationModal`](../../js/src/components/mpn-migration-banner/confirm-migration-modal.js#L37) with `context: 'mpn_migration_banner'`
 - [`Dashboard`](../../js/src/pages/dashboard/index.js#L43) when CES modal is closed.
 - [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal', action }`
 - [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal', action }`
@@ -1261,6 +1263,7 @@ A modal is closed.
 - [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal', action }`
 - [`ChangePrice`](../../js/src/pages/price-benchmark/change-price.js#L36) with `{ context: 'price-benchmark-change-price-modal', action: 'change-price' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal', action: 'close' }` and the product ID.
+- [`ConfirmMigrationModal`](../../js/src/components/mpn-migration-banner/confirm-migration-modal.js#L37) with `context: 'mpn_migration_banner'`
 - [`Dashboard`](../../js/src/pages/dashboard/index.js#L43) when CES modal is closed.
 - [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal', action }`
 - [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal', action }`
@@ -1287,6 +1290,7 @@ Clicking on a text link within the modal content
 #### Emitters
 - [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal' }` and the product ID.
+- [`ConfirmMigrationModal`](../../js/src/components/mpn-migration-banner/confirm-migration-modal.js#L37) with `context: 'mpn_migration_banner'`
 - [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal' }`
 - [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal' }`
 - [`ReviewRequest`](../../js/src/pages/product-feed/review-request/index.js#L30) with `context: REQUEST_REVIEW`
@@ -1301,10 +1305,48 @@ A modal is open
 #### Emitters
 - [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal' }` and the product ID.
+- [`ConfirmMigrationModal`](../../js/src/components/mpn-migration-banner/confirm-migration-modal.js#L37) with `context: 'mpn_migration_banner'`
 - [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal' }`
 - [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal' }`
 - [`ReviewRequest`](../../js/src/pages/product-feed/review-request/index.js#L30) with `context: REQUEST_REVIEW`
 - [`SubmissionSuccessGuide`](../../js/src/pages/product-feed/submission-success-guide/index.js#L259) with `context: GUIDE_NAMES.SUBMISSION_SUCCESS`
+
+### [`gla_mpn_migration_banner_migration_failed`](../../js/src/components/mpn-migration-banner/index.js#L39)
+The MPN migration could not be scheduled.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+`error` | `string` | The error message returned when scheduling the migration.
+#### Emitters
+- [`MpnMigrationBanner`](../../js/src/components/mpn-migration-banner/index.js#L58) with `{ context: 'mpn_migration_banner', error }` when the migration cannot be scheduled.
+
+### [`gla_mpn_migration_banner_migration_scheduled`](../../js/src/components/mpn-migration-banner/index.js#L32)
+The MPN migration was scheduled successfully.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+#### Emitters
+- [`MpnMigrationBanner`](../../js/src/components/mpn-migration-banner/index.js#L58) with `{ context: 'mpn_migration_banner' }` when the migration is scheduled.
+
+### [`gla_mpn_migration_banner_migration_start`](../../js/src/components/mpn-migration-banner/index.js#L25)
+The "Start migration" button in the MPN migration confirmation dialog is clicked.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+#### Emitters
+- [`MpnMigrationBanner`](../../js/src/components/mpn-migration-banner/index.js#L58) with `{ context: 'mpn_migration_banner' }` when the "Start migration" button is clicked.
+
+### [`gla_mpn_migration_banner_status_link_click`](../../js/src/components/mpn-migration-banner/migration-status-link.js#L8)
+The link to the Scheduled Actions page is clicked, to check the MPN migration progress.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the link was clicked. Possible value: `mpn_migration_banner`.
+#### Emitters
+- [`MigrationStatusLink`](../../js/src/components/mpn-migration-banner/migration-status-link.js#L22) with `{ context: 'mpn_migration_banner' }`
 
 ### [`gla_multilingual_flat_notice_settings_link_click`](../../js/src/pages/markets/components/markets-dashboard/multilingual-flat-shipping-notice/index.js#L17)
 
@@ -1591,10 +1633,10 @@ Event fired when the "Save" button in the EditMarketModal is clicked.
 #### Emitters
 - [`ModalFooter`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L35) when the save button is clicked with context of "edit_market_modal"
 
-### [`gla_search_console_report_viewed`](../../js/src/pages/reports/search-console/index.js#L15)
+### [`gla_search_console_report_viewed`](../../js/src/pages/reports/search-console/index.js#L17)
 The Organic search report is viewed.
 #### Emitters
-- [`SearchConsoleReport`](../../js/src/pages/reports/search-console/index.js#L26) each time the Organic search tab is opened.
+- [`SearchConsoleReport`](../../js/src/pages/reports/search-console/index.js#L28) each time the Organic search tab is opened.
 
 ### [`gla_set_up_merchant_center_click`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/connect-button.js#L12)
 The Merchant Center "Connect" button is clicked from Settings > Accounts.
@@ -1828,14 +1870,14 @@ Clicking on the button to connect YouTube account.
 #### Emitters
 - [`ConnectYouTubeAccountCard`](../../js/src/pages/settings/accounts/youtube-account-card/connect-youtube-account-card.js#L35)
 
-### [`gla_youtube_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L143)
+### [`gla_youtube_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L174)
 Clicking on the button to disconnect the YouTube account.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
 `context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-youtube'.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L170) When the user confirms the disconnection of the YouTube account.
+- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L209) When the user confirms the disconnection of the YouTube account.
 
 ### [`gla_youtube_shopping_tour_close_button_click`](../../js/src/components/tours/youtube-shopping-tour.js#L26)
 When the tour is closed.

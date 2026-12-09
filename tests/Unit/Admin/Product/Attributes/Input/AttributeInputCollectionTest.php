@@ -476,23 +476,40 @@ class AttributeInputCollectionTest extends UnitTest {
 	}
 
 	public function test_mpn_input() {
+		$description      = 'This code uniquely identifies the product to its manufacturer.';
+		$data             = [
+			'id'          => 'gla_mpn',
+			'type'        => 'text',
+			'label'       => 'Manufacturer Part Number (MPN)',
+			'description' => $description,
+			'desc_tip'    => true,
+			'value'       => null,
+			'name'        => 'gla_mpn',
+			'is_root'     => true,
+			'children'    => [],
+		];
+		$block_attributes = [
+			'property' => 'meta_data._wc_gla_mpn',
+			'label'    => 'Manufacturer Part Number (MPN)',
+			'tooltip'  => $description,
+		];
+
+		// Without the install WooCommerce version, a store with the core MPN field gets a read-only field.
+		if ( method_exists( \WC_Product::class, 'get_mpn' ) ) {
+			$description                  = 'Enter the MPN in the product\'s inventory settings. Google for WooCommerce sends that value first.';
+			$data['description']          = $description;
+			$data['custom_attributes']    = [ 'readonly' => 'readonly' ];
+			$block_attributes['tooltip']  = $description;
+			$block_attributes['disabled'] = true;
+		}
+
 		$input = new MPNInput();
 		$input
 			->set_id( MPN::get_id() )
 			->set_name( MPN::get_id() );
 
 		$this->assertEquals(
-			[
-				'id'          => 'gla_mpn',
-				'type'        => 'text',
-				'label'       => 'Manufacturer Part Number (MPN)',
-				'description' => 'This code uniquely identifies the product to its manufacturer.',
-				'desc_tip'    => true,
-				'value'       => null,
-				'name'        => 'gla_mpn',
-				'is_root'     => true,
-				'children'    => [],
-			],
+			$data,
 			$input->get_view_data()
 		);
 
@@ -500,14 +517,51 @@ class AttributeInputCollectionTest extends UnitTest {
 			[
 				'id'         => 'google-listings-and-ads-product-attributes-mpn',
 				'blockName'  => 'woocommerce/product-text-field',
-				'attributes' => [
-					'property' => 'meta_data._wc_gla_mpn',
-					'label'    => 'Manufacturer Part Number (MPN)',
-					'tooltip'  => 'This code uniquely identifies the product to its manufacturer.',
-				],
+				'attributes' => $block_attributes,
 			],
 			$input->get_block_config()
 		);
+	}
+
+	/**
+	 * @dataProvider mpn_input_visibility_provider
+	 *
+	 * @param mixed $install_wc_version   Stored WooCommerce version at install time, null when missing.
+	 * @param bool  $hidden_with_core_mpn Whether the field is hidden when WooCommerce has a core MPN field.
+	 */
+	public function test_mpn_input_visibility( $install_wc_version, bool $hidden_with_core_mpn ) {
+		$options = woogle_get_container()->get( OptionsInterface::class );
+		if ( null === $install_wc_version ) {
+			$options->delete( OptionsInterface::INSTALL_WC_VERSION );
+		} else {
+			$options->update( OptionsInterface::INSTALL_WC_VERSION, $install_wc_version );
+		}
+
+		try {
+			$input = new MPNInput();
+		} finally {
+			$options->delete( OptionsInterface::INSTALL_WC_VERSION );
+		}
+
+		if ( method_exists( \WC_Product::class, 'get_mpn' ) ) {
+			$this->assertSame( $hidden_with_core_mpn, $input->is_hidden() );
+			$this->assertSame( ! $hidden_with_core_mpn, $input->is_readonly() );
+		} else {
+			// Without a core MPN field the G4W field stays editable, whatever the install version.
+			$this->assertFalse( $input->is_hidden() );
+			$this->assertFalse( $input->is_readonly() );
+		}
+	}
+
+	public function mpn_input_visibility_provider(): array {
+		return [
+			'installed on 11.4.0'        => [ '11.4.0', true ],
+			'installed on 11.4.0-beta.1' => [ '11.4.0-beta.1', true ],
+			'installed on 11.5.0'        => [ '11.5.0', true ],
+			'installed on 11.3.1'        => [ '11.3.1', false ],
+			'install version missing'    => [ null, false ],
+			'install version empty'      => [ '', false ],
+		];
 	}
 
 	public function test_multipack_input() {

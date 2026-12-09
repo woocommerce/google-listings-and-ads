@@ -210,6 +210,22 @@ export const getWCTrackingSettingsUrl = () => {
 	} );
 };
 
+/**
+ * Returns the URL of the WooCommerce Scheduled Actions page, newest first.
+ *
+ * @param {string} search The text to filter the scheduled actions by.
+ * @return {string} The URL of the Scheduled Actions page.
+ */
+export const getScheduledActionsUrl = ( search ) => {
+	return addQueryArgs( 'admin.php', {
+		page: 'wc-status',
+		tab: 'action-scheduler',
+		s: search,
+		orderby: 'schedule',
+		order: 'desc',
+	} );
+};
+
 export const getShippingUrl = () => {
 	return getNewPath( null, pagePaths.shipping, null );
 };

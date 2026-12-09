@@ -141,6 +141,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Utility\DateTimeUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ISOUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\WPCLIMigrationGTIN;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\WPCLIMigrationMPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\Validator\ValidatorInterface;
 use wpdb;
 
@@ -226,6 +227,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		MerchantAccountService::class          => true,
 		MarketingChannelRegistrar::class       => true,
 		WPCLIMigrationGTIN::class              => true,
+		WPCLIMigrationMPN::class               => true,
 		OnboardingCompleted::class             => true,
 		ServiceBasedMerchantState::class       => true,
 		ServiceBasedMerchantHooks::class       => true,
@@ -445,5 +447,6 @@ class CoreServiceProvider extends AbstractServiceProvider {
 
 		// ClI Classes
 		$this->conditionally_share_with_tags( WPCLIMigrationGTIN::class, ProductRepository::class, AttributeManager::class );
+		$this->conditionally_share_with_tags( WPCLIMigrationMPN::class, ProductRepository::class, AttributeManager::class );
 	}
 }

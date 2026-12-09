@@ -22,6 +22,13 @@ jest.mock( '~/hooks/useGTINMigrationStatus', () =>
 		.mockName( 'useGTINMigrationStatus' )
 );
 
+jest.mock( '~/hooks/useMPNMigrationStatus', () =>
+	jest
+		.fn()
+		.mockReturnValue( [ 'completed', false, jest.fn() ] )
+		.mockName( 'useMPNMigrationStatus' )
+);
+
 jest.mock( '~/components/different-currency-notice', () =>
 	jest.fn().mockName( 'DifferentCurrencyNotice' )
 );

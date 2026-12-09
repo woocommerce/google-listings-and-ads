@@ -96,6 +96,7 @@ describe( 'reducer', () => {
 			},
 			notifications: [],
 			gtinMigrationStatus: null,
+			mpnMigrationStatus: null,
 			price_benchmark: {
 				suggestions: {
 					items: {},
