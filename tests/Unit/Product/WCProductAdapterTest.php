@@ -455,10 +455,16 @@ class WCProductAdapterTest extends UnitTest {
 
 		$expected_description = '<h1>Sample product</h1> description with some valid ⏰⌛⊗⊝Ɋ❤😍 and <strong>invalid</strong> unicode chars  and some registered short code like ' .
 								' and  that ' .
-								'will get <i>stripped out</i>, along with an unregistered short code [some-test-short-code id=1] that will remain intact.' .
-								'window.alert("this should be plain text!")h1 {font-size: 2em;}';
+								'will get <i>stripped out</i>, along with an unregistered short code [some-test-short-code id=1] that will remain intact.';
 
-		$this->assertEquals( $expected_description, $adapted_product->getDescription() );
+		// Before WordPress 7.2, wp_kses() kept the text inside <script> and <style> tags. From 7.2 it drops it.
+		$this->assertContains(
+			$adapted_product->getDescription(),
+			[
+				$expected_description . 'window.alert("this should be plain text!")h1 {font-size: 2em;}',
+				$expected_description,
+			]
+		);
 	}
 
 	public function test_description_shortcodes_are_applied() {

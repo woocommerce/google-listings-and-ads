@@ -44,10 +44,8 @@ class SiteVerificationMetaTest extends UnitTest {
 			->with( OptionsInterface::SITE_VERIFICATION )
 			->willReturn( [ 'meta_tag' => self::TEST_META_TAG ] );
 
-		$this->assertStringContainsString(
-			self::TEST_META_TAG,
-			$this->get_wp_head()
-		);
+		// Compare attributes rather than markup: WordPress 7.2 changed how wp_kses() serializes the tag.
+		$this->assertSame( 'abc', $this->get_verification_meta_content( $this->get_wp_head() ) );
 	}
 
 	public function test_meta_tag_not_in_header() {
@@ -55,6 +53,24 @@ class SiteVerificationMetaTest extends UnitTest {
 			'meta name="google-site-verification"',
 			$this->get_wp_head()
 		);
+	}
+
+	/**
+	 * Returns the content attribute of the google-site-verification meta tag in the given HTML.
+	 *
+	 * @param string $html HTML to search.
+	 *
+	 * @return string|null Content attribute value, or null when the tag is missing.
+	 */
+	protected function get_verification_meta_content( string $html ): ?string {
+		$processor = new \WP_HTML_Tag_Processor( $html );
+		while ( $processor->next_tag( 'meta' ) ) {
+			if ( 'google-site-verification' === $processor->get_attribute( 'name' ) ) {
+				return $processor->get_attribute( 'content' );
+			}
+		}
+
+		return null;
 	}
 
 	protected function get_wp_head() {
