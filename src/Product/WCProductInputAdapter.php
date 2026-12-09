@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\AttributeMapping\AttributeMappingHelper;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\CoreMpnUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use DateInterval;
 use WC_DateTime;
@@ -1355,18 +1356,8 @@ class WCProductInputAdapter {
 	 * @since x.x.x
 	 */
 	protected function map_mpn(): void {
-		// Core MPN field was added in WC 11.4.
-		if ( ! method_exists( $this->wc_product, 'get_mpn' ) ) {
-			return;
-		}
-
-		$mpn = $this->wc_product->get_mpn();
-		if ( ! is_scalar( $mpn ) || is_bool( $mpn ) ) {
-			return;
-		}
-
-		$mpn = trim( (string) $mpn );
-		if ( '' !== $mpn ) {
+		$mpn = CoreMpnUtility::get_core_mpn( $this->wc_product );
+		if ( null !== $mpn ) {
 			$this->attributes['mpn'] = $mpn;
 		}
 	}
