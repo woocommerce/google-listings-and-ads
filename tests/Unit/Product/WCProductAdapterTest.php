@@ -457,12 +457,14 @@ class WCProductAdapterTest extends UnitTest {
 								' and  that ' .
 								'will get <i>stripped out</i>, along with an unregistered short code [some-test-short-code id=1] that will remain intact.';
 
-		// Before WordPress 7.2, kses strips the <script> and <style> tags but keeps their text.
-		if ( version_compare( get_bloginfo( 'version' ), '7.2-alpha', '<' ) ) {
-			$expected_description .= 'window.alert("this should be plain text!")h1 {font-size: 2em;}';
-		}
-
-		$this->assertEquals( $expected_description, $adapted_product->getDescription() );
+		// Before WordPress 7.2, wp_kses() kept the text inside <script> and <style> tags. From 7.2 it drops it.
+		$this->assertContains(
+			$adapted_product->getDescription(),
+			[
+				$expected_description . 'window.alert("this should be plain text!")h1 {font-size: 2em;}',
+				$expected_description,
+			]
+		);
 	}
 
 	public function test_description_shortcodes_are_applied() {

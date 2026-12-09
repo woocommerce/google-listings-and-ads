@@ -44,6 +44,7 @@ class SiteVerificationMetaTest extends UnitTest {
 			->with( OptionsInterface::SITE_VERIFICATION )
 			->willReturn( [ 'meta_tag' => self::TEST_META_TAG ] );
 
+		// Compare attributes rather than markup: WordPress 7.2 changed how wp_kses() serializes the tag.
 		$this->assertSame( 'abc', $this->get_verification_meta_content() );
 	}
 
@@ -52,17 +53,12 @@ class SiteVerificationMetaTest extends UnitTest {
 	}
 
 	/**
-	 * Gets the content of the site verification meta tag printed in wp_head.
+	 * Returns the content attribute of the google-site-verification meta tag printed in wp_head.
 	 *
-	 * Parses the markup instead of matching a literal string, because kses
-	 * serializes tags differently across WordPress versions (WordPress 7.2
-	 * reorders the attributes and drops the self-closing slash).
-	 *
-	 * @return string|null The meta tag content, or null if the tag isn't printed.
+	 * @return string|null Content attribute value, or null when the tag is missing.
 	 */
 	protected function get_verification_meta_content(): ?string {
 		$processor = new \WP_HTML_Tag_Processor( $this->get_wp_head() );
-
 		while ( $processor->next_tag( 'meta' ) ) {
 			if ( 'google-site-verification' === $processor->get_attribute( 'name' ) ) {
 				return $processor->get_attribute( 'content' );
