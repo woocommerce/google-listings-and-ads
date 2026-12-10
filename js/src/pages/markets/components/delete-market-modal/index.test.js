@@ -136,7 +136,36 @@ describe( 'DeleteMarketModal', () => {
 		} );
 	} );
 
-	test( 'a failed sync after a successful delete keeps the modal open, shows an error notice, and still invalidates the target audience', async () => {
+	test( 'closes without waiting for syncSettings to finish', async () => {
+		let resolveSync;
+		syncSettingsMock.mockReturnValue(
+			new Promise( ( resolve ) => {
+				resolveSync = resolve;
+			} )
+		);
+
+		const user = userEvent.setup();
+		render(
+			<DeleteMarketModal
+				market={ NON_PRIMARY_MARKET }
+				onRequestClose={ onRequestCloseMock }
+			/>
+		);
+
+		await user.click(
+			screen.getByRole( 'button', { name: 'Delete market' } )
+		);
+
+		await waitFor( () => {
+			expect( syncSettingsMock ).toHaveBeenCalledTimes( 1 );
+		} );
+		expect( onRequestCloseMock ).toHaveBeenCalledTimes( 1 );
+
+		// Lets the shared sync queue move on for the following tests.
+		resolveSync();
+	} );
+
+	test( 'a failed sync after a successful delete still closes the modal, shows an error notice, and invalidates the target audience', async () => {
 		syncSettingsMock.mockRejectedValue( new Error( 'sync failed' ) );
 
 		const user = userEvent.setup();
@@ -147,57 +176,18 @@ describe( 'DeleteMarketModal', () => {
 			/>
 		);
 
-		const deleteButton = screen.getByRole( 'button', {
-			name: 'Delete market',
-		} );
-		await user.click( deleteButton );
+		await user.click(
+			screen.getByRole( 'button', { name: 'Delete market' } )
+		);
 
 		await waitFor( () => {
-			expect( syncSettingsMock ).toHaveBeenCalledTimes( 1 );
+			expect( handleApiError ).toHaveBeenCalledTimes( 1 );
 		} );
-		expect( onRequestCloseMock ).not.toHaveBeenCalled();
-		expect( handleApiError ).toHaveBeenCalledTimes( 1 );
-		// The deletion succeeded, so the target audience changed server-side
-		// and must refresh even though the sync failed.
+		expect( onRequestCloseMock ).toHaveBeenCalledTimes( 1 );
 		expect( invalidateResolutionMock ).toHaveBeenCalledWith(
 			'getTargetAudience',
 			[]
 		);
-		await waitFor( () => {
-			expect( deleteButton ).toBeEnabled();
-		} );
-	} );
-
-	test( 'retrying after a failed sync re-runs only the sync, not the delete', async () => {
-		syncSettingsMock.mockRejectedValueOnce( new Error( 'sync failed' ) );
-
-		const user = userEvent.setup();
-		render(
-			<DeleteMarketModal
-				market={ NON_PRIMARY_MARKET }
-				onRequestClose={ onRequestCloseMock }
-			/>
-		);
-
-		const deleteButton = screen.getByRole( 'button', {
-			name: 'Delete market',
-		} );
-		await user.click( deleteButton );
-
-		await waitFor( () => {
-			expect( deleteButton ).toBeEnabled();
-		} );
-
-		await user.click( deleteButton );
-
-		await waitFor( () => {
-			expect( onRequestCloseMock ).toHaveBeenCalledTimes( 1 );
-		} );
-		expect( deleteMarketMock ).toHaveBeenCalledTimes( 1 );
-		expect( syncSettingsMock ).toHaveBeenCalledTimes( 2 );
-		// The invalidation belongs to the deletion, so it does not repeat on
-		// the retry click.
-		expect( invalidateResolutionMock ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	test( 'disables both buttons while the request is in flight', async () => {

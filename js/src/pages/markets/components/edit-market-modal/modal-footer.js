@@ -25,6 +25,7 @@ const CONTEXT = 'edit_market_modal';
  * Modal footer component for the EditMarketModal.
  * It renders a cancel button and a save button.
  * It also shows a validation error if the form is not valid.
+ * The save button stays disabled until a value differs from what was loaded.
  *
  * @fires gla_cancel_button_clicked when the cancel button is clicked with context of "edit_market_modal"
  * @fires gla_save_button_clicked when the save button is clicked with context of "edit_market_modal"
@@ -33,7 +34,8 @@ const CONTEXT = 'edit_market_modal';
  * @param {Function} props.onCancel Called when the cancel button is clicked.
  */
 const ModalFooter = ( { onCancel } ) => {
-	const { adapter, isValidForm, handleSubmit } = useAdaptiveFormContext();
+	const { adapter, isDirty, isValidForm, handleSubmit } =
+		useAdaptiveFormContext();
 	const { isSaving } = adapter;
 
 	const handleSubmitClick = ( event ) => {
@@ -57,6 +59,9 @@ const ModalFooter = ( { onCancel } ) => {
 			<AppButton
 				variant="primary"
 				onClick={ handleSubmitClick }
+				// Saving resyncs the settings and every product to Google, so
+				// there is no save until a value differs from what was loaded.
+				disabled={ ! isDirty }
 				loading={ isSaving }
 				eventName="gla_save_button_clicked"
 				eventProps={ { context: CONTEXT } }

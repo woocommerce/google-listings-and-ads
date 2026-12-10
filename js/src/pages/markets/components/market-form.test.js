@@ -2,7 +2,7 @@
  * External dependencies
  */
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -112,7 +112,9 @@ describe( 'MarketForm handleSubmit', () => {
 		expect( createMarket ).toHaveBeenCalledWith(
 			expect.objectContaining( { country: 'US' } )
 		);
-		expect( syncSettings ).toHaveBeenCalledTimes( 1 );
+		await waitFor( () => {
+			expect( syncSettings ).toHaveBeenCalledTimes( 1 );
+		} );
 		expect( invalidateResolution ).toHaveBeenCalledWith(
 			'getTargetAudience',
 			[]
@@ -322,7 +324,30 @@ describe( 'MarketForm handleSubmit', () => {
 		expect( createNotice ).not.toHaveBeenCalled();
 	} );
 
-	test( 'does not invalidate getMarkets or call onSubmit when syncSettings fails', async () => {
+	test( 'calls onSubmit without waiting for syncSettings to finish', async () => {
+		let resolveSync;
+		syncSettings.mockReturnValue(
+			new Promise( ( resolve ) => {
+				resolveSync = resolve;
+			} )
+		);
+		const user = userEvent.setup();
+		const onSubmit = jest.fn();
+
+		render( <MarketForm onSubmit={ onSubmit } /> );
+
+		await user.click( screen.getByRole( 'button', { name: 'Submit' } ) );
+
+		await waitFor( () => {
+			expect( syncSettings ).toHaveBeenCalledTimes( 1 );
+		} );
+		expect( onSubmit ).toHaveBeenCalledTimes( 1 );
+
+		// Lets the shared sync queue move on for the following tests.
+		resolveSync();
+	} );
+
+	test( 'still calls onSubmit and shows an error notice when syncSettings fails', async () => {
 		syncSettings.mockRejectedValue( new Error( 'sync failed' ) );
 		const user = userEvent.setup();
 		const onSubmit = jest.fn();
@@ -331,7 +356,26 @@ describe( 'MarketForm handleSubmit', () => {
 
 		await user.click( screen.getByRole( 'button', { name: 'Submit' } ) );
 
-		expect( handleApiError ).toHaveBeenCalledTimes( 1 );
+		expect( onSubmit ).toHaveBeenCalledTimes( 1 );
+		expect( invalidateResolution ).toHaveBeenCalledWith(
+			'getTargetAudience',
+			[]
+		);
+		await waitFor( () => {
+			expect( handleApiError ).toHaveBeenCalledTimes( 1 );
+		} );
+	} );
+
+	test( 'does not sync or call onSubmit when the save fails', async () => {
+		createMarket.mockRejectedValue( new Error( 'save failed' ) );
+		const user = userEvent.setup();
+		const onSubmit = jest.fn();
+
+		render( <MarketForm onSubmit={ onSubmit } /> );
+
+		await user.click( screen.getByRole( 'button', { name: 'Submit' } ) );
+
+		expect( syncSettings ).not.toHaveBeenCalled();
 		expect( invalidateResolution ).not.toHaveBeenCalled();
 		expect( onSubmit ).not.toHaveBeenCalled();
 	} );
