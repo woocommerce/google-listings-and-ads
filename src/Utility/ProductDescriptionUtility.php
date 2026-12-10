@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Utility;
 
+use Throwable;
 use WP_Block;
 
 defined( 'ABSPATH' ) || exit;
@@ -21,7 +22,9 @@ class ProductDescriptionUtility {
 	 * needs the rendered HTML, not the block markup. Product sync runs in the background without a
 	 * global post, so the given post is passed to the blocks as their `postId` and `postType` context.
 	 *
-	 * Content without blocks is returned unchanged.
+	 * Content without blocks is returned unchanged. If a block throws while rendering, the error is
+	 * logged and the original content is used with its block comments removed, so one faulty block
+	 * does not stop the product from syncing.
 	 *
 	 * @since x.x.x
 	 *
@@ -55,6 +58,9 @@ class ProductDescriptionUtility {
 
 		try {
 			$content = do_blocks( $content );
+		} catch ( Throwable $e ) {
+			// Keep the original content. Its block comments are removed below.
+			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
 		} finally {
 			remove_filter( 'render_block_context', $set_context, 10 );
 		}

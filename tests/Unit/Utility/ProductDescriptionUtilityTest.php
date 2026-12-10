@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Utility;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ProductDescriptionUtility;
+use RuntimeException;
 use WP_Block_Type_Registry;
 
 /**
@@ -17,6 +18,8 @@ class ProductDescriptionUtilityTest extends UnitTest {
 	protected const CONTEXT_BLOCK = 'gla-test/context-probe';
 
 	protected const RAW_MARKUP_BLOCK = 'gla-test/raw-markup';
+
+	protected const THROWING_BLOCK = 'gla-test/throws';
 
 	/** @var int $post_id */
 	protected $post_id;
@@ -47,13 +50,22 @@ class ProductDescriptionUtilityTest extends UnitTest {
 				},
 			]
 		);
+
+		register_block_type(
+			self::THROWING_BLOCK,
+			[
+				'render_callback' => static function () {
+					throw new RuntimeException( 'Block render failed.' );
+				},
+			]
+		);
 	}
 
 	/**
 	 * Runs after each test is executed.
 	 */
 	public function tearDown(): void {
-		foreach ( [ self::CONTEXT_BLOCK, self::RAW_MARKUP_BLOCK ] as $block_name ) {
+		foreach ( [ self::CONTEXT_BLOCK, self::RAW_MARKUP_BLOCK, self::THROWING_BLOCK ] as $block_name ) {
 			if ( WP_Block_Type_Registry::get_instance()->is_registered( $block_name ) ) {
 				unregister_block_type( $block_name );
 			}
@@ -178,5 +190,25 @@ class ProductDescriptionUtilityTest extends UnitTest {
 
 	public function test_leftover_block_delimiters_are_removed() {
 		$this->assertSame( '<p>Text</p>', ProductDescriptionUtility::render_blocks( '<!-- wp:gla-test/raw-markup /-->', $this->post_id ) );
+	}
+
+	public function test_block_that_throws_falls_back_to_original_content() {
+		$exceptions = [];
+		$log        = static function ( $exception ) use ( &$exceptions ) {
+			$exceptions[] = $exception;
+		};
+		add_action( 'woocommerce_gla_exception', $log );
+
+		$before  = has_filter( 'render_block_context' );
+		$content = '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph --><!-- wp:gla-test/throws /-->';
+
+		$rendered = ProductDescriptionUtility::render_blocks( $content, $this->post_id );
+
+		remove_action( 'woocommerce_gla_exception', $log );
+
+		$this->assertSame( '<p>Before</p>', $rendered );
+		$this->assertCount( 1, $exceptions );
+		$this->assertInstanceOf( RuntimeException::class, $exceptions[0] );
+		$this->assertSame( $before, has_filter( 'render_block_context' ) );
 	}
 }
