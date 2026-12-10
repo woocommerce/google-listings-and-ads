@@ -220,7 +220,7 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	 * would let that refresh write back the pre-disconnect result as fresh.
 	 * Evaluators that keep their own cached data clear it too.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @return void
 	 */

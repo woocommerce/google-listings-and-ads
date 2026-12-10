@@ -16,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
  * arguments would fail the same way. The job marks the action as failed without
  * rescheduling it.
  *
- * @since x.x.x
+ * @since 3.12.0
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Jobs
  */

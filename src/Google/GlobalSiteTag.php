@@ -435,7 +435,7 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 		 *
 		 * Return false to load a separate copy of gtag.js for Google Ads.
 		 *
-		 * @since x.x.x
+		 * @since 3.13.0
 		 *
 		 * @param bool $reuse Whether to reuse Site Kit's gtag.js. Default true.
 		 */

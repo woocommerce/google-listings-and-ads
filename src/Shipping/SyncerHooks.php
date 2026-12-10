@@ -27,7 +27,7 @@ class SyncerHooks implements Service, Registerable {
 	 * WooCommerce options that decide which countries the store sells and ships to. They decide which countries use
 	 * the "Rest of the World" shipping zone, so a change to them can change the synced shipping settings.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	protected const SHIPPING_LOCATION_OPTIONS = [
 		'woocommerce_allowed_countries',

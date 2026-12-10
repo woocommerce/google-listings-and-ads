@@ -94,7 +94,7 @@ class ProductStatus {
 	 * with the same semantics as get_aggregated_reporting_context_status(). A destination status that
 	 * names no reporting context is included.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param string[] $reporting_contexts Reporting contexts to include, e.g. SHOPPING_ADS.
 	 *
