@@ -3,8 +3,11 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Utility;
 
+use Exception;
 use Throwable;
 use WP_Block;
+use WP_Block_Type;
+use WP_Block_Type_Registry;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -23,8 +26,9 @@ class ProductDescriptionUtility {
 	 * global post, so the given post is passed to the blocks as their `postId` and `postType` context.
 	 *
 	 * Content without blocks is returned unchanged. If a block throws while rendering, the error is
-	 * logged and the original content is used with its block comments removed, so one faulty block
-	 * does not stop the product from syncing.
+	 * logged and that block renders as empty, so one faulty block does not stop the product from
+	 * syncing. If rendering fails outside a block's render callback, the original content is used
+	 * with its block comments removed.
 	 *
 	 * @since x.x.x
 	 *
@@ -54,15 +58,20 @@ class ProductDescriptionUtility {
 			return $context;
 		};
 
-		add_filter( 'render_block_context', $set_context, 10, 3 );
+		// Priority 0 runs before the core and WooCommerce context filters, so a block that selects its
+		// own post, such as a Single Product block or a query loop, overrides this default.
+		add_filter( 'render_block_context', $set_context, 0, 3 );
+
+		$restore_render_callbacks = self::guard_render_callbacks();
 
 		try {
 			$content = do_blocks( $content );
-		} catch ( Throwable $e ) {
+		} catch ( Throwable $failure ) {
 			// Keep the original content. Its block comments are removed below.
-			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
+			self::report_failure( $failure );
 		} finally {
-			remove_filter( 'render_block_context', $set_context, 10 );
+			$restore_render_callbacks();
+			remove_filter( 'render_block_context', $set_context, 0 );
 		}
 
 		// Remove script and style elements with their contents, as wp_strip_all_tags() does.
@@ -72,5 +81,64 @@ class ProductDescriptionUtility {
 		$content = preg_replace( '@<!--\s*/?wp:.*?-->@s', '', $content ) ?? $content;
 
 		return trim( $content );
+	}
+
+	/**
+	 * Wrap the render callback of each registered block, so a block that throws renders as empty.
+	 *
+	 * The synced pattern block is not wrapped. A failure inside a pattern is caught by the inner block's
+	 * own wrapper, so the pattern block still finishes and clears its recursion guard. Without that, later
+	 * renders of the same pattern in the request would return empty content.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return callable Restores the original render callbacks.
+	 */
+	private static function guard_render_callbacks(): callable {
+		$originals = [];
+
+		foreach ( WP_Block_Type_Registry::get_instance()->get_all_registered() as $block_type ) {
+			if ( ! $block_type instanceof WP_Block_Type || 'core/block' === $block_type->name || ! is_callable( $block_type->render_callback ) ) {
+				continue;
+			}
+
+			$callback    = $block_type->render_callback;
+			$originals[] = [ $block_type, $callback ];
+
+			$block_type->render_callback = static function ( ...$args ) use ( $callback ) {
+				try {
+					return call_user_func_array( $callback, $args );
+				} catch ( Throwable $failure ) {
+					self::report_failure( $failure );
+					return '';
+				}
+			};
+		}
+
+		return static function () use ( $originals ): void {
+			foreach ( $originals as [ $block_type, $callback ] ) {
+				$block_type->render_callback = $callback;
+			}
+		};
+	}
+
+	/**
+	 * Log a failure that happened while rendering blocks.
+	 *
+	 * Callbacks on the exception action may expect an Exception, so any other Throwable is reported
+	 * by its message through the error action.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param Throwable $failure The failure to log.
+	 */
+	private static function report_failure( Throwable $failure ): void {
+		$method = self::class . '::render_blocks';
+
+		if ( $failure instanceof Exception ) {
+			do_action( 'woocommerce_gla_exception', $failure, $method );
+		} else {
+			do_action( 'woocommerce_gla_error', $failure->getMessage(), $method );
+		}
 	}
 }

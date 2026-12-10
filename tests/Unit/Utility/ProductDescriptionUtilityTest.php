@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Utility;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ProductDescriptionUtility;
+use Error;
 use RuntimeException;
 use WP_Block_Type_Registry;
 
@@ -20,6 +21,14 @@ class ProductDescriptionUtilityTest extends UnitTest {
 	protected const RAW_MARKUP_BLOCK = 'gla-test/raw-markup';
 
 	protected const THROWING_BLOCK = 'gla-test/throws';
+
+	protected const ERROR_BLOCK = 'gla-test/errors';
+
+	/** @var array $logged_exceptions Exceptions sent to the exception action. */
+	protected $logged_exceptions = [];
+
+	/** @var array $logged_errors Messages sent to the error action. */
+	protected $logged_errors = [];
 
 	/** @var int $post_id */
 	protected $post_id;
@@ -59,19 +68,54 @@ class ProductDescriptionUtilityTest extends UnitTest {
 				},
 			]
 		);
+
+		register_block_type(
+			self::ERROR_BLOCK,
+			[
+				'render_callback' => static function () {
+					throw new Error( 'Block render error.' );
+				},
+			]
+		);
+
+		$this->logged_exceptions = [];
+		$this->logged_errors     = [];
+		add_action( 'woocommerce_gla_exception', [ $this, 'log_exception' ] );
+		add_action( 'woocommerce_gla_error', [ $this, 'log_error' ] );
 	}
 
 	/**
 	 * Runs after each test is executed.
 	 */
 	public function tearDown(): void {
-		foreach ( [ self::CONTEXT_BLOCK, self::RAW_MARKUP_BLOCK, self::THROWING_BLOCK ] as $block_name ) {
+		remove_action( 'woocommerce_gla_exception', [ $this, 'log_exception' ] );
+		remove_action( 'woocommerce_gla_error', [ $this, 'log_error' ] );
+
+		foreach ( [ self::CONTEXT_BLOCK, self::RAW_MARKUP_BLOCK, self::THROWING_BLOCK, self::ERROR_BLOCK ] as $block_name ) {
 			if ( WP_Block_Type_Registry::get_instance()->is_registered( $block_name ) ) {
 				unregister_block_type( $block_name );
 			}
 		}
 
 		parent::tearDown();
+	}
+
+	/**
+	 * Records an exception sent to the exception action.
+	 *
+	 * @param mixed $exception The logged exception.
+	 */
+	public function log_exception( $exception ): void {
+		$this->logged_exceptions[] = $exception;
+	}
+
+	/**
+	 * Records a message sent to the error action.
+	 *
+	 * @param mixed $message The logged message.
+	 */
+	public function log_error( $message ): void {
+		$this->logged_errors[] = $message;
 	}
 
 	/**
@@ -192,23 +236,86 @@ class ProductDescriptionUtilityTest extends UnitTest {
 		$this->assertSame( '<p>Text</p>', ProductDescriptionUtility::render_blocks( '<!-- wp:gla-test/raw-markup /-->', $this->post_id ) );
 	}
 
-	public function test_block_that_throws_falls_back_to_original_content() {
-		$exceptions = [];
-		$log        = static function ( $exception ) use ( &$exceptions ) {
-			$exceptions[] = $exception;
-		};
-		add_action( 'woocommerce_gla_exception', $log );
-
-		$before  = has_filter( 'render_block_context' );
-		$content = '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph --><!-- wp:gla-test/throws /-->';
+	public function test_block_that_throws_renders_empty_and_is_logged() {
+		$callback = WP_Block_Type_Registry::get_instance()->get_registered( self::THROWING_BLOCK )->render_callback;
+		$before   = has_filter( 'render_block_context' );
+		$content  = '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph --><!-- wp:gla-test/throws /-->';
 
 		$rendered = ProductDescriptionUtility::render_blocks( $content, $this->post_id );
 
-		remove_action( 'woocommerce_gla_exception', $log );
+		$this->assertMatchesRegularExpression( '@^<p[^>]*>Before</p>$@', $rendered );
+		$this->assertCount( 1, $this->logged_exceptions );
+		$this->assertInstanceOf( RuntimeException::class, $this->logged_exceptions[0] );
+		$this->assertSame( [], $this->logged_errors );
+		$this->assertSame( $before, has_filter( 'render_block_context' ) );
+		$this->assertSame( $callback, WP_Block_Type_Registry::get_instance()->get_registered( self::THROWING_BLOCK )->render_callback );
+	}
+
+	public function test_block_error_is_reported_through_error_action() {
+		$rendered = ProductDescriptionUtility::render_blocks( '<!-- wp:gla-test/errors /-->', $this->post_id );
+
+		$this->assertSame( '', $rendered );
+		$this->assertSame( [], $this->logged_exceptions );
+		$this->assertSame( [ 'Block render error.' ], $this->logged_errors );
+	}
+
+	public function test_synced_pattern_renders_again_after_inner_block_throws() {
+		$pattern_id = $this->create_pattern( '<!-- wp:paragraph --><p>Pattern text</p><!-- /wp:paragraph --><!-- wp:gla-test/throws /-->' );
+		$content    = sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id );
+
+		ProductDescriptionUtility::render_blocks( $content, $this->post_id );
+		$second = ProductDescriptionUtility::render_blocks( $content, $this->post_id );
+
+		$this->assertStringContainsString( 'Pattern text', $second );
+		$this->assertCount( 2, $this->logged_exceptions );
+	}
+
+	public function test_failure_outside_a_render_callback_falls_back_to_original_content() {
+		$throw = static function () {
+			throw new RuntimeException( 'Filter failed.' );
+		};
+		add_filter( 'render_block', $throw );
+
+		$rendered = ProductDescriptionUtility::render_blocks( '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->', $this->post_id );
+
+		remove_filter( 'render_block', $throw );
 
 		$this->assertSame( '<p>Before</p>', $rendered );
-		$this->assertCount( 1, $exceptions );
-		$this->assertInstanceOf( RuntimeException::class, $exceptions[0] );
-		$this->assertSame( $before, has_filter( 'render_block_context' ) );
+		$this->assertCount( 1, $this->logged_exceptions );
+	}
+
+	/**
+	 * @dataProvider context_override_priorities
+	 *
+	 * @param int $priority Priority of the filter that selects another post.
+	 */
+	public function test_block_selected_post_context_is_kept( int $priority ) {
+		$selected_id = self::factory()->post->create( [ 'post_type' => 'product' ] );
+		$select      = static function ( $context, $parsed_block ) {
+			if ( isset( $parsed_block['attrs']['selectedId'] ) ) {
+				$context['postId']   = $parsed_block['attrs']['selectedId'];
+				$context['postType'] = 'product';
+			}
+			return $context;
+		};
+		add_filter( 'render_block_context', $select, $priority, 2 );
+
+		$rendered = ProductDescriptionUtility::render_blocks( sprintf( '<!-- wp:gla-test/context-probe {"selectedId":%d} /-->', $selected_id ), $this->post_id );
+
+		remove_filter( 'render_block_context', $select, $priority );
+
+		$this->assertSame( sprintf( '<p>%d|product</p>', $selected_id ), $rendered );
+	}
+
+	/**
+	 * Priorities used by core's query loop (1) and WooCommerce's Single Product block (10).
+	 *
+	 * @return array
+	 */
+	public function context_override_priorities(): array {
+		return [
+			'query loop'     => [ 1 ],
+			'single product' => [ 10 ],
+		];
 	}
 }
