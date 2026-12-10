@@ -1,8 +1,8 @@
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
 /**
- * @typedef {import('~/data/types.js').GoogleSearchConsoleOverviewReport} GoogleSearchConsoleOverviewReport
- * @typedef {GoogleSearchConsoleOverviewReport['intervals']} OverviewIntervals
+ * @typedef {import('~/data/types.js').GoogleSearchConsoleOverviewInterval} GoogleSearchConsoleOverviewInterval
+ * @typedef {Array<GoogleSearchConsoleOverviewInterval>} OverviewIntervals
  */
 
 /**
