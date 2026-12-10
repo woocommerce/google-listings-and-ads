@@ -47,6 +47,8 @@ import {
 	fetchTargetAudience,
 	fetchMCSetup,
 	fetchYouTubeAccount,
+	fetchGoogleBusinessProfileAccount,
+	fetchGoogleBusinessProfileLocations,
 	fetchGoogleTagManagerAccount,
 	fetchExistingGoogleTagManagerAccounts,
 	fetchGoogleTagManagerContainers,
@@ -988,6 +990,21 @@ export function* getExistingGoogleTagManagerAccounts() {
 getExistingGoogleTagManagerAccounts.shouldInvalidate = ( action ) => {
 	return (
 		action.type === TYPES.DISCONNECT_ACCOUNTS_GOOGLE_TAG_MANAGER &&
+		action.invalidateRelatedState
+	);
+};
+
+export function* getGoogleBusinessProfileAccount() {
+	yield fetchGoogleBusinessProfileAccount();
+}
+
+export function* getGoogleBusinessProfileLocations() {
+	yield fetchGoogleBusinessProfileLocations();
+}
+
+getGoogleBusinessProfileLocations.shouldInvalidate = ( action ) => {
+	return (
+		action.type === TYPES.DISCONNECT_ACCOUNTS_GOOGLE_BUSINESS_PROFILE &&
 		action.invalidateRelatedState
 	);
 };

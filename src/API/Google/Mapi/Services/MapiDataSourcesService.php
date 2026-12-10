@@ -653,7 +653,7 @@ class MapiDataSourcesService implements OptionsAwareInterface, TransientsAwareIn
 	 * Return the cached product data source for a (contentLanguage, feedLabel) pair, if one is
 	 * cached. Reads the option cache only: no API call, no verification, and nothing is created.
 	 *
-	 * @since n.e.x.t
+	 * @since 3.12.0
 	 *
 	 * @param string $content_language Language code.
 	 * @param string $feed_label       Feed label.
@@ -705,7 +705,7 @@ class MapiDataSourcesService implements OptionsAwareInterface, TransientsAwareIn
 	 * against the account again. For manual diagnostics that must reflect the account's current
 	 * state, not a check up to VERIFY_TTL old. Cached names are kept.
 	 *
-	 * @since n.e.x.t
+	 * @since 3.11.0
 	 */
 	public function clear_verifications(): void {
 		$this->verified_data_sources = [];

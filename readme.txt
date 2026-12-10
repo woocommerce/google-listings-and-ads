@@ -2,10 +2,10 @@
 Contributors: automattic, google, woocommerce
 Tags: woocommerce, google, product feed, ads, listings
 Requires at least: 6.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Requires PHP Architecture: 64 Bits
-Stable tag: 3.12.0
+Stable tag: 3.13.0
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -140,6 +140,11 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 
 == Changelog ==
 
+= 3.13.0 - 2026-12-09 =
+* Add - Connect a Google Business Profile location and share posts directly to it from the post editor, with background sync, failure recovery, and WPML support.
+* Fix - Admin screens freezing when product queries ignore the offset, by stopping the physical product check when a batch brings no new products.
+* Fix - Avoid loading the Google tag (gtag.js) a second time when Site Kit by Google already loads it.
+
 = 3.12.0 - 2026-12-08 =
 * Add - Connect Google Search Console and see organic Google Search performance in a new Organic search tab under Reports, with an overview and top search queries, product pages and store pages.
 * Add - Connect Google Tag Manager, create or select a container from the plugin, and add its snippet to the storefront with `view_item`, `add_to_cart` and `purchase` events in the data layer. When the container already tracks the same Google Ads conversion, the plugin's own conversion tag turns off automatically.
@@ -167,26 +172,5 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 
 = 3.11.1 - 2026-12-03 =
 * Fix - Security improvements.
-
-= 3.11.0 - 2026-11-25 =
-* Add - Generate and edit PMax campaign images with GenAI using free-text prompt.
-* Add - Ask eligible merchants for feedback on the Google Ads sign-up offer through Marketing notifications.
-* Tweak - Remove the temporary Merchant API migration notice.
-* Fix - Prevent the daily expiring products resubmission from stalling for hours on large catalogs.
-* Fix - Apply WP Consent API consent updates when Google Analytics for WooCommerce is active but not tracking.
-* Fix - Count handling time and business days in the Google Customer Reviews estimated delivery date.
-* Fix - Fatal error when another plugin loads a newer version of Symfony Validator.
-* Fix - Get Started page crash when the store's default country cannot be loaded.
-* Fix - Cap Ads image downloads and request sizes.
-* Fix - Product sync pausing for 12 hours on WPML stores after a request in a non-default language.
-* Fix - Products in secondary markets with a fixed exchange rate are no longer skipped with "[price] This value should not be null" when WPML cannot convert the price.
-* Fix - Reduce Merchant Center data source checks during product sync, so busy stores no longer reach the daily Merchant API quota.
-* Fix - Refresh notification results in the background so admin pages load faster.
-* Fix - Retry product re-sync migrations that couldn't be scheduled during a plugin update because the store wasn't ready to sync.
-* Fix - Saving an asset group no longer fails when the same logo is re-uploaded on a campaign with Brand Guidelines enabled.
-* Fix - Schedule product updates from one request in batches, instead of one background job per product.
-* Fix - Store YouTube conversion report exports in protected folders.
-* Fix - Delete YouTube conversion report CSVs left in the uploads export folder on update. Sites that keep these files with `woocommerce_gla_youtube_orders_csv_delete_on_complete` will have the existing ones removed.
-* Dev - Opt-in `woocommerce_gla_product_update_batch_window` filter that groups product updates from separate requests into fewer sync jobs.
 
 [See changelog for all versions](https://raw.githubusercontent.com/woocommerce/google-listings-and-ads/trunk/changelog.txt).

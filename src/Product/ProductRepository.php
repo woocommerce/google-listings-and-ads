@@ -455,7 +455,7 @@ class ProductRepository implements Service {
 	 * Uses keyset pagination, like find_expiring_product_ids(): a product drops out of the
 	 * results once it syncs and its errors are cleared, so an offset would skip products.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param int $from_id The lowest product ID to include.
 	 * @param int $limit   Maximum number of results to retrieve or -1 for unlimited.

@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tracking;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Ads\AdsService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\LocationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Ads;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\BillingSetupStatus;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantMetrics;
@@ -32,6 +33,7 @@ use Throwable;
  * ContainerAware used to access:
  * - Ads
  * - AdsService
+ * - LocationService
  * - MarketService
  * - MerchantCenterService
  * - MerchantMetrics
@@ -105,6 +107,8 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 		/** @var MarketService $market_service */
 		$market_service = $this->container->get( MarketService::class );
 		$market_counts  = $market_service->get_non_default_locale_market_counts();
+		/** @var LocationService $business_profile_location_service */
+		$business_profile_location_service = $this->container->get( LocationService::class );
 		/** @var ProductImageSizeAudit $image_size_audit */
 		$image_size_audit = $this->container->get( ProductImageSizeAudit::class );
 
@@ -132,6 +136,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 			'search_console_connected'            => $this->get_search_console_connected_value( $search_console_connection ),
 			'reviews_collection'                  => ! empty( $gcr_settings['gcr_collect_reviews_after_purchase'] ) ? 'yes' : 'no',
 			'reviews_badge_widget'                => ! empty( $gcr_settings['gcr_badge_widget_enabled'] ) ? 'yes' : 'no',
+			'google_business_profile_connected'   => null !== $business_profile_location_service->get_selected_location() ? 'yes' : 'no',
 			'multilingual_markets'                => $market_counts['multilingual'],
 			'multicurrency_markets'               => $market_counts['multicurrency'],
 		];
@@ -188,7 +193,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	 * Each key is validated on its own, so a summary saved before these keys existed, or one with a
 	 * single invalid key, still sends every other key. A missing or invalid key is sent as null.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param bool $is_connected Whether Merchant Center is connected.
 	 *
@@ -218,7 +223,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	/**
 	 * Check that a saved feed issue detail has the shape the snapshot sends.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param string $field Snapshot field name.
 	 * @param mixed  $value Saved value.
@@ -263,7 +268,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	 *
 	 * PHP stores a numeric code as an int key, so keys are checked as strings.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param mixed    $value          The map to check.
 	 * @param callable $is_valid_value Returns whether one of the map's values is valid.
@@ -287,7 +292,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	/**
 	 * Check that a value is a non-negative int.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param mixed $value
 	 *
@@ -300,7 +305,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	/**
 	 * Get the number of Ads campaigns that are currently serving.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param MerchantMetrics $merchant_metrics
 	 *
@@ -322,7 +327,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	 * unknown when the Ads API request fails, and that value is cached like any other status. Only an
 	 * error thrown while reading is sent as unknown without being cached.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @return string|null A BillingSetupStatus label or unknown, or null when Google or Ads isn't connected.
 	 */
@@ -360,7 +365,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	/**
 	 * Get whether the Merchant Center account is a sub-account of Woo's manager account.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param bool $is_connected Whether Merchant Center is connected.
 	 *

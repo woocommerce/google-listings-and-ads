@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit;
  * clear_cached_result() when a Google account is disconnected, so the next evaluation starts
  * from current data.
  *
- * @since x.x.x
+ * @since 3.12.0
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Notification
  */

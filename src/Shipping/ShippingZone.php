@@ -51,7 +51,7 @@ class ShippingZone implements Service {
 	 *
 	 * @var bool[]|null Array keys are country codes.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	protected $covered_countries = null;
 
@@ -61,14 +61,14 @@ class ShippingZone implements Service {
 	 *
 	 * @var bool
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	protected $has_catch_all_zone = false;
 
 	/**
 	 * @var ShippingRate[]|null Shipping rates of the "Rest of the World" zone, or null if not parsed yet.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	protected $rest_of_world_rates = null;
 
@@ -132,7 +132,7 @@ class ShippingZone implements Service {
 	 *
 	 * @return bool
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	public function has_rest_of_world_rates(): bool {
 		$this->parse_shipping_zones();
@@ -238,7 +238,7 @@ class ShippingZone implements Service {
 	 * @return string[]|null The country codes, or null if the zone has no country, continent or state locations and
 	 *                       can therefore match any country.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	protected function get_zone_countries( WC_Shipping_Zone $zone ): ?array {
 		$countries         = [];
@@ -280,7 +280,7 @@ class ShippingZone implements Service {
 	 *
 	 * @return LocationRate[][] Array of location rates keyed by a location key.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	protected function get_country_location_rates( string $country_code ): array {
 		if ( ! empty( $this->location_rates[ $country_code ] ) ) {
@@ -317,7 +317,7 @@ class ShippingZone implements Service {
 	 *
 	 * @return bool
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	protected function can_use_rest_of_world( string $country_code ): bool {
 		if ( ! $this->is_rest_of_world_predictable() ) {
@@ -337,7 +337,7 @@ class ShippingZone implements Service {
 	 *
 	 * @return bool
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	protected function is_rest_of_world_reachable(): bool {
 		if ( ! $this->is_rest_of_world_predictable() ) {
@@ -368,7 +368,7 @@ class ShippingZone implements Service {
 	 *
 	 * @return bool
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	protected function is_rest_of_world_predictable(): bool {
 		return null !== $this->covered_countries
@@ -382,7 +382,7 @@ class ShippingZone implements Service {
 	 *
 	 * @return ShippingRate[]
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	protected function get_rest_of_world_rates(): array {
 		if ( null === $this->rest_of_world_rates ) {

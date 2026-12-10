@@ -176,7 +176,7 @@ abstract class AbstractCyoSurveyEvaluator implements SiteScopedNotificationEvalu
 	/**
 	 * Delete the cached spend status, so it is looked up again for the current Ads account.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @return void
 	 */
