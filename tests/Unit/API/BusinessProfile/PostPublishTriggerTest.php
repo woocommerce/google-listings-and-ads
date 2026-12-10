@@ -796,6 +796,339 @@ class PostPublishTriggerTest extends UnitTest {
 	}
 
 	/**
+	 * A fresh mock with a stored result and last outcome, for the unpublish tests -- see
+	 * mock_local_post_service_that_should_unshare() for why a fresh mock is needed.
+	 *
+	 * @param array      $stored_result The stored result `get_stored_result()` returns.
+	 * @param array|null $last_outcome  The outcome `get_sync_outcome()` returns.
+	 *
+	 * @return MockObject|LocalPostService
+	 */
+	private function mock_local_post_service_with_stored_result( array $stored_result, ?array $last_outcome = null ) {
+		$local_post_service = $this->createMock( LocalPostService::class );
+		$local_post_service->method( 'get_stored_result' )->willReturn( $stored_result );
+		$local_post_service->method( 'get_sync_outcome' )->willReturn( $last_outcome );
+
+		return $local_post_service;
+	}
+
+	/**
+	 * Use a trigger whose service reports a complete stored result -- a post that's live on
+	 * Google -- and the given last outcome.
+	 *
+	 * @param array|null $last_outcome
+	 */
+	private function use_trigger_for_a_post_live_on_google( ?array $last_outcome = null ): void {
+		$this->local_post_service = $this->mock_local_post_service_with_stored_result( $this->complete_result(), $last_outcome );
+		$this->trigger            = new PostPublishTrigger( $this->local_post_service, $this->job_repository );
+	}
+
+	/**
+	 * @return array
+	 */
+	private function complete_result(): array {
+		return [
+			'account_id'     => '111',
+			'location_id'    => '222',
+			'google_post_id' => '333',
+		];
+	}
+
+	/**
+	 * @dataProvider data_provider_statuses_that_are_not_public
+	 *
+	 * @param string $status
+	 */
+	public function test_schedules_removal_when_a_post_live_on_google_is_unpublished( string $status ) {
+		$this->use_trigger_for_a_post_live_on_google();
+
+		$post = $this->create_post_with_status( $status, [ 'post_type' => 'post' ] );
+		update_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true );
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->local_post_service->expects( $this->once() )
+			->method( 'set_sync_outcome' )
+			->with( $post->ID, SyncOutcome::UNSHARE_QUEUED );
+		$this->delete_local_post_job->expects( $this->once() )->method( 'schedule' )->with( [ $post->ID, $this->complete_result() ] );
+		$this->send_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function data_provider_statuses_that_are_not_public(): array {
+		return [
+			'draft'              => [ 'draft' ],
+			'pending'            => [ 'pending' ],
+			'private'            => [ 'private' ],
+			'future (scheduled)' => [ 'future' ],
+		];
+	}
+
+	/**
+	 * Publishing the post again mustn't share it until the merchant switches sharing back on.
+	 */
+	public function test_switches_sharing_off_when_a_post_live_on_google_is_unpublished() {
+		$this->use_trigger_for_a_post_live_on_google();
+
+		$post = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+		update_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true );
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+
+		$this->assertFalse( (bool) get_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true ) );
+	}
+
+	/**
+	 * PostDeleteTrigger schedules a trashed post's removal itself.
+	 */
+	public function test_does_not_schedule_removal_when_a_post_live_on_google_is_trashed() {
+		$this->use_trigger_for_a_post_live_on_google();
+
+		$post = $this->create_post_with_status( 'trash', [ 'post_type' => 'post' ] );
+		update_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true );
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->local_post_service->expects( $this->never() )->method( 'set_sync_outcome' );
+		$this->delete_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+
+		$this->assertTrue( (bool) get_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true ) );
+	}
+
+	public function test_does_not_schedule_removal_when_a_post_never_shared_is_unpublished() {
+		$this->local_post_service = $this->mock_local_post_service_with_stored_result( [] );
+		$this->trigger            = new PostPublishTrigger( $this->local_post_service, $this->job_repository );
+
+		$post = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+		update_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true );
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->local_post_service->expects( $this->never() )->method( 'set_sync_outcome' );
+		$this->delete_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+
+		$this->assertTrue( (bool) get_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true ) );
+	}
+
+	public function test_does_not_schedule_removal_for_an_unpublished_post_of_an_unsupported_post_type() {
+		$this->use_trigger_for_a_post_live_on_google();
+
+		$post = $this->create_post_with_status( 'draft', [ 'post_type' => 'page' ] );
+		update_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true );
+		$post_before = $this->create_post_with_status( 'publish', [ 'post_type' => 'page' ] );
+
+		$this->delete_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+
+		$this->assertTrue( (bool) get_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true ) );
+	}
+
+	/**
+	 * Saving a draft whose removal is pending or failed retries the removal, the way the failure
+	 * message tells the merchant to, but keeps the sharing toggle as the merchant left it.
+	 *
+	 * @dataProvider data_provider_unshare_outcomes
+	 *
+	 * @param string $outcome
+	 */
+	public function test_saving_an_unpublished_post_retries_its_pending_or_failed_removal( string $outcome ) {
+		$this->use_trigger_for_a_post_live_on_google(
+			[
+				'outcome' => $outcome,
+				'message' => '',
+			]
+		);
+
+		$post = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+		update_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true );
+		$post_before = $this->create_post_with_status( 'draft' );
+
+		$this->local_post_service->expects( $this->once() )
+			->method( 'set_sync_outcome' )
+			->with( $post->ID, SyncOutcome::UNSHARE_QUEUED );
+		$this->delete_local_post_job->expects( $this->once() )->method( 'schedule' )->with( [ $post->ID, $this->complete_result() ] );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+
+		$this->assertTrue( (bool) get_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true ) );
+	}
+
+	/**
+	 * A post restored from the trash comes back as a draft with its last outcome cleared, even
+	 * when its removal failed and it's still on Google -- restoring it must not remove it again.
+	 */
+	public function test_does_not_schedule_removal_for_a_draft_saved_without_a_pending_removal() {
+		$this->use_trigger_for_a_post_live_on_google();
+
+		$post = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+		update_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true );
+		$post_before = $this->create_post_with_status( 'trash' );
+
+		$this->local_post_service->expects( $this->never() )->method( 'set_sync_outcome' );
+		$this->delete_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+
+		$this->assertTrue( (bool) get_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true ) );
+	}
+
+	public function test_does_not_schedule_removal_for_a_draft_inserted_without_an_earlier_version() {
+		$this->use_trigger_for_a_post_live_on_google();
+
+		$post = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+
+		$this->delete_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, false, null );
+	}
+
+	/**
+	 * A failed send isn't a removal: saving the draft clears it, as before, and removes nothing.
+	 */
+	public function test_does_not_schedule_removal_for_a_draft_saved_after_a_failed_send() {
+		$this->use_trigger_for_a_post_live_on_google(
+			[
+				'outcome' => SyncOutcome::REQUEST_FAILURE,
+				'message' => '',
+			]
+		);
+
+		$post        = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+		$post_before = $this->create_post_with_status( 'draft' );
+
+		$this->delete_local_post_job->expects( $this->never() )->method( 'schedule' );
+		$this->local_post_service->expects( $this->once() )->method( 'clear_sync_outcome' )->with( $post->ID );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+	}
+
+	public function test_does_not_schedule_removal_of_an_unpublished_post_during_the_block_editors_follow_up_meta_box_save() {
+		$this->use_trigger_for_a_post_live_on_google();
+
+		$post = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+		update_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true );
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->delete_local_post_job->expects( $this->never() )->method( 'schedule' );
+
+		$_GET['meta-box-loader'] = '1';
+		try {
+			$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+		} finally {
+			unset( $_GET['meta-box-loader'] );
+		}
+
+		$this->assertTrue( (bool) get_post_meta( $post->ID, PostShareControl::SHARE_META_KEY, true ) );
+	}
+
+	public function test_schedules_removal_of_an_unpublished_post_only_once_even_when_the_hook_fires_more_than_once() {
+		$this->use_trigger_for_a_post_live_on_google();
+
+		$post        = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->delete_local_post_job->expects( $this->once() )->method( 'schedule' );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+	}
+
+	/**
+	 * WP-CLI or another plugin can publish a post and unpublish it again within one request --
+	 * the publish's own guard mustn't stop the removal from being scheduled.
+	 */
+	public function test_schedules_removal_of_a_post_unpublished_in_the_same_request_it_was_published_in() {
+		// The publish genuinely schedules a send, so it takes the publish's own per-request guard.
+		$this->local_post_service = $this->createMock( LocalPostService::class );
+		$this->local_post_service->method( 'is_shareable' )->willReturn( true );
+		$this->local_post_service->method( 'get_share_status' )->willReturn(
+			[
+				'is_shared'  => false,
+				'search_url' => '',
+			]
+		);
+		$this->local_post_service->method( 'get_stored_result' )->willReturn( $this->complete_result() );
+		$this->trigger = new PostPublishTrigger( $this->local_post_service, $this->job_repository );
+
+		$published = $this->create_post_with_status( 'publish', [ 'post_type' => 'post' ] );
+		update_post_meta( $published->ID, PostShareControl::SHARE_META_KEY, true );
+
+		$this->send_local_post_job->expects( $this->once() )->method( 'schedule' );
+		$this->trigger->publish_to_business_profile( $published->ID, $published, true, $this->create_post_with_status( 'draft' ) );
+
+		$this->delete_local_post_job->expects( $this->once() )->method( 'schedule' )->with( [ $published->ID, $this->complete_result() ] );
+
+		$unpublished              = clone $published;
+		$unpublished->post_status = 'draft';
+		$this->trigger->publish_to_business_profile( $published->ID, $unpublished, true, $published );
+	}
+
+	public function test_does_not_propagate_an_exception_from_scheduling_an_unpublished_posts_removal_and_reports_it() {
+		$this->use_trigger_for_a_post_live_on_google();
+
+		$post        = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->delete_local_post_job->method( 'schedule' )->willThrowException( new RuntimeException( 'Error saving action.' ) );
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+
+		$this->assertSame( 1, did_action( 'woocommerce_gla_exception' ) );
+	}
+
+	public function test_does_not_propagate_an_error_from_scheduling_an_unpublished_posts_removal_and_reports_it_by_message() {
+		$this->use_trigger_for_a_post_live_on_google();
+
+		$post        = $this->create_post_with_status( 'draft', [ 'post_type' => 'post' ] );
+		$post_before = $this->create_post_with_status( 'publish' );
+
+		$this->delete_local_post_job->method( 'schedule' )->willThrowException( new Error( 'Scheduler unavailable.' ) );
+
+		$messages = [];
+		add_action(
+			'woocommerce_gla_error',
+			function ( $message ) use ( &$messages ) {
+				$messages[] = $message;
+			}
+		);
+
+		$this->trigger->publish_to_business_profile( $post->ID, $post, true, $post_before );
+
+		$this->assertSame( [ 'Scheduler unavailable.' ], $messages );
+	}
+
+	/**
+	 * The block editor's "Switch to draft" is a REST update; its response must already show
+	 * sharing switched off, so the editor doesn't keep showing the toggle on.
+	 */
+	public function test_a_rest_switch_to_draft_schedules_removal_and_returns_sharing_switched_off() {
+		$this->use_trigger_for_a_post_live_on_google();
+		$this->trigger->register();
+		$this->register_share_meta();
+		$this->login_as_administrator();
+		$post_id = $this->factory()->post->create( [ 'post_status' => 'publish' ] );
+		update_post_meta( $post_id, PostShareControl::SHARE_META_KEY, true );
+
+		$this->delete_local_post_job->expects( $this->once() )->method( 'schedule' )->with( [ $post_id, $this->complete_result() ] );
+
+		$request = new WP_REST_Request( 'POST', "/wp/v2/posts/{$post_id}" );
+		$request->set_param( 'context', 'edit' );
+		$request->set_body_params( [ 'status' => 'draft' ] );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'draft', get_post_status( $post_id ) );
+		$this->assertFalse( $response->get_data()['meta'][ PostShareControl::SHARE_META_KEY ] );
+	}
+
+	/**
 	 * Register the share meta's REST schema, as PostShareControl does on `init`, so a REST
 	 * request can write it.
 	 */

@@ -16,9 +16,10 @@ defined( 'ABSPATH' ) || exit;
  * Class DeleteLocalPost
  *
  * Deletes a WordPress post's Google Business Profile local post in the background, re-checking it
- * should still be removed before doing so. A failure to remove a still-published post, whose
- * sharing was turned off, is recorded as its sync outcome so the editor can tell the merchant it's
- * still on Google. A failure for a trashed or deleted post propagates, so Action Scheduler retries it.
+ * should still be removed before doing so. A failure to remove a post the merchant can still edit
+ * -- one whose sharing was turned off, or that was switched to draft, pending, private, or
+ * scheduled -- is recorded as its sync outcome so the editor can tell the merchant it's still on
+ * Google. A failure for a trashed or deleted post propagates, so Action Scheduler retries it.
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Jobs
  */
@@ -90,9 +91,9 @@ class DeleteLocalPost extends AbstractActionSchedulerJob {
 		try {
 			$this->local_post_service->delete( $post_id, $result );
 		} catch ( Throwable $failure ) {
-			// Only a still-published post has an editor to show the failure. A trashed or deleted
-			// post has none, so its failure is left to Action Scheduler's retry instead.
-			if ( ! $this->is_published( $post_id ) ) {
+			// Only a post that's still editable has an editor to show the failure. A trashed or
+			// deleted post has none, so its failure is left to Action Scheduler's retry instead.
+			if ( ! $this->is_editable( $post_id ) ) {
 				throw $failure;
 			}
 
@@ -105,17 +106,18 @@ class DeleteLocalPost extends AbstractActionSchedulerJob {
 	}
 
 	/**
-	 * Whether the post still exists and is published, which means its removal was scheduled
-	 * because sharing was turned off.
+	 * Whether the post still exists outside the trash, which means its removal was scheduled
+	 * because sharing was turned off or the post was unpublished, and its editor can show the
+	 * failure. Saving the post again retries the removal.
 	 *
 	 * @param int $post_id
 	 *
 	 * @return bool
 	 */
-	private function is_published( int $post_id ): bool {
+	private function is_editable( int $post_id ): bool {
 		$post = get_post( $post_id );
 
-		return $post instanceof WP_Post && 'publish' === $post->post_status;
+		return $post instanceof WP_Post && 'trash' !== $post->post_status;
 	}
 
 	/**
