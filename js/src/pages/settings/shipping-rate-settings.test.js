@@ -12,9 +12,11 @@ import ShippingRateSettings from './shipping-rate-settings';
 import useSettings from '~/hooks/useSettings';
 import useDispatchCoreNotices from '~/hooks/useDispatchCoreNotices';
 import { handleApiError } from '~/utils/handleError';
+import queueSettingsSync from '~/utils/queueSettingsSync';
 import { SHIPPING_RATE_METHOD } from '~/constants';
 
 jest.mock( '~/hooks/useSettings' );
+jest.mock( '~/utils/queueSettingsSync', () => jest.fn() );
 jest.mock( '~/utils/handleError', () => ( {
 	handleApiError: jest.fn(),
 } ) );
@@ -90,17 +92,17 @@ describe( 'ShippingRateSettings', () => {
 
 	beforeEach( () => {
 		jest.clearAllMocks();
+		queueSettingsSync.mockReset();
 		createNotice = jest.fn();
 		useDispatchCoreNotices.mockReturnValue( { createNotice } );
 	} );
 
 	test( 'shows a success notice only after both save and sync succeed, and re-enables the options', async () => {
 		const saveSettings = jest.fn().mockResolvedValue();
-		const syncSettings = jest.fn().mockResolvedValue();
+		queueSettingsSync.mockResolvedValue();
 		useSettings.mockReturnValue( {
 			settings: { shipping_rate: SHIPPING_RATE_METHOD.AUTOMATIC },
 			saveSettings,
-			syncSettings,
 		} );
 
 		const user = userEvent.setup();
@@ -114,7 +116,7 @@ describe( 'ShippingRateSettings', () => {
 				shipping_time: 'manual',
 			} )
 		);
-		expect( syncSettings ).toHaveBeenCalledTimes( 1 );
+		expect( queueSettingsSync ).toHaveBeenCalledTimes( 1 );
 		expect( createNotice ).toHaveBeenCalledWith(
 			'success',
 			expect.stringContaining( 'has been saved and synced' )
@@ -130,11 +132,10 @@ describe( 'ShippingRateSettings', () => {
 		const saveSettings = jest.fn(
 			() => new Promise( ( resolve ) => ( resolveSave = resolve ) )
 		);
-		const syncSettings = jest.fn().mockResolvedValue();
+		queueSettingsSync.mockResolvedValue();
 		useSettings.mockReturnValue( {
 			settings: { shipping_rate: SHIPPING_RATE_METHOD.AUTOMATIC },
 			saveSettings,
-			syncSettings,
 		} );
 
 		const user = userEvent.setup();
@@ -157,11 +158,9 @@ describe( 'ShippingRateSettings', () => {
 		const saveSettings = jest
 			.fn()
 			.mockRejectedValue( new Error( 'save failed' ) );
-		const syncSettings = jest.fn();
 		useSettings.mockReturnValue( {
 			settings: { shipping_rate: SHIPPING_RATE_METHOD.AUTOMATIC },
 			saveSettings,
-			syncSettings,
 		} );
 
 		const user = userEvent.setup();
@@ -173,7 +172,7 @@ describe( 'ShippingRateSettings', () => {
 			expect.any( Error ),
 			'There was an error saving the shipping rate method.'
 		);
-		expect( syncSettings ).not.toHaveBeenCalled();
+		expect( queueSettingsSync ).not.toHaveBeenCalled();
 		expect( createNotice ).not.toHaveBeenCalled();
 		expect(
 			screen.getByTestId( 'shipping-rate-option' )
@@ -182,13 +181,10 @@ describe( 'ShippingRateSettings', () => {
 
 	test( 'shows an error notice when sync fails after a successful save, without a success notice', async () => {
 		const saveSettings = jest.fn().mockResolvedValue();
-		const syncSettings = jest
-			.fn()
-			.mockRejectedValue( new Error( 'sync failed' ) );
+		queueSettingsSync.mockRejectedValue( new Error( 'sync failed' ) );
 		useSettings.mockReturnValue( {
 			settings: { shipping_rate: SHIPPING_RATE_METHOD.AUTOMATIC },
 			saveSettings,
-			syncSettings,
 		} );
 
 		const user = userEvent.setup();
@@ -208,11 +204,10 @@ describe( 'ShippingRateSettings', () => {
 
 	test( 'couples a non-manual shipping rate with the flat shipping time', async () => {
 		const saveSettings = jest.fn().mockResolvedValue();
-		const syncSettings = jest.fn().mockResolvedValue();
+		queueSettingsSync.mockResolvedValue();
 		useSettings.mockReturnValue( {
 			settings: { shipping_rate: SHIPPING_RATE_METHOD.MANUAL },
 			saveSettings,
-			syncSettings,
 		} );
 
 		const user = userEvent.setup();
@@ -230,11 +225,10 @@ describe( 'ShippingRateSettings', () => {
 
 	test( 'ignores changes to fields other than shipping_rate', async () => {
 		const saveSettings = jest.fn().mockResolvedValue();
-		const syncSettings = jest.fn().mockResolvedValue();
+		queueSettingsSync.mockResolvedValue();
 		useSettings.mockReturnValue( {
 			settings: { shipping_rate: SHIPPING_RATE_METHOD.AUTOMATIC },
 			saveSettings,
-			syncSettings,
 		} );
 
 		const user = userEvent.setup();
@@ -243,7 +237,7 @@ describe( 'ShippingRateSettings', () => {
 		await user.click( screen.getByText( 'Change other field' ) );
 
 		expect( saveSettings ).not.toHaveBeenCalled();
-		expect( syncSettings ).not.toHaveBeenCalled();
+		expect( queueSettingsSync ).not.toHaveBeenCalled();
 		expect( createNotice ).not.toHaveBeenCalled();
 	} );
 

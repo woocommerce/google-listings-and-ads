@@ -8,7 +8,6 @@ import { dispatch } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { useAppDispatch } from '~/data';
 import { NOTICES_STORE_KEY } from '~/data/constants';
 import { handleApiError } from '~/utils/handleError';
 import queueSettingsSync from '~/utils/queueSettingsSync';
@@ -34,32 +33,27 @@ const SYNC_ERROR_NOTICE_ID = 'gla-background-settings-sync-error';
  * @return {(errorMessage: string) => Promise<void>} Starts a sync. The promise resolves when that sync ends, whether it succeeded or failed.
  */
 const useBackgroundSettingsSync = () => {
-	const { syncSettings } = useAppDispatch();
-
-	return useCallback(
-		( errorMessage ) => {
-			const startSync = () =>
-				queueSettingsSync( syncSettings ).catch( ( error ) => {
-					handleApiError( error, errorMessage, undefined, {
-						id: SYNC_ERROR_NOTICE_ID,
-						actions: [
-							{
-								label: __( 'Retry', 'google-listings-and-ads' ),
-								onClick: () => {
-									dispatch( NOTICES_STORE_KEY ).removeNotice(
-										SYNC_ERROR_NOTICE_ID
-									);
-									startSync();
-								},
+	return useCallback( ( errorMessage ) => {
+		const startSync = () =>
+			queueSettingsSync().catch( ( error ) => {
+				handleApiError( error, errorMessage, undefined, {
+					id: SYNC_ERROR_NOTICE_ID,
+					actions: [
+						{
+							label: __( 'Retry', 'google-listings-and-ads' ),
+							onClick: () => {
+								dispatch( NOTICES_STORE_KEY ).removeNotice(
+									SYNC_ERROR_NOTICE_ID
+								);
+								startSync();
 							},
-						],
-					} );
+						},
+					],
 				} );
+			} );
 
-			return startSync();
-		},
-		[ syncSettings ]
-	);
+		return startSync();
+	}, [] );
 };
 
 export default useBackgroundSettingsSync;

@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
  */
 import DeleteMarketModal from '.';
 import { useAppDispatch } from '~/data';
+import queueSettingsSync from '~/utils/queueSettingsSync';
 import useCountryKeyNameMap from '~/hooks/useCountryKeyNameMap';
 import { handleApiError } from '~/utils/handleError';
 
@@ -17,6 +18,7 @@ jest.mock( '~/data', () => ( {
 	useAppDispatch: jest.fn(),
 } ) );
 jest.mock( '~/hooks/useCountryKeyNameMap' );
+jest.mock( '~/utils/queueSettingsSync', () => jest.fn() );
 jest.mock( '~/utils/handleError', () => ( {
 	handleApiError: jest.fn(),
 } ) );
@@ -34,19 +36,17 @@ const NON_PRIMARY_MARKET = {
 
 describe( 'DeleteMarketModal', () => {
 	let deleteMarketMock;
-	let syncSettingsMock;
 	let onRequestCloseMock;
 	let invalidateResolutionMock;
 
 	beforeEach( () => {
 		deleteMarketMock = jest.fn().mockResolvedValue( undefined );
-		syncSettingsMock = jest.fn().mockResolvedValue( undefined );
+		queueSettingsSync.mockReset().mockResolvedValue( undefined );
 		onRequestCloseMock = jest.fn();
 		invalidateResolutionMock = jest.fn();
 		handleApiError.mockClear();
 		useAppDispatch.mockReturnValue( {
 			deleteMarket: deleteMarketMock,
-			syncSettings: syncSettingsMock,
 			invalidateResolution: invalidateResolutionMock,
 		} );
 		useCountryKeyNameMap.mockReturnValue( { FR: 'France' } );
@@ -118,7 +118,7 @@ describe( 'DeleteMarketModal', () => {
 		} );
 	} );
 
-	test( 'Confirm dispatches syncSettings after a successful delete', async () => {
+	test( 'Confirm starts a settings sync after a successful delete', async () => {
 		const user = userEvent.setup();
 		render(
 			<DeleteMarketModal
@@ -132,13 +132,13 @@ describe( 'DeleteMarketModal', () => {
 		);
 
 		await waitFor( () => {
-			expect( syncSettingsMock ).toHaveBeenCalledTimes( 1 );
+			expect( queueSettingsSync ).toHaveBeenCalledTimes( 1 );
 		} );
 	} );
 
-	test( 'closes without waiting for syncSettings to finish', async () => {
+	test( 'closes without waiting for the settings sync to finish', async () => {
 		let resolveSync;
-		syncSettingsMock.mockReturnValue(
+		queueSettingsSync.mockReturnValue(
 			new Promise( ( resolve ) => {
 				resolveSync = resolve;
 			} )
@@ -157,16 +157,15 @@ describe( 'DeleteMarketModal', () => {
 		);
 
 		await waitFor( () => {
-			expect( syncSettingsMock ).toHaveBeenCalledTimes( 1 );
+			expect( queueSettingsSync ).toHaveBeenCalledTimes( 1 );
 		} );
 		expect( onRequestCloseMock ).toHaveBeenCalledTimes( 1 );
 
-		// Lets the shared sync queue move on for the following tests.
 		resolveSync();
 	} );
 
 	test( 'a failed sync after a successful delete still closes the modal, shows an error notice, and invalidates the target audience', async () => {
-		syncSettingsMock.mockRejectedValue( new Error( 'sync failed' ) );
+		queueSettingsSync.mockRejectedValue( new Error( 'sync failed' ) );
 
 		const user = userEvent.setup();
 		render(
@@ -245,7 +244,7 @@ describe( 'DeleteMarketModal', () => {
 			expect( deleteMarketMock ).toHaveBeenCalledTimes( 1 );
 		} );
 		expect( onRequestCloseMock ).not.toHaveBeenCalled();
-		expect( syncSettingsMock ).not.toHaveBeenCalled();
+		expect( queueSettingsSync ).not.toHaveBeenCalled();
 		await waitFor( () => {
 			expect( deleteButton ).toBeEnabled();
 		} );

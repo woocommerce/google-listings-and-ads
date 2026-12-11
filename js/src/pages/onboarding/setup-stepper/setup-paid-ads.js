@@ -24,7 +24,6 @@ import {
 	CONTEXT_EXTENSION_ONBOARDING,
 	recordGlaEvent,
 } from '~/utils/tracks';
-import { useAppDispatch } from '~/data';
 import {
 	GUIDE_NAMES,
 	GOOGLE_ADS_BILLING_STATUS,
@@ -72,7 +71,6 @@ export default function SetupPaidAds() {
 	const { data: countryCodes } = useTargetAudienceFinalCountryCodes();
 	const [ handleSetupComplete ] = useAdsSetupCompleteCallback();
 	const { billingStatus } = useGoogleAdsAccountBillingStatus();
-	const { syncSettings } = useAppDispatch();
 	const { handleError: handleEuPoliticalDeclarationError } =
 		useEuPoliticalDeclarationContext();
 	const { applyIncentive, loading: incentiveLoading } =
@@ -86,7 +84,7 @@ export default function SetupPaidAds() {
 
 	const finishOnboardingSetup = async ( onBeforeFinish = noop ) => {
 		try {
-			await queueSettingsSync( syncSettings );
+			await queueSettingsSync();
 			await onBeforeFinish();
 		} catch ( e ) {
 			handleEuPoliticalDeclarationError( e );

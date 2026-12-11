@@ -26,7 +26,7 @@ import queueSettingsSync from '~/utils/queueSettingsSync';
  * @return {JSX.Element|null} The shipping rate settings component.
  */
 const ShippingRateSettings = () => {
-	const { settings, saveSettings, syncSettings } = useSettings();
+	const { settings, saveSettings } = useSettings();
 	const { createNotice } = useDispatchCoreNotices();
 	const [ isSaving, setIsSaving ] = useState( false );
 
@@ -65,7 +65,7 @@ const ShippingRateSettings = () => {
 			try {
 				// The queue keeps this sync from racing a market sync that
 				// is still running in the background.
-				await queueSettingsSync( syncSettings );
+				await queueSettingsSync();
 			} catch ( error ) {
 				handleApiError(
 					error,
@@ -87,7 +87,7 @@ const ShippingRateSettings = () => {
 			);
 			setIsSaving( false );
 		},
-		[ settings, saveSettings, syncSettings, createNotice ]
+		[ settings, saveSettings, createNotice ]
 	);
 
 	if ( settings === undefined ) {

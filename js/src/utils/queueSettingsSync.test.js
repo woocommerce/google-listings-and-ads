@@ -1,59 +1,70 @@
 /**
+ * External dependencies
+ */
+import { dispatch } from '@wordpress/data';
+
+/**
  * Internal dependencies
  */
 import queueSettingsSync from './queueSettingsSync';
 
+jest.mock( '@wordpress/data', () => ( {
+	dispatch: jest.fn(),
+} ) );
+
 describe( 'queueSettingsSync', () => {
-	it( 'resolves when the sync succeeds', async () => {
-		const sync = jest.fn().mockResolvedValue();
+	let syncSettings;
 
-		await queueSettingsSync( sync );
+	beforeEach( () => {
+		syncSettings = jest.fn().mockResolvedValue();
+		dispatch.mockReturnValue( { syncSettings } );
+	} );
 
-		expect( sync ).toHaveBeenCalledTimes( 1 );
+	it( 'runs the syncSettings action of the wc/gla store', async () => {
+		await queueSettingsSync();
+
+		expect( dispatch ).toHaveBeenCalledWith( 'wc/gla' );
+		expect( syncSettings ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'rejects with the error of a failed sync', async () => {
 		const error = new Error( 'sync failed' );
+		syncSettings.mockRejectedValue( error );
 
-		await expect(
-			queueSettingsSync( jest.fn().mockRejectedValue( error ) )
-		).rejects.toBe( error );
+		await expect( queueSettingsSync() ).rejects.toBe( error );
 	} );
 
 	it( 'starts a new sync only after the previous one ends', async () => {
 		let resolveFirst;
-		const first = jest.fn(
-			() =>
-				new Promise( ( resolve ) => {
-					resolveFirst = resolve;
-				} )
+		syncSettings.mockReturnValueOnce(
+			new Promise( ( resolve ) => {
+				resolveFirst = resolve;
+			} )
 		);
-		const second = jest.fn().mockResolvedValue();
 
-		queueSettingsSync( first );
-		const secondRun = queueSettingsSync( second );
+		queueSettingsSync();
+		const secondRun = queueSettingsSync();
 
 		// Let the queue start the first sync.
 		await Promise.resolve();
 		await Promise.resolve();
-		expect( first ).toHaveBeenCalledTimes( 1 );
-		expect( second ).not.toHaveBeenCalled();
+		expect( syncSettings ).toHaveBeenCalledTimes( 1 );
 
 		resolveFirst();
 		await secondRun;
 
-		expect( second ).toHaveBeenCalledTimes( 1 );
+		expect( syncSettings ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'runs the next sync after a failed one', async () => {
-		const failed = queueSettingsSync(
-			jest.fn().mockRejectedValue( new Error( 'sync failed' ) )
-		);
-		const next = jest.fn().mockResolvedValue();
+		syncSettings.mockRejectedValueOnce( new Error( 'sync failed' ) );
+
+		const failed = queueSettingsSync();
+		const next = queueSettingsSync();
 
 		await expect( failed ).rejects.toThrow( 'sync failed' );
-		await queueSettingsSync( next );
+		await next;
 
-		expect( next ).toHaveBeenCalledTimes( 1 );
+		expect( syncSettings ).toHaveBeenCalledTimes( 2 );
 	} );
 } );
