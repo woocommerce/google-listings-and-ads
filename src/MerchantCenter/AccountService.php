@@ -115,6 +115,11 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 
 		$state = $this->state->get();
 
+		if ( self::is_setup_without_account( $state, $merchant_id ) ) {
+			$this->disconnect();
+			$state = $this->state->get();
+		}
+
 		// Don't do anything if this step was already finished.
 		if ( MerchantAccountState::STEP_DONE === $state['set_id']['status'] ) {
 			return;
@@ -139,7 +144,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 
 			$middleware->link_merchant_account( $account_id );
 			$state['set_id']['status'] = MerchantAccountState::STEP_DONE;
-			$this->state->update( $state );
+			$this->state->update_steps( [ 'set_id' => $state['set_id'] ] );
 		} catch ( ExceptionWithResponseData $e ) {
 			throw $e;
 		} catch ( Exception $e ) {
@@ -164,6 +169,14 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		$merchant_id = $this->options->get_merchant_id();
 		if ( $merchant_id && $merchant_id !== $account_id ) {
 			$this->reset_account_setup();
+		}
+
+		// Callers pass an account ID only once that account is linked, so a missing ID means a
+		// disconnect ran since. Setup would otherwise create an account the merchant didn't ask for.
+		if ( $account_id && ! $merchant_id ) {
+			throw $this->prepare_exception(
+				__( 'The Merchant Center account was disconnected while connecting. Please try again.', 'google-listings-and-ads' )
+			);
 		}
 
 		try {
@@ -294,7 +307,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 	 * has already been created, the ID is simply returned.
 	 *
 	 * @return array The newly created (or pre-existing) Merchant account data.
-	 * @throws ExceptionWithResponseData If an error occurs during any step.
+	 * @throws ExceptionWithResponseData If an error occurs during any step, or setup ends with no account ID.
 	 * @throws Exception                 If the step is unknown.
 	 * @throws ApiNotReady               If we should wait to complete the next step.
 	 */
@@ -303,6 +316,11 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		$merchant_id = $this->options->get_merchant_id();
 		$merchant    = $this->container->get( Merchant::class );
 		$middleware  = $this->container->get( Middleware::class );
+
+		if ( self::is_setup_without_account( $state, $merchant_id ) ) {
+			$this->disconnect();
+			$state = $this->state->get();
+		}
 
 		foreach ( $state as $name => &$step ) {
 			if ( MerchantAccountState::STEP_DONE === $step['status'] ) {
@@ -420,6 +438,12 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 			}
 		}
 
+		if ( ! $merchant_id ) {
+			throw $this->prepare_exception(
+				__( 'Unable to connect a Merchant Center account. Please try again.', 'google-listings-and-ads' )
+			);
+		}
+
 		return [ 'id' => $merchant_id ];
 	}
 
@@ -442,6 +466,20 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		}
 
 		$this->disconnect();
+	}
+
+	/**
+	 * Whether the setup progress marks the account step done while no account ID exists.
+	 * Setup would then skip the account step on every attempt, so callers clear the progress.
+	 * With no account to protect, callers skip the completed-setup guard of reset_account_setup().
+	 *
+	 * @param array $state       The account setup state.
+	 * @param int   $merchant_id The saved Merchant Center ID.
+	 *
+	 * @return bool
+	 */
+	private static function is_setup_without_account( array $state, int $merchant_id ): bool {
+		return ! $merchant_id && MerchantAccountState::STEP_DONE === ( $state['set_id']['status'] ?? null );
 	}
 
 	/**
