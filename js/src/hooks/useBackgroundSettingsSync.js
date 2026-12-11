@@ -36,17 +36,19 @@ const useBackgroundSettingsSync = () => {
 	return useCallback( ( errorMessage ) => {
 		const startSync = () =>
 			queueSettingsSync().catch( ( error ) => {
+				const handleClick = () => {
+					dispatch( NOTICES_STORE_KEY ).removeNotice(
+						SYNC_ERROR_NOTICE_ID
+					);
+					startSync();
+				};
+
 				handleApiError( error, errorMessage, undefined, {
 					id: SYNC_ERROR_NOTICE_ID,
 					actions: [
 						{
 							label: __( 'Retry', 'google-listings-and-ads' ),
-							onClick: () => {
-								dispatch( NOTICES_STORE_KEY ).removeNotice(
-									SYNC_ERROR_NOTICE_ID
-								);
-								startSync();
-							},
+							onClick: handleClick,
 						},
 					],
 				} );
