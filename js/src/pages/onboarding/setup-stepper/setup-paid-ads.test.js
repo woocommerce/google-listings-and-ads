@@ -12,7 +12,7 @@ import SetupPaidAds from './setup-paid-ads';
 import useApplyCYOIncentive from '~/hooks/useApplyCYOIncentive';
 import { getProductFeedUrl } from '~/utils/urls';
 import { recordGlaEvent } from '~/utils/tracks';
-import { useAppDispatch } from '~/data';
+import queueSettingsSync from '~/utils/queueSettingsSync';
 import { EU_POLITICAL_ADVERTISING_DECLARATION_REQUIRED_ERROR_CODE } from '~/constants';
 
 // A hash URL keeps jsdom from attempting a real navigation when the redirect sets `window.location.href`.
@@ -37,11 +37,7 @@ jest.mock( '~/hooks/useEuPoliticalDeclarationContext', () =>
 	jest.fn().mockReturnValue( { handleError: jest.fn() } )
 );
 jest.mock( '~/hooks/useApplyCYOIncentive' );
-jest.mock( '~/data', () => ( {
-	useAppDispatch: jest
-		.fn()
-		.mockReturnValue( { syncSettings: jest.fn().mockResolvedValue() } ),
-} ) );
+jest.mock( '~/utils/queueSettingsSync', () => jest.fn().mockResolvedValue() );
 jest.mock( '~/utils/tracks', () => ( {
 	...jest.requireActual( '~/utils/tracks' ),
 	recordGlaEvent: jest.fn(),
@@ -140,8 +136,7 @@ describe( 'SetupPaidAds in onboarding', () => {
 	it( 'keeps the query arg when finishing the setup is retried after a failure', async () => {
 		// Once an offer is applied, `applyIncentive` returns false on a later attempt.
 		applyIncentive.mockResolvedValueOnce( true ).mockResolvedValue( false );
-		const { syncSettings } = useAppDispatch();
-		syncSettings.mockRejectedValueOnce( {
+		queueSettingsSync.mockRejectedValueOnce( {
 			code: EU_POLITICAL_ADVERTISING_DECLARATION_REQUIRED_ERROR_CODE,
 		} );
 
@@ -150,7 +145,7 @@ describe( 'SetupPaidAds in onboarding', () => {
 
 		await userEvent.click( submitButton );
 		await waitFor( () =>
-			expect( syncSettings ).toHaveBeenCalledTimes( 1 )
+			expect( queueSettingsSync ).toHaveBeenCalledTimes( 1 )
 		);
 		expect( getProductFeedUrl ).not.toHaveBeenCalled();
 

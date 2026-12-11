@@ -210,6 +210,9 @@ test.describe( 'Markets – multilingual store', () => {
 			const modal = marketsPage.getEditPrimaryMarketModal();
 			await expect( modal ).toBeVisible();
 
+			// Save stays disabled until a value differs from what was loaded.
+			await removeCountryFromSearchBox( page, 'Canada' );
+
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
 			await expect( modal ).not.toBeVisible();
@@ -358,6 +361,9 @@ test.describe( 'Markets – multilingual store', () => {
 
 			const modal = marketsPage.getEditPrimaryMarketModal();
 			await expect( modal ).toBeVisible();
+
+			// Save stays disabled until a value differs from what was loaded.
+			await removeCountryFromSearchBox( page, 'Canada' );
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
@@ -774,6 +780,9 @@ test.describe( 'Markets – multilingual store', () => {
 			const modal = marketsPage.getEditPrimaryMarketModal();
 			await expect( modal ).toBeVisible();
 
+			// Save stays disabled until a value differs from what was loaded.
+			await removeCountryFromSearchBox( page, 'Canada' );
+
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
 			await expect( modal ).not.toBeVisible();
@@ -801,6 +810,9 @@ test.describe( 'Markets – multilingual store', () => {
 
 			const modal = marketsPage.getEditPrimaryMarketModal();
 			await expect( modal ).toBeVisible();
+
+			// Save stays disabled until a value differs from what was loaded.
+			await removeCountryFromSearchBox( page, 'Canada' );
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
@@ -1067,6 +1079,9 @@ test.describe( 'Markets – multilingual store', () => {
 			const modal = marketsPage.getEditPrimaryMarketModal();
 			await expect( modal ).toBeVisible();
 
+			// Save stays disabled until a value differs from what was loaded.
+			await removeCountryFromSearchBox( page, 'Canada' );
+
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
 			await expect( modal ).not.toBeVisible();
@@ -1094,6 +1109,9 @@ test.describe( 'Markets – multilingual store', () => {
 
 			const modal = marketsPage.getEditPrimaryMarketModal();
 			await expect( modal ).toBeVisible();
+
+			// Save stays disabled until a value differs from what was loaded.
+			await removeCountryFromSearchBox( page, 'Canada' );
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 

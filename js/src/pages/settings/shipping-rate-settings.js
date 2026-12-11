@@ -15,6 +15,7 @@ import { SHIPPING_RATE_METHOD, SHIPPING_TIME_METHOD } from '~/constants';
 import useSettings from '~/hooks/useSettings';
 import useDispatchCoreNotices from '~/hooks/useDispatchCoreNotices';
 import { handleApiError } from '~/utils/handleError';
+import queueSettingsSync from '~/utils/queueSettingsSync';
 
 /**
  * Renders the shipping rate method selector on the Settings page with auto-save.
@@ -25,7 +26,7 @@ import { handleApiError } from '~/utils/handleError';
  * @return {JSX.Element|null} The shipping rate settings component.
  */
 const ShippingRateSettings = () => {
-	const { settings, saveSettings, syncSettings } = useSettings();
+	const { settings, saveSettings } = useSettings();
 	const { createNotice } = useDispatchCoreNotices();
 	const [ isSaving, setIsSaving ] = useState( false );
 
@@ -62,7 +63,9 @@ const ShippingRateSettings = () => {
 			}
 
 			try {
-				await syncSettings();
+				// The queue keeps this sync from racing a market sync that
+				// is still running in the background.
+				await queueSettingsSync();
 			} catch ( error ) {
 				handleApiError(
 					error,
@@ -84,7 +87,7 @@ const ShippingRateSettings = () => {
 			);
 			setIsSaving( false );
 		},
-		[ settings, saveSettings, syncSettings, createNotice ]
+		[ settings, saveSettings, createNotice ]
 	);
 
 	if ( settings === undefined ) {
