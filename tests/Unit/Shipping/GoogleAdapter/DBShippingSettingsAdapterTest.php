@@ -488,10 +488,21 @@ class DBShippingSettingsAdapterTest extends UnitTest {
 		foreach ( $services as $service ) {
 			$this->assertEquals( 'EUR', $service['currencyCode'] );
 		}
+
+		$free_services = array_filter(
+			$services,
+			function ( array $service ) {
+				return isset( $service['minimumOrderValue'] );
+			}
+		);
+		$paid_services = array_diff_key( $services, $free_services );
+		$this->assertCount( 1, $free_services );
+		$this->assertCount( 1, $paid_services );
+
 		// The 200 USD threshold is converted at the fixed rate, not passed through unconverted.
-		$this->assertSame( '180000000', $services[0]['minimumOrderValue']['amountMicros'] );
+		$this->assertSame( '180000000', current( $free_services )['minimumOrderValue']['amountMicros'] );
 		// 5 USD at the same rate.
-		$this->assertSame( '4500000', $services[1]['rateGroups'][0]['singleValue']['flatRate']['amountMicros'] );
+		$this->assertSame( '4500000', current( $paid_services )['rateGroups'][0]['singleValue']['flatRate']['amountMicros'] );
 	}
 
 	public function test_without_a_fixed_rate_or_wpml_the_service_is_still_left_out_with_an_error() {
