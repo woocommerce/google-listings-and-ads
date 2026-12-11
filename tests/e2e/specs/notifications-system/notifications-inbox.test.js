@@ -7,7 +7,13 @@ import { test, expect } from '@playwright/test';
  * Internal dependencies
  */
 import { LOAD_STATE } from '../../utils/constants';
-import { getNotifications } from '../../utils/api';
+import {
+	clearGCRNotificationsDismissed,
+	clearOnboardedMerchant,
+	getNotifications,
+	saveMCSettings,
+	setOnboardedMerchant,
+} from '../../utils/api';
 import MockRequests from '../../utils/mock-requests';
 import SettingsPage from '../../utils/pages/settings';
 
@@ -333,4 +339,171 @@ test.describe( 'Notifications inbox after a hard load of another page', () => {
 			String( OTHER_NOTIFICATIONS_COUNT + 1 )
 		);
 	} );
+} );
+
+test.describe( 'Notifications inbox after a Google Customer Reviews setting changes', () => {
+	/**
+	 * The two notifications that depend on a Google Customer Reviews setting, with
+	 * the Settings checkbox that turns each setting on or off.
+	 */
+	const GCR_NOTIFICATIONS = [
+		{
+			id: 'google-customer-reviews-collect-reviews',
+			title: 'Collect Google Reviews after purchase',
+			cta: 'Enable reviews collection',
+			getCheckbox: ( settingsPage ) =>
+				settingsPage.getCollectReviewsCheckbox(),
+		},
+		{
+			id: 'google-customer-reviews-badge-widget',
+			title: 'Add your store rating widget',
+			cta: 'Add widget',
+			getCheckbox: ( settingsPage ) =>
+				settingsPage.getBadgeWidgetCheckbox(),
+		},
+	];
+
+	const GCR_SETTINGS_OFF = {
+		gcr_collect_reviews_after_purchase: false,
+		gcr_badge_widget_enabled: false,
+	};
+
+	/**
+	 * @type {import('../../utils/pages/settings.js').default} settingsPage
+	 */
+	let settingsPage = null;
+
+	/**
+	 * Get the notification cards with the given title in the inbox.
+	 *
+	 * @param {string} title The notification title.
+	 * @return {import('@playwright/test').Locator} The notification cards.
+	 */
+	function getNotificationCards( title ) {
+		return page.locator( '.gla-notification' ).filter( { hasText: title } );
+	}
+
+	/**
+	 * Click a Google Customer Reviews checkbox on the Settings page and wait
+	 * until the setting is saved.
+	 *
+	 * @param {import('@playwright/test').Locator} checkbox The checkbox to click.
+	 * @return {Promise<void>}
+	 */
+	async function toggleSetting( checkbox ) {
+		const saved = page.waitForResponse(
+			( response ) =>
+				response.url().includes( '/gla/mc/settings' ) &&
+				response.request().method() === 'POST'
+		);
+
+		await checkbox.click();
+		await saved;
+	}
+
+	/**
+	 * Expect the admin menu badge to match the "Action required" count of the
+	 * inbox, plus the count the E2E test snippet adds.
+	 *
+	 * The badge is compared with the inbox on the page, not with a new request to
+	 * the server. The server works out some notifications in the background, so
+	 * one of them can appear at any moment, and the page only loads the
+	 * notifications again after a change it knows about.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async function expectBadgeToMatchInbox() {
+		const inboxCount = Number(
+			await page
+				.locator( '.gla-woo-marketing-notifications-slot-panel__badge' )
+				.textContent()
+		);
+
+		await expect( getBadgeCount() ).toHaveText(
+			String( OTHER_NOTIFICATIONS_COUNT + inboxCount )
+		);
+	}
+
+	// The notifications and the settings requests are not mocked here: the cards
+	// come from the real notification system and follow the saved settings.
+	test.beforeAll( async ( { browser } ) => {
+		page = await browser.newPage();
+		settingsPage = new SettingsPage( page );
+
+		await setOnboardedMerchant();
+		await clearGCRNotificationsDismissed();
+		await saveMCSettings( GCR_SETTINGS_OFF );
+		await settingsPage.mockRequests();
+
+		await page.goto(
+			'/wp-admin/admin.php?page=wc-admin&path=%2Fmarketing',
+			{ waitUntil: LOAD_STATE.DOM_CONTENT_LOADED }
+		);
+
+		// Open Settings once before the tests. Its first load reads the Google Ads
+		// account and the Enhanced Conversions status, and each of them makes the
+		// inbox refetch the notifications on the next visit. Without this, the first
+		// settings change would refresh the inbox for that reason alone.
+		await navigateWithoutReload( '/google/settings' );
+		await expect(
+			settingsPage.getEnhancedConversionsCheckbox()
+		).toBeVisible();
+		await expect( settingsPage.getCollectReviewsCheckbox() ).toBeVisible();
+		await navigateWithoutReload( '/marketing' );
+		await getSyncedNotificationCount( GCR_NOTIFICATIONS[ 0 ].id );
+	} );
+
+	test.afterAll( async () => {
+		await saveMCSettings( GCR_SETTINGS_OFF );
+		await clearGCRNotificationsDismissed();
+		await clearOnboardedMerchant();
+		await page.close();
+	} );
+
+	test( 'Shows both Google Customer Reviews notifications on load', async () => {
+		for ( const { title } of GCR_NOTIFICATIONS ) {
+			await expect( getNotificationCards( title ) ).toHaveCount( 1 );
+		}
+
+		await expectBadgeToMatchInbox();
+	} );
+
+	for ( const { id, title, getCheckbox } of GCR_NOTIFICATIONS ) {
+		test( `Removes "${ title }" without a reload after its setting is turned on in Settings`, async () => {
+			await navigateWithoutReload( '/google/settings' );
+			await toggleSetting( getCheckbox( settingsPage ) );
+			await navigateWithoutReload( '/marketing' );
+
+			await expect( getNotificationCards( title ) ).toHaveCount( 0 );
+			expect( await getSyncedNotificationCount( id ) ).toBe( 0 );
+			await expectBadgeToMatchInbox();
+		} );
+
+		test( `Shows "${ title }" again without a reload after its setting is turned off in Settings`, async () => {
+			await navigateWithoutReload( '/google/settings' );
+			await toggleSetting( getCheckbox( settingsPage ) );
+			await navigateWithoutReload( '/marketing' );
+
+			await expect( getNotificationCards( title ) ).toHaveCount( 1 );
+			expect( await getSyncedNotificationCount( id ) ).toBe( 1 );
+			await expectBadgeToMatchInbox();
+		} );
+	}
+
+	for ( const { id, title, cta, getCheckbox } of GCR_NOTIFICATIONS ) {
+		test( `Removes "${ title }" and lowers the badge once when its button turns the setting on`, async () => {
+			await getNotificationCards( title )
+				.getByRole( 'link', { name: cta } )
+				.click();
+
+			// The button saves the setting, then opens Settings without a reload.
+			await expect( getCheckbox( settingsPage ) ).toBeChecked();
+
+			await navigateWithoutReload( '/marketing' );
+
+			await expect( getNotificationCards( title ) ).toHaveCount( 0 );
+			expect( await getSyncedNotificationCount( id ) ).toBe( 0 );
+			await expectBadgeToMatchInbox();
+		} );
+	}
 } );
