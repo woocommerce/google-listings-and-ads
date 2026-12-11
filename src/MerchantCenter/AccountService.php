@@ -115,6 +115,11 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 
 		$state = $this->state->get();
 
+		if ( self::is_setup_without_account( $state, $merchant_id ) ) {
+			$this->disconnect();
+			$state = $this->state->get();
+		}
+
 		// Don't do anything if this step was already finished.
 		if ( MerchantAccountState::STEP_DONE === $state['set_id']['status'] ) {
 			return;
@@ -304,6 +309,11 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		$merchant    = $this->container->get( Merchant::class );
 		$middleware  = $this->container->get( Middleware::class );
 
+		if ( self::is_setup_without_account( $state, $merchant_id ) ) {
+			$this->disconnect();
+			$state = $this->state->get();
+		}
+
 		foreach ( $state as $name => &$step ) {
 			if ( MerchantAccountState::STEP_DONE === $step['status'] ) {
 				continue;
@@ -442,6 +452,20 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		}
 
 		$this->disconnect();
+	}
+
+	/**
+	 * Whether the setup progress marks the account step done while no account ID exists.
+	 * Setup would then skip the account step on every attempt, so callers clear the progress.
+	 * With no account to protect, callers skip the completed-setup guard of reset_account_setup().
+	 *
+	 * @param array $state       The account setup state.
+	 * @param int   $merchant_id The saved Merchant Center ID.
+	 *
+	 * @return bool
+	 */
+	private static function is_setup_without_account( array $state, int $merchant_id ): bool {
+		return ! $merchant_id && MerchantAccountState::STEP_DONE === ( $state['set_id']['status'] ?? null );
 	}
 
 	/**

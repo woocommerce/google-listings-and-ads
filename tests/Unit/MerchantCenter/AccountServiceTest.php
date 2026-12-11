@@ -220,7 +220,7 @@ class AccountServiceTest extends UnitTest {
 	public function test_existing_account_already_completed() {
 		$this->options->expects( $this->once() )
 			->method( 'get_merchant_id' )
-			->willReturn( 0 );
+			->willReturn( self::TEST_ACCOUNT_ID );
 
 		$this->state->expects( $this->any() )
 			->method( 'get' )
@@ -230,7 +230,63 @@ class AccountServiceTest extends UnitTest {
 				]
 			);
 
+		$this->options->expects( $this->never() )->method( 'delete' );
 		$this->middleware->expects( $this->never() )->method( 'link_merchant_account' );
+
+		$this->account->use_existing_account_id( self::TEST_ACCOUNT_ID );
+	}
+
+	public function test_existing_account_completed_without_account_id_is_linked() {
+		$this->options->expects( $this->once() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->state->expects( $this->any() )
+			->method( 'get' )
+			->willReturnOnConsecutiveCalls(
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_DONE ] ],
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ] ],
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ] ]
+			);
+
+		$this->options->expects( $this->atLeastOnce() )
+			->method( 'delete' )
+			->withConsecutive(
+				[ OptionsInterface::CONTACT_INFO_SETUP ],
+				[ OptionsInterface::MAPI_DATA_SOURCES ],
+				[ OptionsInterface::MAPI_FAILED_DATA_SOURCES ],
+				[ OptionsInterface::MAPI_RECREATED_DATA_SOURCES ],
+				[ OptionsInterface::MC_SETUP_COMPLETED_AT ],
+				[ OptionsInterface::MERCHANT_ACCOUNT_STATE ]
+			);
+
+		$this->middleware->expects( $this->once() )
+			->method( 'link_merchant_account' )
+			->with( self::TEST_ACCOUNT_ID );
+
+		$this->account->use_existing_account_id( self::TEST_ACCOUNT_ID );
+	}
+
+	public function test_existing_account_completed_without_account_id_ignores_setup_completed() {
+		$this->options->expects( $this->once() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->mc_service->expects( $this->any() )
+			->method( 'is_setup_complete' )
+			->willReturn( true );
+
+		$this->state->expects( $this->any() )
+			->method( 'get' )
+			->willReturnOnConsecutiveCalls(
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_DONE ] ],
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ] ],
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ] ]
+			);
+
+		$this->middleware->expects( $this->once() )
+			->method( 'link_merchant_account' )
+			->with( self::TEST_ACCOUNT_ID );
 
 		$this->account->use_existing_account_id( self::TEST_ACCOUNT_ID );
 	}
@@ -450,6 +506,28 @@ class AccountServiceTest extends UnitTest {
 					'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ],
 				]
 			);
+
+		$this->middleware->expects( $this->once() )
+			->method( 'create_merchant_account' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
+		$this->assertEquals( self::TEST_ACCOUNT_DATA, $this->account->setup_account( 0 ) );
+	}
+
+	public function test_setup_account_step_set_id_completed_without_account_id() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->state->expects( $this->exactly( 2 ) )
+			->method( 'get' )
+			->willReturnOnConsecutiveCalls(
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_DONE ] ],
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ] ]
+			);
+
+		$this->options->expects( $this->atLeastOnce() )
+			->method( 'delete' );
 
 		$this->middleware->expects( $this->once() )
 			->method( 'create_merchant_account' )
