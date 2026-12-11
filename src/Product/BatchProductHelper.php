@@ -506,7 +506,7 @@ class BatchProductHelper implements Service {
 		// time), so it keeps a currency's entries flowing when WPML cannot convert for this product.
 		// The market stores a single rate, so it can only describe one non-store currency: with
 		// several, applying it to all of them would mislabel prices, so those entries rely on WPML.
-		$market_exchange_rate = self::extract_exchange_rate( $market );
+		$market_exchange_rate = MarketService::get_exchange_rate( $market );
 		if ( $market_exchange_rate > 0 && self::count_non_store_currencies( $market ) > 1 ) {
 			do_action(
 				'woocommerce_gla_debug_message',
@@ -677,19 +677,6 @@ class BatchProductHelper implements Service {
 		);
 
 		return count( $currencies );
-	}
-
-	/**
-	 * Extracts a market's fixed exchange rate from its config.
-	 *
-	 * @param array $market A market config array as returned by MarketService.
-	 *
-	 * @return float The rate, or 0.0 when none is configured.
-	 */
-	private static function extract_exchange_rate( array $market ): float {
-		return isset( $market['exchange_rate'] ) && is_numeric( $market['exchange_rate'] )
-			? (float) $market['exchange_rate']
-			: 0.0;
 	}
 
 	/**
