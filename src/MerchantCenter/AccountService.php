@@ -144,7 +144,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 
 			$middleware->link_merchant_account( $account_id );
 			$state['set_id']['status'] = MerchantAccountState::STEP_DONE;
-			$this->state->update( $state );
+			$this->state->update_steps( [ 'set_id' => $state['set_id'] ] );
 		} catch ( ExceptionWithResponseData $e ) {
 			throw $e;
 		} catch ( Exception $e ) {
@@ -169,6 +169,14 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		$merchant_id = $this->options->get_merchant_id();
 		if ( $merchant_id && $merchant_id !== $account_id ) {
 			$this->reset_account_setup();
+		}
+
+		// Callers pass an account ID only once that account is linked, so a missing ID means a
+		// disconnect ran since. Setup would otherwise create an account the merchant didn't ask for.
+		if ( $account_id && ! $merchant_id ) {
+			throw $this->prepare_exception(
+				__( 'The Merchant Center account was disconnected while connecting. Please try again.', 'google-listings-and-ads' )
+			);
 		}
 
 		try {

@@ -308,8 +308,11 @@ class AccountServiceTest extends UnitTest {
 			->method( 'link_merchant_account' )
 			->with( self::TEST_ACCOUNT_ID );
 
+		$this->state->expects( $this->never() )
+			->method( 'update' );
+
 		$this->state->expects( $this->once() )
-			->method( 'update' )
+			->method( 'update_steps' )
 			->with(
 				[
 					'set_id' => [
@@ -779,6 +782,10 @@ class AccountServiceTest extends UnitTest {
 	}
 
 	public function test_setup_account_step_invalid() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
 		$this->state->expects( $this->once() )
 			->method( 'get' )
 			->willReturn(
@@ -932,6 +939,20 @@ class AccountServiceTest extends UnitTest {
 
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'A Merchant Center account must be connected' );
+
+		$this->account->setup_account( 0 );
+	}
+
+	public function test_setup_account_with_account_id_no_longer_saved() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->state->expects( $this->never() )->method( 'get' );
+		$this->middleware->expects( $this->never() )->method( 'create_merchant_account' );
+
+		$this->expectException( ExceptionWithResponseData::class );
+		$this->expectExceptionMessage( 'The Merchant Center account was disconnected while connecting. Please try again.' );
 
 		$this->account->setup_account( self::TEST_ACCOUNT_ID );
 	}
