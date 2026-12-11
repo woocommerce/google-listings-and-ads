@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
-import { Notice, ExternalLink } from '@wordpress/components';
+import { Notice, ExternalLink, Flex, FlexItem } from '@wordpress/components';
 import { useEffect, useRef } from '@wordpress/element';
 import { getQuery, getHistory } from '@woocommerce/navigation';
 
@@ -62,42 +62,46 @@ const ConnectedYouTubeAccountCard = ( { youTubeAccount, onDisconnect } ) => {
 		scrollIntoView,
 	] );
 
-	let accountCardProps = youTubeAccount.error
-		? {
-				detail: (
-					<Notice status="error" isDismissible={ false }>
-						{ youTubeAccount.error }
-					</Notice>
-				),
-			}
-		: {
-				detail: (
-					<AccountCardTextDetail>
-						<ExternalLink
-							href={ getYouTubeChannelUrl(
-								youTubeAccount.channel
-							) }
-						>
-							{ youTubeAccount.channel.label }
-						</ExternalLink>
-					</AccountCardTextDetail>
-				),
-			};
+	const channelDetail = youTubeAccount.channel?.id ? (
+		<AccountCardTextDetail>
+			<ExternalLink
+				href={ getYouTubeChannelUrl( youTubeAccount.channel ) }
+			>
+				{ youTubeAccount.channel.label }
+			</ExternalLink>
+		</AccountCardTextDetail>
+	) : null;
+
+	// While setup is incomplete, the notice says why: the error of the latest attempt,
+	// or else the refusal the server saved from an earlier one.
+	const noticeMessage = shouldLinkYouTubeAccount
+		? error?.message || youTubeAccount.link_failure?.message
+		: youTubeAccount.error;
+	const notice = noticeMessage ? (
+		<Notice status="error" isDismissible={ false }>
+			{ noticeMessage }
+		</Notice>
+	) : null;
+
+	const accountCardProps = {
+		detail:
+			channelDetail && notice ? (
+				<Flex direction="column" gap={ 4 }>
+					<FlexItem>{ channelDetail }</FlexItem>
+					<FlexItem>{ notice }</FlexItem>
+				</Flex>
+			) : (
+				notice || channelDetail
+			),
+	};
 
 	if ( shouldLinkYouTubeAccount ) {
-		accountCardProps = {
-			detail: error?.message ? (
-				<Notice status="error" isDismissible={ false }>
-					{ error.message }
-				</Notice>
-			) : undefined,
-			description: loading
-				? __( 'Please wait…', 'google-listings-and-ads' )
-				: __(
-						'Your YouTube account is connected, but setup isn’t complete yet.',
-						'google-listings-and-ads'
-					),
-		};
+		accountCardProps.description = loading
+			? __( 'Please wait…', 'google-listings-and-ads' )
+			: __(
+					'Your YouTube account is connected, but setup isn’t complete yet.',
+					'google-listings-and-ads'
+				);
 	}
 
 	return (
