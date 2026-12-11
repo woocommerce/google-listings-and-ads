@@ -531,6 +531,8 @@ class DBShippingSettingsAdapterTest extends UnitTest {
 		$this->assertNotEmpty( $reported );
 		$this->assertStringContainsString( 'EUR', $reported[0] );
 		$this->assertStringContainsString( 'FR', $reported[0] );
+		// Names the fixed rate too, so a merchant is not sent only towards a multicurrency plugin.
+		$this->assertStringContainsString( 'fixed exchange rate', $reported[0] );
 	}
 
 	public function test_country_currency_map_overrides_per_service_currency() {
