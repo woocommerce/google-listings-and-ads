@@ -28,6 +28,59 @@ describe( 'getNotifications.shouldInvalidate', () => {
 			} )
 		).toBe( false );
 	} );
+
+	it.each( [
+		[ 'gcr_collect_reviews_after_purchase', true ],
+		[ 'gcr_collect_reviews_after_purchase', false ],
+		[ 'gcr_badge_widget_enabled', true ],
+		[ 'gcr_badge_widget_enabled', false ],
+	] )( 'returns true when %s is saved as %s', ( key, value ) => {
+		expect(
+			getNotifications.shouldInvalidate( {
+				type: TYPES.SAVE_SETTINGS,
+				settings: { [ key ]: value },
+			} )
+		).toBe( true );
+	} );
+
+	it( 'returns false when only the widget position is saved', () => {
+		expect(
+			getNotifications.shouldInvalidate( {
+				type: TYPES.SAVE_SETTINGS,
+				settings: { gcr_badge_widget_position: 'bottom-left' },
+			} )
+		).toBe( false );
+	} );
+
+	// The shipping rate setting and the onboarding save every setting again,
+	// changed or not, so these saves refetch the notifications too.
+	it( 'returns true when the whole settings object is saved', () => {
+		expect(
+			getNotifications.shouldInvalidate( {
+				type: TYPES.SAVE_SETTINGS,
+				settings: {
+					shipping_rate: 'flat',
+					shipping_time: 'flat',
+					shipping_rates_count: 0,
+					gcr_collect_reviews_after_purchase: false,
+					gcr_badge_widget_enabled: false,
+					gcr_badge_widget_position: 'bottom-right',
+				},
+			} )
+		).toBe( true );
+	} );
+
+	it.each( [ undefined, null ] )(
+		'returns false when the saved settings are %s',
+		( settings ) => {
+			expect(
+				getNotifications.shouldInvalidate( {
+					type: TYPES.SAVE_SETTINGS,
+					settings,
+				} )
+			).toBe( false );
+		}
+	);
 } );
 
 describe( 'getGoogleAdsAccount.shouldInvalidate', () => {
