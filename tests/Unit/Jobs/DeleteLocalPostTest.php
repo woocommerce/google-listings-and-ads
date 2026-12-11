@@ -228,6 +228,68 @@ class DeleteLocalPostTest extends UnitTest {
 		$this->job->handle_process_items_action( [ $post_id, $this->result ] );
 	}
 
+	/**
+	 * An unpublished post still has an editor, so its failed removal is shown there, and saving
+	 * the post again retries it.
+	 *
+	 * @dataProvider data_provider_statuses_that_are_not_public
+	 *
+	 * @param string $status
+	 */
+	public function test_process_items_records_a_failed_removal_of_an_unpublished_post_instead_of_letting_it_propagate( string $status ) {
+		$post_id = $this->create_post_with_status( $status );
+		$this->local_post_service->method( 'delete' )->willThrowException( new Exception( 'Network error.' ) );
+		$this->local_post_service->expects( $this->once() )
+			->method( 'set_sync_outcome' )
+			->with( $post_id, SyncOutcome::UNSHARE_FAILURE, '' );
+		$this->local_post_service->expects( $this->never() )->method( 'clear_sync_outcome' );
+
+		$this->job->process_items( [ $post_id, $this->result ] );
+	}
+
+	/**
+	 * @dataProvider data_provider_statuses_that_are_not_public
+	 *
+	 * @param string $status
+	 */
+	public function test_handle_process_items_action_does_not_reschedule_a_failed_removal_of_an_unpublished_post( string $status ) {
+		$post_id = $this->create_post_with_status( $status );
+		$this->local_post_service->method( 'delete' )->willThrowException( new Exception( 'Network error.' ) );
+		$this->action_scheduler->expects( $this->never() )->method( 'schedule_immediate' );
+
+		$this->job->handle_process_items_action( [ $post_id, $this->result ] );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function data_provider_statuses_that_are_not_public(): array {
+		return [
+			'draft'              => [ 'draft' ],
+			'pending'            => [ 'pending' ],
+			'private'            => [ 'private' ],
+			'future (scheduled)' => [ 'future' ],
+		];
+	}
+
+	/**
+	 * Create a post with a given status. A `future` status needs a future `post_date`, or
+	 * wp_insert_post() silently publishes it immediately instead.
+	 *
+	 * @param string $status
+	 *
+	 * @return int
+	 */
+	private function create_post_with_status( string $status ): int {
+		$args = [ 'post_status' => $status ];
+
+		if ( 'future' === $status ) {
+			$args['post_date'] = gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS );
+		}
+
+		return $this->factory()->post->create( $args );
+	}
+
 	public function test_a_failed_removal_of_a_trashed_post_propagates_without_recording_an_outcome() {
 		$post_id = $this->factory()->post->create( [ 'post_status' => 'trash' ] );
 		$this->local_post_service->method( 'delete' )->willThrowException( new Exception( 'Network error.' ) );

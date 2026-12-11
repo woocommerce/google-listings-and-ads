@@ -21,9 +21,11 @@ defined( 'ABSPATH' ) || exit;
  * to Google Business Profile when sharing is on (at most once per publish action -- saving again
  * retries a send that failed, or makes the first send for a published post that was never sent,
  * such as when sharing was switched on after publishing), or schedules the removal of a post
- * that's still live on Google when sharing has been switched off. A save that sends nothing,
- * because the post isn't published or sharing is off, clears the last send's failure, which no
- * longer applies.
+ * that's still live on Google when sharing has been switched off. A post that stops being public
+ * (switched to draft, pending, private, or scheduled) while still live on Google has its removal
+ * scheduled too, and its sharing toggle switched off, so publishing it again doesn't share it
+ * until the merchant switches sharing back on. A save that sends nothing, because the post isn't
+ * published or sharing is off, clears the last send's failure, which no longer applies.
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile
  */
@@ -37,6 +39,15 @@ class PostPublishTrigger implements Service, Registerable {
 
 	/** @var array<int,bool> Post IDs already handled -- sent or scheduled for removal -- during the current request. */
 	private $handled_in_request = [];
+
+	/**
+	 * Post IDs whose removal was already scheduled during the current request because they're no
+	 * longer public. Kept apart from $handled_in_request, so a post published and then unpublished
+	 * within one request -- by WP-CLI or another plugin, say -- still has its removal scheduled.
+	 *
+	 * @var array<int,bool>
+	 */
+	private $unpublish_handled_in_request = [];
 
 	/**
 	 * PostPublishTrigger constructor.
@@ -75,6 +86,13 @@ class PostPublishTrigger implements Service, Registerable {
 		}
 
 		if ( 'publish' !== $post->post_status ) {
+			if ( $this->should_remove_unpublished( $post, $post_before ) ) {
+				if ( ! $this->is_meta_box_loader_follow_up() ) {
+					$this->handle_unpublish( $post, $post_before );
+				}
+				return;
+			}
+
 			// Nothing is sent until the post is published, and the outcome is decided again then,
 			// so a failure from an earlier publish no longer applies.
 			$this->clear_failure_outcome( $post );
@@ -189,6 +207,83 @@ class PostPublishTrigger implements Service, Registerable {
 		} catch ( Throwable $failure ) {
 			// The post's own publish must never break on scheduling. The queued outcome stays
 			// behind with no job, so the next save schedules it again.
+			if ( $failure instanceof Exception ) {
+				do_action( 'woocommerce_gla_exception', $failure, __METHOD__ );
+			} else {
+				do_action( 'woocommerce_gla_error', $failure->getMessage(), __METHOD__ );
+			}
+		}
+	}
+
+	/**
+	 * Whether a saved post that isn't published is still live on Google and should be removed
+	 * from it: it was published until this save, or an earlier removal is still pending or has
+	 * failed, so saving again retries it. A trashed post is left to PostDeleteTrigger, which
+	 * schedules its removal itself, and a post restored from the trash isn't removed again here,
+	 * since restoring clears its last outcome and it wasn't published before the restore.
+	 *
+	 * @param WP_Post      $post
+	 * @param WP_Post|null $post_before
+	 *
+	 * @return bool
+	 */
+	private function should_remove_unpublished( WP_Post $post, $post_before ): bool {
+		if ( 'trash' === $post->post_status || ! in_array( $post->post_type, LocalPostService::SUPPORTED_POST_TYPES, true ) ) {
+			return false;
+		}
+
+		if ( ! LocalPostService::has_complete_result( $this->local_post_service->get_stored_result( $post->ID ) ) ) {
+			return false;
+		}
+
+		if ( $this->was_published( $post_before ) ) {
+			return true;
+		}
+
+		$last = $this->local_post_service->get_sync_outcome( $post->ID );
+
+		return null !== $last && in_array( $last['outcome'], SyncOutcome::UNSHARE_OUTCOMES, true );
+	}
+
+	/**
+	 * Whether the post was published before this save.
+	 *
+	 * @param WP_Post|null $post_before
+	 *
+	 * @return bool
+	 */
+	private function was_published( $post_before ): bool {
+		return $post_before instanceof WP_Post && 'publish' === $post_before->post_status;
+	}
+
+	/**
+	 * Schedule the removal of a post that's no longer public but still live on Google, unless it's
+	 * already been scheduled during this request. When the post has only just been unpublished,
+	 * also switch its sharing toggle off, so publishing it again doesn't share it until the
+	 * merchant switches sharing back on. A save that only retries an earlier removal keeps the
+	 * toggle as the merchant left it.
+	 *
+	 * @param WP_Post      $post
+	 * @param WP_Post|null $post_before
+	 */
+	protected function handle_unpublish( WP_Post $post, $post_before ): void {
+		if ( isset( $this->unpublish_handled_in_request[ $post->ID ] ) ) {
+			return;
+		}
+		$this->unpublish_handled_in_request[ $post->ID ] = true;
+
+		if ( $this->was_published( $post_before ) ) {
+			delete_post_meta( $post->ID, PostShareControl::SHARE_META_KEY );
+		}
+
+		$this->local_post_service->set_sync_outcome( $post->ID, SyncOutcome::UNSHARE_QUEUED );
+
+		try {
+			$result = $this->local_post_service->get_stored_result( $post->ID );
+			$this->job_repository->get( DeleteLocalPost::class )->schedule( [ $post->ID, $result ] );
+		} catch ( Throwable $failure ) {
+			// The post's own save must never break on scheduling. Its removal stays queued with no
+			// job, so the next save schedules it again.
 			if ( $failure instanceof Exception ) {
 				do_action( 'woocommerce_gla_exception', $failure, __METHOD__ );
 			} else {
