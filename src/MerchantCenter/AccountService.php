@@ -307,7 +307,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 	 * has already been created, the ID is simply returned.
 	 *
 	 * @return array The newly created (or pre-existing) Merchant account data.
-	 * @throws ExceptionWithResponseData If an error occurs during any step.
+	 * @throws ExceptionWithResponseData If an error occurs during any step, or setup ends with no account ID.
 	 * @throws Exception                 If the step is unknown.
 	 * @throws ApiNotReady               If we should wait to complete the next step.
 	 */
@@ -436,6 +436,12 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 				$this->state->update_steps( $changed_steps );
 				throw $e;
 			}
+		}
+
+		if ( ! $merchant_id ) {
+			throw $this->prepare_exception(
+				__( 'Unable to connect a Merchant Center account. Please try again.', 'google-listings-and-ads' )
+			);
 		}
 
 		return [ 'id' => $merchant_id ];

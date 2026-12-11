@@ -539,6 +539,25 @@ class AccountServiceTest extends UnitTest {
 		$this->assertEquals( self::TEST_ACCOUNT_DATA, $this->account->setup_account( 0 ) );
 	}
 
+	public function test_setup_account_ends_without_account_id() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->state->expects( $this->once() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'verify' => [ 'status' => MerchantAccountState::STEP_DONE ],
+				]
+			);
+
+		$this->expectException( ExceptionWithResponseData::class );
+		$this->expectExceptionMessage( 'Unable to connect a Merchant Center account. Please try again.' );
+
+		$this->account->setup_account( 0 );
+	}
+
 	public function test_setup_account_step_verify() {
 		$this->options->expects( $this->any() )
 			->method( 'get_merchant_id' )
