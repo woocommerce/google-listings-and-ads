@@ -27,6 +27,13 @@ describe( 'queueSettingsSync', () => {
 		expect( syncSettings ).toHaveBeenCalledTimes( 1 );
 	} );
 
+	it( 'resolves with the response of the sync', async () => {
+		const response = { status: 'success', shipping_synced: false };
+		syncSettings.mockResolvedValue( response );
+
+		await expect( queueSettingsSync() ).resolves.toBe( response );
+	} );
+
 	it( 'rejects with the error of a failed sync', async () => {
 		const error = new Error( 'sync failed' );
 		syncSettings.mockRejectedValue( error );

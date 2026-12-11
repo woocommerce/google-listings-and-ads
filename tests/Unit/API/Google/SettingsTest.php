@@ -897,7 +897,7 @@ class SettingsTest extends UnitTest {
 
 		$skipped = $this->count_skipped_sync_messages();
 
-		$this->settings->sync_shipping();
+		$this->assertFalse( $this->settings->sync_shipping() );
 
 		$this->assertSame( 1, $skipped() );
 	}
@@ -923,7 +923,19 @@ class SettingsTest extends UnitTest {
 
 		$skipped = $this->count_skipped_sync_messages();
 
-		$this->settings->sync_shipping();
+		$this->assertTrue( $this->settings->sync_shipping() );
+
+		$this->assertSame( 0, $skipped() );
+	}
+
+	public function test_sync_shipping_returns_false_when_no_market_needs_a_sync(): void {
+		$this->market_service->method( 'has_syncable_markets' )->willReturn( false );
+
+		$this->shipping_service->expects( $this->never() )->method( 'insert_shipping_settings' );
+
+		$skipped = $this->count_skipped_sync_messages();
+
+		$this->assertFalse( $this->settings->sync_shipping() );
 
 		$this->assertSame( 0, $skipped() );
 	}

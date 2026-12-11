@@ -73,6 +73,16 @@ jest.mock( '~/components/adaptive-form', () => {
 					<button
 						onClick={ () =>
 							props.onChange( {
+								name: 'shipping_rate',
+								value: 'flat',
+							} )
+						}
+					>
+						Select flat
+					</button>
+					<button
+						onClick={ () =>
+							props.onChange( {
 								name: 'some_other_field',
 								value: 'anything',
 							} )
@@ -125,6 +135,107 @@ describe( 'ShippingRateSettings', () => {
 		expect(
 			screen.getByTestId( 'shipping-rate-option' )
 		).not.toBeDisabled();
+	} );
+
+	test.each( [
+		[ 'automatic', 'Select automatic', SHIPPING_RATE_METHOD.MANUAL ],
+		[ 'flat', 'Select flat', SHIPPING_RATE_METHOD.MANUAL ],
+	] )(
+		'says that nothing was synced when the sync of the %s method answers that it sent nothing',
+		async ( method, button, savedShippingRate ) => {
+			const saveSettings = jest.fn().mockResolvedValue();
+			queueSettingsSync.mockResolvedValue( {
+				status: 'success',
+				shipping_synced: false,
+			} );
+			useSettings.mockReturnValue( {
+				settings: { shipping_rate: savedShippingRate },
+				saveSettings,
+			} );
+
+			const user = userEvent.setup();
+			render( <ShippingRateSettings /> );
+
+			await user.click( screen.getByText( button ) );
+
+			expect( queueSettingsSync ).toHaveBeenCalledTimes( 1 );
+			expect( createNotice ).toHaveBeenCalledTimes( 1 );
+			expect( createNotice ).toHaveBeenCalledWith(
+				'info',
+				expect.stringContaining( 'nothing was synced' )
+			);
+			expect( handleApiError ).not.toHaveBeenCalled();
+		}
+	);
+
+	test( 'keeps the synced notice when the sync answers that it sent the settings, whatever the loaded number of shipping rates says', async () => {
+		const saveSettings = jest.fn().mockResolvedValue();
+		queueSettingsSync.mockResolvedValue( {
+			status: 'success',
+			shipping_synced: true,
+		} );
+		useSettings.mockReturnValue( {
+			settings: {
+				shipping_rate: SHIPPING_RATE_METHOD.MANUAL,
+				// Loaded with the page, so it can be out of date by now.
+				shipping_rates_count: 0,
+			},
+			saveSettings,
+		} );
+
+		const user = userEvent.setup();
+		render( <ShippingRateSettings /> );
+
+		await user.click( screen.getByText( 'Select automatic' ) );
+
+		expect( createNotice ).toHaveBeenCalledTimes( 1 );
+		expect( createNotice ).toHaveBeenCalledWith(
+			'success',
+			expect.stringContaining( 'has been saved and synced' )
+		);
+	} );
+
+	test( 'keeps the synced notice when the answer does not say whether the settings were sent', async () => {
+		const saveSettings = jest.fn().mockResolvedValue();
+		queueSettingsSync.mockResolvedValue( { status: 'success' } );
+		useSettings.mockReturnValue( {
+			settings: { shipping_rate: SHIPPING_RATE_METHOD.MANUAL },
+			saveSettings,
+		} );
+
+		const user = userEvent.setup();
+		render( <ShippingRateSettings /> );
+
+		await user.click( screen.getByText( 'Select automatic' ) );
+
+		expect( createNotice ).toHaveBeenCalledTimes( 1 );
+		expect( createNotice ).toHaveBeenCalledWith(
+			'success',
+			expect.stringContaining( 'has been saved and synced' )
+		);
+	} );
+
+	test( 'keeps the synced notice for the manual method, which never sends shipping settings', async () => {
+		const saveSettings = jest.fn().mockResolvedValue();
+		queueSettingsSync.mockResolvedValue( {
+			status: 'success',
+			shipping_synced: false,
+		} );
+		useSettings.mockReturnValue( {
+			settings: { shipping_rate: SHIPPING_RATE_METHOD.AUTOMATIC },
+			saveSettings,
+		} );
+
+		const user = userEvent.setup();
+		render( <ShippingRateSettings /> );
+
+		await user.click( screen.getByText( 'Select manual' ) );
+
+		expect( createNotice ).toHaveBeenCalledTimes( 1 );
+		expect( createNotice ).toHaveBeenCalledWith(
+			'success',
+			expect.stringContaining( 'has been saved and synced' )
+		);
 	} );
 
 	test( 'disables the options while the save is in progress', async () => {

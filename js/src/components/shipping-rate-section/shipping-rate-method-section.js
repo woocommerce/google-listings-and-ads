@@ -16,6 +16,7 @@ import AppDocumentationLink from '~/components/app-documentation-link';
 import VerticalGapLayout from '~/components/vertical-gap-layout';
 import useSettings from '~/hooks/useSettings';
 import useMCSetup from '~/hooks/useMCSetup';
+import NoShippingRatesToSyncNotice from './no-shipping-rates-to-sync-notice';
 
 /**
  * @fires gla_documentation_link_click with `{ context: 'setup-mc-shipping', link_id: 'shipping-read-more', href: 'https://support.google.com/merchants/answer/7050921' }`
@@ -96,6 +97,9 @@ const ShippingRateMethodSection = ( { children, disabled = false } ) => {
 										'google-listings-and-ads'
 									) }
 								</RadioHelperText>
+								{ settings?.shipping_rates_count === 0 && (
+									<NoShippingRatesToSyncNotice />
+								) }
 							</AppRadioContentControl>
 						) }
 

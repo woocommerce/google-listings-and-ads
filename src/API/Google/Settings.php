@@ -61,10 +61,15 @@ class Settings implements ContainerAwareInterface {
 
 	/**
 	 * Sync the shipping settings with Google.
+	 *
+	 * @since x.x.x Returns whether the shipping settings were sent.
+	 *
+	 * @return bool False when there was nothing to send: no market needs a sync, or no
+	 *              shipping service could be built. True when the settings were sent.
 	 */
 	public function sync_shipping() {
 		if ( ! $this->should_sync_shipping() ) {
-			return;
+			return false;
 		}
 
 		$adapter  = $this->generate_shipping_settings();
@@ -81,7 +86,7 @@ class Settings implements ContainerAwareInterface {
 				__METHOD__
 			);
 
-			return;
+			return false;
 		}
 
 		// Regions must exist before the settings that reference them are inserted.
@@ -90,6 +95,8 @@ class Settings implements ContainerAwareInterface {
 		/** @var MapiAccountShippingSettingsService $shipping_service */
 		$shipping_service = $this->container->get( MapiAccountShippingSettingsService::class );
 		$shipping_service->insert_shipping_settings( [ 'services' => $services ] );
+
+		return true;
 	}
 
 	/**
