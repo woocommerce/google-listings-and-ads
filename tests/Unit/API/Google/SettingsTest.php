@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\API\Google;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MerchantApiException;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountRegionsService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountShippingSettingsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Settings;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\ShippingRateQuery;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\ShippingTimeQuery;
@@ -36,6 +37,9 @@ class SettingsTest extends UnitTest {
 
 	/** @var MockObject|MapiAccountRegionsService */
 	protected $regions_service;
+
+	/** @var MockObject|MapiAccountShippingSettingsService */
+	protected $shipping_service;
 
 	/** @var MockObject|MarketService */
 	protected $market_service;
@@ -74,6 +78,7 @@ class SettingsTest extends UnitTest {
 		parent::setUp();
 
 		$this->regions_service     = $this->createMock( MapiAccountRegionsService::class );
+		$this->shipping_service    = $this->createMock( MapiAccountShippingSettingsService::class );
 		$this->market_service      = $this->createMock( MarketService::class );
 		$this->options             = $this->createMock( OptionsInterface::class );
 		$this->wc_proxy            = $this->createMock( WC::class );
@@ -103,6 +108,7 @@ class SettingsTest extends UnitTest {
 
 		$this->container = new Container();
 		$this->container->addShared( MapiAccountRegionsService::class, $this->regions_service );
+		$this->container->addShared( MapiAccountShippingSettingsService::class, $this->shipping_service );
 		$this->container->addShared( MarketService::class, $this->market_service );
 		$this->container->addShared( OptionsInterface::class, $this->options );
 		$this->container->addShared( WC::class, $this->wc_proxy );
@@ -881,6 +887,115 @@ class SettingsTest extends UnitTest {
 		);
 
 		$this->assertSame( [ 'US' ], $countries );
+	}
+
+	public function test_sync_shipping_skips_insert_when_no_services_are_generated(): void {
+		// Zones the plugin cannot read, such as postcode-only ones, yield no rates for the country.
+		$this->set_up_automatic_shipping_for_us( [] );
+
+		$this->shipping_service->expects( $this->never() )->method( 'insert_shipping_settings' );
+
+		$skipped = $this->count_skipped_sync_messages();
+
+		$this->settings->sync_shipping();
+
+		$this->assertSame( 1, $skipped() );
+	}
+
+	public function test_sync_shipping_inserts_the_generated_services(): void {
+		$this->set_up_automatic_shipping_for_us(
+			[
+				new LocationRate( new ShippingLocation( 1, 'US' ), new ShippingRate( 10 ) ),
+			]
+		);
+
+		$this->shipping_service->expects( $this->once() )
+			->method( 'insert_shipping_settings' )
+			->with(
+				$this->callback(
+					static function ( array $settings ): bool {
+						return [ 'services' ] === array_keys( $settings )
+							&& 1 === count( $settings['services'] )
+							&& [ 'US' ] === $settings['services'][0]['deliveryCountries'];
+					}
+				)
+			);
+
+		$skipped = $this->count_skipped_sync_messages();
+
+		$this->settings->sync_shipping();
+
+		$this->assertSame( 0, $skipped() );
+	}
+
+	/**
+	 * Starts counting the errors sync_shipping() logs when it skips the sync.
+	 *
+	 * @return callable(): int Returns the number of errors logged so far.
+	 */
+	private function count_skipped_sync_messages(): callable {
+		$count = 0;
+
+		add_action(
+			'woocommerce_gla_error',
+			static function ( $message, $method ) use ( &$count ) {
+				if ( Settings::class . '::sync_shipping' === $method ) {
+					++$count;
+				}
+			},
+			10,
+			2
+		);
+
+		return static function () use ( &$count ): int {
+			return $count;
+		};
+	}
+
+	/**
+	 * Sets up a syncable US store that takes its shipping rates from WooCommerce.
+	 *
+	 * The country has to be one the earlier tests in this class also give a shipping time,
+	 * because Settings::get_shipping_times() keeps its first result for the whole process.
+	 *
+	 * @param LocationRate[] $location_rates Rates the WooCommerce shipping zones yield for the US.
+	 */
+	private function set_up_automatic_shipping_for_us( array $location_rates ): void {
+		$primary_market = [
+			'countries'     => [ 'US' ],
+			'currency'      => [ 'USD' ],
+			'shipping_rate' => 'automatic',
+			'shipping_time' => 'flat',
+		];
+
+		$this->market_service->method( 'has_syncable_markets' )->willReturn( true );
+		$this->market_service->method( 'get_primary_market' )->willReturn( $primary_market );
+		$this->market_service->method( 'get_participating_markets' )->willReturn( [ 'primary' => $primary_market ] );
+		$this->market_service->method( 'get_shipping_sync_countries' )->willReturn( [ 'US' ] );
+
+		$this->options->method( 'get' )->willReturnCallback(
+			function ( $key, $fallback = null ) {
+				switch ( $key ) {
+					case OptionsInterface::MERCHANT_CENTER:
+						return [ 'shipping_rate' => 'automatic' ];
+					case OptionsInterface::MERCHANT_ID:
+						return 1234567890;
+					default:
+						return $fallback;
+				}
+			}
+		);
+
+		$this->wc_proxy->method( 'get_woocommerce_currency' )->willReturn( 'USD' );
+		$this->shipping_zone->method( 'get_shipping_rates_for_country' )->willReturn( $location_rates );
+		$this->shipping_time_query->method( 'get_all_shipping_times' )->willReturn(
+			[
+				'US' => [
+					'time'     => 1,
+					'max_time' => 3,
+				],
+			]
+		);
 	}
 
 	/**
