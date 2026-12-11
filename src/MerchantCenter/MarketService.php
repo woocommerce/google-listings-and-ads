@@ -1453,6 +1453,23 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	}
 
 	/**
+	 * Returns a market's fixed exchange rate: units of market currency per unit of store currency.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param array $market The market config.
+	 *
+	 * @return float The rate, or 0.0 for a missing, non-numeric, or non-positive rate.
+	 */
+	public static function get_exchange_rate( array $market ): float {
+		$rate = isset( $market['exchange_rate'] ) && is_numeric( $market['exchange_rate'] )
+			? (float) $market['exchange_rate']
+			: 0.0;
+
+		return $rate > 0 ? $rate : 0.0;
+	}
+
+	/**
 	 * Returns the market currencies that currently take part in syncing: the
 	 * store currency always takes part, and any other currency only while
 	 * price conversion is available (WPML active with WCML multi-currency on)
@@ -1466,7 +1483,7 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	public function get_participating_currencies( array $market ): array {
 		$store_currency = get_woocommerce_currency();
 		$can_convert    = $this->wpml->can_convert_currency();
-		$has_rate       = isset( $market['exchange_rate'] ) && is_numeric( $market['exchange_rate'] ) && (float) $market['exchange_rate'] > 0;
+		$has_rate       = self::get_exchange_rate( $market ) > 0;
 
 		return array_values(
 			array_filter(

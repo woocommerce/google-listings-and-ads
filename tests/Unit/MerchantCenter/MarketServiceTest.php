@@ -6691,6 +6691,29 @@ class MarketServiceTest extends UnitTest {
 		return $service;
 	}
 
+	/**
+	 * @dataProvider provide_exchange_rates
+	 *
+	 * @param array $market
+	 * @param float $expected
+	 */
+	public function test_get_exchange_rate( array $market, float $expected ): void {
+		$this->assertSame( $expected, MarketService::get_exchange_rate( $market ) );
+	}
+
+	public function provide_exchange_rates(): array {
+		return [
+			'float rate'     => [ [ 'exchange_rate' => 1.25 ], 1.25 ],
+			'numeric string' => [ [ 'exchange_rate' => '0.9' ], 0.9 ],
+			'integer'        => [ [ 'exchange_rate' => 2 ], 2.0 ],
+			'zero'           => [ [ 'exchange_rate' => 0 ], 0.0 ],
+			'negative'       => [ [ 'exchange_rate' => '-1' ], 0.0 ],
+			'not numeric'    => [ [ 'exchange_rate' => 'abc' ], 0.0 ],
+			'null'           => [ [ 'exchange_rate' => null ], 0.0 ],
+			'missing'        => [ [ 'currency' => [ 'EUR' ] ], 0.0 ],
+		];
+	}
+
 	public function test_get_participating_currencies_drops_foreign_currency_without_conversion(): void {
 		$this->wpml->method( 'can_convert_currency' )->willReturn( false );
 
