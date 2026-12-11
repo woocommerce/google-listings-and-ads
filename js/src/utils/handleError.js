@@ -72,8 +72,14 @@ export function resolveErrorMessage( error, leadingMessage, fallbackMessage ) {
  * @param {ApiError} error The error got from an API response.
  * @param {string} [leadingMessage] Optional leading message.
  * @param {string} [fallbackMessage] Optional fallback message if API error message is not available.
+ * @param {Object} [noticeOptions] Optional options for the error notice, such as `id` or `actions`.
  */
-export function handleApiError( error, leadingMessage, fallbackMessage ) {
+export function handleApiError(
+	error,
+	leadingMessage,
+	fallbackMessage,
+	noticeOptions
+) {
 	// In this extension, errors with the 401 `statusCode` are used to indicate
 	// authorization errors, and they were already handled in the middleware of
 	// the `apiFetch` when runtime reaches here.
@@ -83,7 +89,11 @@ export function handleApiError( error, leadingMessage, fallbackMessage ) {
 		const args = [ error, leadingMessage, fallbackMessage ];
 		const message = resolveErrorMessage( ...args );
 
-		dispatch( NOTICES_STORE_KEY ).createNotice( 'error', message );
+		dispatch( NOTICES_STORE_KEY ).createNotice(
+			'error',
+			message,
+			noticeOptions
+		);
 	}
 
 	logError( error );

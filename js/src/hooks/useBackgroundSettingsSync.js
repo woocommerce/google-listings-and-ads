@@ -1,24 +1,23 @@
 /**
  * External dependencies
  */
+import { __ } from '@wordpress/i18n';
 import { useCallback } from '@wordpress/element';
+import { dispatch } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
 import { useAppDispatch } from '~/data';
+import { NOTICES_STORE_KEY } from '~/data/constants';
 import { handleApiError } from '~/utils/handleError';
+import queueSettingsSync from '~/utils/queueSettingsSync';
 
 /**
- * The most recent sync, shared by every caller.
- *
- * Each sync sends the whole shipping configuration and Google Merchant Center
- * replaces what it holds, so a new sync waits for the previous one. Otherwise a
- * slow earlier sync could finish last and send older settings.
- *
- * @type {Promise<void>}
+ * The id of the error notice for a failed background sync. A new failure
+ * replaces the notice instead of adding another one.
  */
-let lastSync = Promise.resolve();
+const SYNC_ERROR_NOTICE_ID = 'gla-background-settings-sync-error';
 
 /**
  * Returns a function that syncs the settings to Google Merchant Center without
@@ -26,7 +25,11 @@ let lastSync = Promise.resolve();
  *
  * A sync calls Google once for every shipping region and once more for the
  * shipping settings, so it can take several seconds. Callers start it and move
- * on. A failed sync shows an error notice with the given message.
+ * on. The sync waits in the shared queue for any sync started before it.
+ *
+ * A failed sync shows an error notice with the given message and a Retry
+ * button. Retry runs only the sync again, so the change that needed the sync
+ * is not repeated.
  *
  * @return {(errorMessage: string) => Promise<void>} Starts a sync. The promise resolves when that sync ends, whether it succeeded or failed.
  */
@@ -35,11 +38,25 @@ const useBackgroundSettingsSync = () => {
 
 	return useCallback(
 		( errorMessage ) => {
-			lastSync = lastSync
-				.then( () => syncSettings() )
-				.catch( ( error ) => handleApiError( error, errorMessage ) );
+			const startSync = () =>
+				queueSettingsSync( syncSettings ).catch( ( error ) => {
+					handleApiError( error, errorMessage, undefined, {
+						id: SYNC_ERROR_NOTICE_ID,
+						actions: [
+							{
+								label: __( 'Retry', 'google-listings-and-ads' ),
+								onClick: () => {
+									dispatch( NOTICES_STORE_KEY ).removeNotice(
+										SYNC_ERROR_NOTICE_ID
+									);
+									startSync();
+								},
+							},
+						],
+					} );
+				} );
 
-			return lastSync;
+			return startSync();
 		},
 		[ syncSettings ]
 	);

@@ -132,15 +132,39 @@ describe( 'handleApiError', () => {
 	it( 'When the error is not related to authorization, it should dispatch a notification action', () => {
 		handleApiError( { message: 'Oops!' } );
 
-		expect( createNotice ).toHaveBeenCalledWith( 'error', 'Oops!' );
+		expect( createNotice ).toHaveBeenCalledWith(
+			'error',
+			'Oops!',
+			undefined
+		);
 
 		handleApiError( { statusCode: 404, message: 'Oops!' } );
 
-		expect( createNotice ).toHaveBeenCalledWith( 'error', 'Oops!' );
+		expect( createNotice ).toHaveBeenCalledWith(
+			'error',
+			'Oops!',
+			undefined
+		);
 
 		handleApiError( { statusCode: 500, message: 'Oops!' } );
 
-		expect( createNotice ).toHaveBeenCalledWith( 'error', 'Oops!' );
+		expect( createNotice ).toHaveBeenCalledWith(
+			'error',
+			'Oops!',
+			undefined
+		);
+	} );
+
+	it( 'Should pass the given notice options to the notification action', () => {
+		const noticeOptions = { id: 'notice-id', actions: [] };
+
+		handleApiError( { message: 'Oops!' }, '', '', noticeOptions );
+
+		expect( createNotice ).toHaveBeenCalledWith(
+			'error',
+			'Oops!',
+			noticeOptions
+		);
 	} );
 
 	it( 'When the error is related to authorization, it should not dispatch any notification actions', () => {

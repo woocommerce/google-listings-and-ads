@@ -165,7 +165,7 @@ const MarketForm = ( {
 			// several seconds, so the modal closes without waiting for it.
 			syncInBackground(
 				__(
-					'There was an error synchronizing settings to Google Merchant Center. Please try again.',
+					'There was an error synchronizing settings to Google Merchant Center.',
 					'google-listings-and-ads'
 				)
 			);

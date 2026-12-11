@@ -37,6 +37,7 @@ import clientSession from './clientSession';
 import AppSpinner from '~/components/app-spinner';
 import useEuPoliticalDeclarationContext from '~/hooks/useEuPoliticalDeclarationContext';
 import useApplyCYOIncentive from '~/hooks/useApplyCYOIncentive';
+import queueSettingsSync from '~/utils/queueSettingsSync';
 
 /**
  * Clicking on the "Complete setup" button to complete the onboarding flow with paid ads.
@@ -85,7 +86,7 @@ export default function SetupPaidAds() {
 
 	const finishOnboardingSetup = async ( onBeforeFinish = noop ) => {
 		try {
-			await syncSettings();
+			await queueSettingsSync( syncSettings );
 			await onBeforeFinish();
 		} catch ( e ) {
 			handleEuPoliticalDeclarationError( e );

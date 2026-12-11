@@ -15,6 +15,7 @@ import { SHIPPING_RATE_METHOD, SHIPPING_TIME_METHOD } from '~/constants';
 import useSettings from '~/hooks/useSettings';
 import useDispatchCoreNotices from '~/hooks/useDispatchCoreNotices';
 import { handleApiError } from '~/utils/handleError';
+import queueSettingsSync from '~/utils/queueSettingsSync';
 
 /**
  * Renders the shipping rate method selector on the Settings page with auto-save.
@@ -62,7 +63,9 @@ const ShippingRateSettings = () => {
 			}
 
 			try {
-				await syncSettings();
+				// The queue keeps this sync from racing a market sync that
+				// is still running in the background.
+				await queueSettingsSync( syncSettings );
 			} catch ( error ) {
 				handleApiError(
 					error,
