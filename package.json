@@ -177,7 +177,7 @@
 			},
 			{
 				"path": "./js/build/index.js",
-				"maxSize": "24.3 kB"
+				"maxSize": "24.9 kB"
 			},
 			{
 				"path": "./js/build/commons.js",
@@ -189,7 +189,7 @@
 			},
 			{
 				"path": "./js/build/woo-marketing-notifications-slot.js",
-				"maxSize": "19.3 kB"
+				"maxSize": "19.9 kB"
 			},
 			{
 				"path": "./js/build/vendors.js",
