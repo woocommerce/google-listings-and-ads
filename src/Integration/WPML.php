@@ -117,11 +117,62 @@ class WPML implements IntegrationInterface {
 		} finally {
 			remove_filter( 'posts_where', $where_filter, 10 );
 
-			// WPML 5.0+ nests language switches and only `null` closes one; naming the
-			// previous language would open a second scope. WPML 4.x keeps a single slot,
-			// so it restores the language that was active before the switch.
-			do_action( 'wpml_switch_language', $this->has_scoped_language_switch() ? null : $previous_language );
+			$this->end_language_switch( $previous_language );
 		}
+	}
+
+	/**
+	 * Runs the given callback with WPML switched to one language.
+	 *
+	 * Outside wp-admin screens, WPML's "Adjust IDs for multilingual functionality" setting
+	 * answers a permalink or term lookup with the translation in the current language. Data
+	 * read for a post in another language (its link, its category names) then belongs to that
+	 * translation, so build such data inside this method, in the post's own language.
+	 *
+	 * The callback runs without a switch when WPML is inactive, when the language is empty or
+	 * already the current one, or when it is not one of WPML's active languages (WPML ignores
+	 * a switch to those).
+	 *
+	 * @since x.x.x
+	 *
+	 * @template T
+	 *
+	 * @param string       $language WPML language code to switch to, such as `fr`.
+	 * @param callable():T $callback The work to run in that language.
+	 *
+	 * @return T The callback's return value.
+	 */
+	public function run_in_language( string $language, callable $callback ) {
+		if ( '' === $language || ! $this->is_active() ) {
+			return $callback();
+		}
+
+		$previous_language = apply_filters( 'wpml_current_language', null );
+
+		if ( $language === $previous_language || ! in_array( $language, $this->get_active_language_codes(), true ) ) {
+			return $callback();
+		}
+
+		do_action( 'wpml_switch_language', $language );
+
+		try {
+			return $callback();
+		} finally {
+			$this->end_language_switch( $previous_language );
+		}
+	}
+
+	/**
+	 * Ends a language switch made through the `wpml_switch_language` action.
+	 *
+	 * WPML 5.0+ nests language switches and only `null` closes one; naming the previous
+	 * language would open a second scope. WPML 4.x keeps a single slot, so it restores the
+	 * language that was active before the switch.
+	 *
+	 * @param mixed $previous_language The `wpml_current_language` value read before the switch.
+	 */
+	private function end_language_switch( $previous_language ): void {
+		do_action( 'wpml_switch_language', $this->has_scoped_language_switch() ? null : $previous_language );
 	}
 
 	/**

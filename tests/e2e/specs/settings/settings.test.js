@@ -313,6 +313,9 @@ test.describe( 'Settings', () => {
 		} );
 
 		test.describe( 'when account setup is incomplete', () => {
+			const refusalMessage =
+				"Google refused this channel because it isn't eligible for YouTube Shopping. Disconnect YouTube and connect again, then pick a different channel or Brand Account.";
+
 			test.beforeAll( async () => {
 				await settingsPage.mockYouTubeAccountIncomplete();
 				await settingsPage.gotoAccounts();
@@ -342,9 +345,7 @@ test.describe( 'Settings', () => {
 				await requestPromise;
 
 				await expect(
-					settingsPage.youTubeAccountCard.getByText(
-						'The channel is not eligible for the linking program.'
-					)
+					settingsPage.youTubeAccountCard.getByText( refusalMessage )
 				).toBeVisible();
 			} );
 
@@ -368,6 +369,53 @@ test.describe( 'Settings', () => {
 						'My YouTube Channel'
 					)
 				).toBeVisible();
+				// The channel is also named while setup is incomplete, so the badge is what proves the connected state.
+				await expect(
+					settingsPage.youTubeAccountCard.getByText( 'Connected', {
+						exact: true,
+					} )
+				).toBeVisible();
+			} );
+
+			test( 'should name the channel and explain a saved refusal when the page loads', async () => {
+				await settingsPage.mockYouTubeAccountRefused();
+				await settingsPage.gotoAccounts();
+
+				await expect(
+					settingsPage.youTubeAccountCard.getByText(
+						'My YouTube Channel'
+					)
+				).toBeVisible();
+				await expect(
+					settingsPage.youTubeAccountCard.getByText( refusalMessage )
+				).toBeVisible();
+				await expect(
+					settingsPage.getYouTubeCompleteSetupButton()
+				).toBeVisible();
+			} );
+
+			test( 'should name the channel and explain the refusal when Google refuses the channel after returning from OAuth', async () => {
+				await settingsPage.mockYouTubeAccountIncomplete();
+				await settingsPage.mockNotEligibleYouTubeChannel();
+
+				const requestPromise =
+					settingsPage.registerYouTubeCompleteSetupRequest();
+
+				await settingsPage.gotoAccounts( 'youtube=connected' );
+
+				await requestPromise;
+
+				await expect(
+					settingsPage.youTubeAccountCard.getByText(
+						'My YouTube Channel'
+					)
+				).toBeVisible();
+				await expect(
+					settingsPage.youTubeAccountCard.getByText( refusalMessage )
+				).toBeVisible();
+				await expect( page ).toHaveURL( ( url ) => {
+					return ! url.searchParams.has( 'youtube' );
+				} );
 			} );
 		} );
 
@@ -391,6 +439,12 @@ test.describe( 'Settings', () => {
 					settingsPage.youTubeAccountCard.getByText(
 						'My YouTube Channel'
 					)
+				).toBeVisible();
+				// The channel is named before the link request too, so the badge is what proves the card re-fetched.
+				await expect(
+					settingsPage.youTubeAccountCard.getByText( 'Connected', {
+						exact: true,
+					} )
 				).toBeVisible();
 				await expect( page ).toHaveURL( ( url ) => {
 					return (

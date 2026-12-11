@@ -13,10 +13,17 @@ import ConnectYouTubeAccountCard from './connect-youtube-account-card';
  */
 
 /**
+ * @typedef {Object} YouTubeLinkFailure
+ * @property {string} reason Reason code Google gave for refusing to link the store to the channel, e.g. 'CHANNEL_NOT_ELIGIBLE'.
+ * @property {string} message Message that explains the refusal to the merchant.
+ */
+
+/**
  * @typedef {Object} YouTubeAccount
  * @property {'connected'|'disconnected'|'incomplete'} status Connection status.
- * @property {YouTubeChannel} [channel] Selected channel when connected.
- * @property {string} [error] Error message when channel details could not be retrieved, even though status is 'connected' or 'incomplete'.
+ * @property {YouTubeChannel|Array} [channel] Channel of the connected Google account when status is 'connected' or 'incomplete'. An empty array when the channel could not be named.
+ * @property {string} [error] Error message when the channel could not be named, even though status is 'connected' or 'incomplete'.
+ * @property {YouTubeLinkFailure} [link_failure] Saved refusal of the last attempt to complete setup. Only present when status is 'incomplete'.
  */
 
 /**

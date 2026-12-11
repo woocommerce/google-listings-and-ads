@@ -174,6 +174,128 @@ class WPMLTest extends UnitTest {
 		$this->assertSame( $callbacks_before, $this->count_posts_where_callbacks() );
 	}
 
+	public function test_run_in_language_switches_to_the_language_and_restores_the_previous_one_on_wpml_4(): void {
+		$this->fake_wpml_languages( [ 'en', 'fr', 'de' ] );
+		$integration = $this->create_language_integration( '4.9.5' );
+
+		// Pretend the request runs in German.
+		add_filter(
+			'wpml_current_language',
+			function () {
+				return 'de';
+			}
+		);
+
+		$this->record_language_switches();
+		$language_in_scope = null;
+
+		$result = $integration->run_in_language(
+			'fr',
+			function () use ( &$language_in_scope ) {
+				// The switch to French must have happened before the callback runs.
+				$language_in_scope = end( $this->switched );
+				return 'done';
+			}
+		);
+
+		$this->assertSame( 'done', $result );
+		$this->assertSame( [ 'fr', 'de' ], $this->switched );
+		$this->assertSame( 'fr', $language_in_scope );
+	}
+
+	public function test_run_in_language_closes_the_switch_with_null_on_wpml_5(): void {
+		$this->fake_wpml_languages( [ 'en', 'fr', 'de' ] );
+		$integration = $this->create_language_integration( '5.2.0' );
+
+		add_filter(
+			'wpml_current_language',
+			function () {
+				return 'de';
+			}
+		);
+
+		$this->record_language_switches();
+
+		$integration->run_in_language(
+			'fr',
+			function () {
+				return null;
+			}
+		);
+
+		$this->assertSame( [ 'fr', null ], $this->switched );
+	}
+
+	public function test_run_in_language_restores_language_even_when_callback_throws(): void {
+		$this->fake_wpml_languages( [ 'en', 'fr', 'de' ] );
+		$integration = $this->create_language_integration( '4.9.5' );
+
+		add_filter(
+			'wpml_current_language',
+			function () {
+				return 'de';
+			}
+		);
+
+		$this->record_language_switches();
+
+		try {
+			$integration->run_in_language(
+				'fr',
+				function () {
+					throw new \RuntimeException( 'boom' );
+				}
+			);
+			$this->fail( 'Expected exception was not thrown.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'boom', $e->getMessage() );
+		}
+
+		$this->assertSame( [ 'fr', 'de' ], $this->switched );
+	}
+
+	/**
+	 * @dataProvider provide_languages_that_need_no_switch
+	 *
+	 * @param bool   $is_active Whether WPML is active.
+	 * @param string $language  The language to run in, on a German request with English, French and German active.
+	 */
+	public function test_run_in_language_runs_the_callback_without_switching( bool $is_active, string $language ): void {
+		$this->fake_wpml_languages( [ 'en', 'fr', 'de' ] );
+
+		$integration = $this->createPartialMock( WPML::class, [ 'is_active', 'get_wpml_version' ] );
+		$integration->method( 'is_active' )->willReturn( $is_active );
+		$integration->method( 'get_wpml_version' )->willReturn( '5.2.0' );
+
+		add_filter(
+			'wpml_current_language',
+			function () {
+				return 'de';
+			}
+		);
+
+		$this->record_language_switches();
+
+		$result = $integration->run_in_language(
+			$language,
+			function () {
+				return 'done';
+			}
+		);
+
+		$this->assertSame( 'done', $result );
+		$this->assertSame( [], $this->switched );
+	}
+
+	public function provide_languages_that_need_no_switch(): array {
+		return [
+			'WPML is not active'              => [ false, 'fr' ],
+			'no language'                     => [ true, '' ],
+			'already the current language'    => [ true, 'de' ],
+			'not one of the active languages' => [ true, 'it' ],
+		];
+	}
+
 	/**
 	 * @dataProvider provide_wpml_versions
 	 *
