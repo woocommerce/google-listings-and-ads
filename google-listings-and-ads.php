@@ -8,12 +8,12 @@
  * Author URI: https://woocommerce.com/
  * Text Domain: google-listings-and-ads
  * Requires at least: 6.9
- * Tested up to: 7.1
+ * Tested up to: 7.2
  * Requires PHP: 7.4
  * Requires PHP Architecture: 64 bits
  * Requires Plugins: woocommerce
- * WC requires at least: 11.1
- * WC tested up to: 11.3
+ * WC requires at least: 11.2
+ * WC tested up to: 11.4
  * Woo:
  *
  * License: GPLv3
@@ -35,7 +35,7 @@ defined( 'ABSPATH' ) || exit;
 
 define( 'WC_GLA_VERSION', '3.12.0' ); // WRCS: DEFINED_VERSION.
 define( 'WC_GLA_MIN_PHP_VER', '7.4' );
-define( 'WC_GLA_MIN_WC_VER', '11.1' );
+define( 'WC_GLA_MIN_WC_VER', '11.2' );
 
 // Load and initialize the autoloader.
 require_once __DIR__ . '/src/Autoloader.php';
