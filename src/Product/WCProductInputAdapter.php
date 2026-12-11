@@ -11,6 +11,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\AttributeMapping\AttributeMappingHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ProductDescriptionUtility;
 use DateInterval;
 use WC_DateTime;
 use WC_Product;
@@ -460,10 +461,13 @@ class WCProductInputAdapter {
 			? $this->wc_product->get_description()
 			: $this->wc_product->get_short_description();
 
+		$description = ProductDescriptionUtility::render_blocks( $description, $this->wc_product->get_id() );
+
 		if ( $this->is_variation() ) {
 			$parent_description = ! empty( $this->parent_wc_product->get_description() ) && ! $use_short_description
 				? $this->parent_wc_product->get_description()
 				: $this->parent_wc_product->get_short_description();
+			$parent_description = ProductDescriptionUtility::render_blocks( $parent_description, $this->parent_wc_product->get_id() );
 			$new_line           = ! empty( $description ) && ! empty( $parent_description ) ? PHP_EOL : '';
 			$description        = $parent_description . $new_line . $description;
 		}

@@ -13,6 +13,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeSystem;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeType;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AgeGroup;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ProductDescriptionUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\GooglePriceConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\ImageUrlConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\Validatable;
@@ -332,11 +333,15 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 			$this->wc_product->get_description() :
 			$this->wc_product->get_short_description();
 
+		// Render any blocks, such as synced patterns, so Merchant Center gets HTML instead of block markup.
+		$description = ProductDescriptionUtility::render_blocks( $description, $this->wc_product->get_id() );
+
 		// prepend the parent product description to the variation product
 		if ( $this->is_variation() ) {
 			$parent_description = ! empty( $this->parent_wc_product->get_description() ) && ! $use_short_description ?
 				$this->parent_wc_product->get_description() :
 				$this->parent_wc_product->get_short_description();
+			$parent_description = ProductDescriptionUtility::render_blocks( $parent_description, $this->parent_wc_product->get_id() );
 			$new_line           = ! empty( $description ) && ! empty( $parent_description ) ? PHP_EOL : '';
 			$description        = $parent_description . $new_line . $description;
 		}

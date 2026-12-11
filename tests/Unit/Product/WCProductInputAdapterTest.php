@@ -8,6 +8,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\WCProductInputAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
+use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductDescriptionBlocksTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductTrait;
 use WC_DateTime;
 use WC_Helper_Product;
@@ -24,6 +25,7 @@ defined( 'ABSPATH' ) || exit;
 class WCProductInputAdapterTest extends UnitTest {
 
 	use ProductTrait;
+	use ProductDescriptionBlocksTrait;
 
 	/** @var string[] Debug messages captured by get_attributes_with_overrides(). */
 	protected $debug_messages = [];
@@ -2184,6 +2186,27 @@ class WCProductInputAdapterTest extends UnitTest {
 		$this->assertSame( '92000000', $attrs['price']['amountMicros'] );
 		$this->assertArrayNotHasKey( 'salePrice', $attrs );
 		$this->assertArrayNotHasKey( 'salePriceEffectiveDate', $attrs );
+	}
+
+	/**
+	 * Runs after each test is executed.
+	 */
+	public function tearDown(): void {
+		$this->unregister_context_block();
+
+		parent::tearDown();
+	}
+
+	/**
+	 * Gets the description the input adapter builds for a product.
+	 *
+	 * @param WC_Product      $product        Product to adapt.
+	 * @param WC_Product|null $parent_product Parent product for a variation.
+	 *
+	 * @return string
+	 */
+	protected function get_adapted_description( WC_Product $product, ?WC_Product $parent_product = null ): string {
+		return ( new WCProductInputAdapter( $product, 'US', $parent_product ) )->get_product_input()->get_attributes()['description'];
 	}
 
 	/**
