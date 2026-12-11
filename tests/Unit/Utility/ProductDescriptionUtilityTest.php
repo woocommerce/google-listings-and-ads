@@ -270,18 +270,108 @@ class ProductDescriptionUtilityTest extends UnitTest {
 		$this->assertCount( 2, $this->logged_exceptions );
 	}
 
-	public function test_failure_outside_a_render_callback_falls_back_to_original_content() {
+	public function test_failure_outside_block_rendering_falls_back_to_original_content() {
 		$throw = static function () {
-			throw new RuntimeException( 'Filter failed.' );
+			throw new RuntimeException( 'Parser failed.' );
 		};
-		add_filter( 'render_block', $throw );
+		add_filter( 'block_parser_class', $throw );
 
 		$rendered = ProductDescriptionUtility::render_blocks( '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->', $this->post_id );
 
-		remove_filter( 'render_block', $throw );
+		remove_filter( 'block_parser_class', $throw );
 
 		$this->assertSame( '<p>Before</p>', $rendered );
 		$this->assertCount( 1, $this->logged_exceptions );
+	}
+
+	/**
+	 * @dataProvider block_rendering_filters
+	 *
+	 * @param string $hook_name Filter that throws.
+	 */
+	public function test_throwing_block_filter_is_skipped_and_logged( string $hook_name ) {
+		$throw = static function () {
+			throw new RuntimeException( 'Filter failed.' );
+		};
+		add_filter( $hook_name, $throw );
+
+		$rendered = ProductDescriptionUtility::render_blocks( '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph --><!-- wp:gla-test/context-probe /-->', $this->post_id );
+
+		$this->assertSame( 10, has_filter( $hook_name, $throw ) );
+		remove_filter( $hook_name, $throw );
+
+		// The dynamic block output shows rendering continued instead of falling back to the original content.
+		$this->assertMatchesRegularExpression( sprintf( '@^<p[^>]*>Before</p><p>%d\|product</p>$@', $this->post_id ), $rendered );
+		$this->assertNotEmpty( $this->logged_exceptions );
+		$this->assertInstanceOf( RuntimeException::class, $this->logged_exceptions[0] );
+	}
+
+	/**
+	 * Filters that run while each block renders.
+	 *
+	 * @return array
+	 */
+	public function block_rendering_filters(): array {
+		return [
+			'pre_render_block'     => [ 'pre_render_block' ],
+			'render_block_data'    => [ 'render_block_data' ],
+			'render_block_context' => [ 'render_block_context' ],
+			'render_block'         => [ 'render_block' ],
+			'render_block_{name}'  => [ 'render_block_core/paragraph' ],
+		];
+	}
+
+	public function test_synced_pattern_renders_again_after_inner_block_filter_throws() {
+		$pattern_id = $this->create_pattern( '<!-- wp:paragraph --><p>Pattern text</p><!-- /wp:paragraph -->' );
+		$content    = sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id );
+		$throw      = static function () {
+			throw new RuntimeException( 'Filter failed.' );
+		};
+		add_filter( 'render_block_core/paragraph', $throw );
+
+		ProductDescriptionUtility::render_blocks( $content, $this->post_id );
+
+		remove_filter( 'render_block_core/paragraph', $throw );
+
+		$second = ProductDescriptionUtility::render_blocks( $content, $this->post_id );
+
+		$this->assertStringContainsString( 'Pattern text', $second );
+		$this->assertCount( 1, $this->logged_exceptions );
+	}
+
+	public function test_block_filter_callbacks_are_restored_after_rendering() {
+		global $wp_filter;
+
+		$filter = static function ( $content ) {
+			return $content;
+		};
+		add_filter( 'render_block', $filter );
+
+		ProductDescriptionUtility::render_blocks( '<!-- wp:paragraph --><p>Text</p><!-- /wp:paragraph -->', $this->post_id );
+
+		$functions = array_column( $wp_filter['render_block']->callbacks[10], 'function' );
+		remove_filter( 'render_block', $filter );
+
+		$this->assertContains( $filter, $functions );
+	}
+
+	public function test_block_filter_removed_during_rendering_stays_removed() {
+		$filter = static function ( $content ) {
+			return $content;
+		};
+		$remove = static function ( $content ) use ( $filter ) {
+			remove_filter( 'render_block', $filter, 20 );
+			return $content;
+		};
+		add_filter( 'render_block', $remove, 10 );
+		add_filter( 'render_block', $filter, 20 );
+
+		ProductDescriptionUtility::render_blocks( '<!-- wp:paragraph --><p>Text</p><!-- /wp:paragraph -->', $this->post_id );
+
+		$has_filter = has_filter( 'render_block', $filter );
+		remove_filter( 'render_block', $remove, 10 );
+
+		$this->assertFalse( $has_filter );
 	}
 
 	/**

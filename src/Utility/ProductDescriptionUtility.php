@@ -8,6 +8,7 @@ use Throwable;
 use WP_Block;
 use WP_Block_Type;
 use WP_Block_Type_Registry;
+use WP_Hook;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -27,8 +28,8 @@ class ProductDescriptionUtility {
 	 *
 	 * Content without blocks is returned unchanged. If a block throws while rendering, the error is
 	 * logged and that block renders as empty, so one faulty block does not stop the product from
-	 * syncing. If rendering fails outside a block's render callback, the original content is used
-	 * with its block comments removed.
+	 * syncing. If a block rendering filter throws, the error is logged and the filter is skipped.
+	 * If rendering fails anywhere else, the original content is used with its block comments removed.
 	 *
 	 * @since x.x.x
 	 *
@@ -63,6 +64,7 @@ class ProductDescriptionUtility {
 		add_filter( 'render_block_context', $set_context, 0, 3 );
 
 		$restore_render_callbacks = self::guard_render_callbacks();
+		$restore_render_filters   = self::guard_render_filters();
 
 		try {
 			$content = do_blocks( $content );
@@ -70,6 +72,7 @@ class ProductDescriptionUtility {
 			// Keep the original content. Its block comments are removed below.
 			self::report_failure( $failure );
 		} finally {
+			$restore_render_filters();
 			$restore_render_callbacks();
 			remove_filter( 'render_block_context', $set_context, 0 );
 		}
@@ -87,8 +90,9 @@ class ProductDescriptionUtility {
 	 * Wrap the render callback of each registered block, so a block that throws renders as empty.
 	 *
 	 * The synced pattern block is not wrapped. A failure inside a pattern is caught by the inner block's
-	 * own wrapper, so the pattern block still finishes and clears its recursion guard. Without that, later
-	 * renders of the same pattern in the request would return empty content.
+	 * own wrapper, or by the filter wrappers from guard_render_filters(), so the pattern block still
+	 * finishes and clears its recursion guard. Without that, later renders of the same pattern in the
+	 * request would return empty content.
 	 *
 	 * @since x.x.x
 	 *
@@ -118,6 +122,61 @@ class ProductDescriptionUtility {
 		return static function () use ( $originals ): void {
 			foreach ( $originals as [ $block_type, $callback ] ) {
 				$block_type->render_callback = $callback;
+			}
+		};
+	}
+
+	/**
+	 * Wrap the callbacks on the block rendering filters, so a callback that throws is skipped.
+	 *
+	 * These filters also run for the blocks inside a synced pattern. If one of them threw, the failure
+	 * would leave the pattern block before it clears its recursion guard. Later renders of the same
+	 * pattern in the request would then return empty content.
+	 *
+	 * Each callback is replaced under its existing key, so remove_filter() and has_filter() still find
+	 * it during rendering. A callback that throws returns the value it was given. Callbacks added
+	 * during rendering are not wrapped.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return callable Restores the original filter callbacks.
+	 */
+	private static function guard_render_filters(): callable {
+		global $wp_filter;
+
+		$originals = [];
+
+		foreach ( (array) $wp_filter as $hook_name => $hook ) {
+			$hook_name = (string) $hook_name;
+
+			if ( ! $hook instanceof WP_Hook || ( 'pre_render_block' !== $hook_name && 'render_block' !== $hook_name && 0 !== strpos( $hook_name, 'render_block_' ) ) ) {
+				continue;
+			}
+
+			foreach ( $hook->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $key => $callback ) {
+					$original = $callback['function'];
+					$wrapper  = static function ( ...$args ) use ( $original ) {
+						try {
+							return call_user_func_array( $original, $args );
+						} catch ( Throwable $failure ) {
+							self::report_failure( $failure );
+							return $args[0] ?? null;
+						}
+					};
+
+					$hook->callbacks[ $priority ][ $key ]['function'] = $wrapper;
+					$originals[]                                      = [ $hook, $priority, $key, $original, $wrapper ];
+				}
+			}
+		}
+
+		return static function () use ( $originals ): void {
+			foreach ( $originals as [ $hook, $priority, $key, $original, $wrapper ] ) {
+				// Skip a callback that was removed or replaced during rendering.
+				if ( isset( $hook->callbacks[ $priority ][ $key ] ) && $wrapper === $hook->callbacks[ $priority ][ $key ]['function'] ) {
+					$hook->callbacks[ $priority ][ $key ]['function'] = $original;
+				}
 			}
 		};
 	}
