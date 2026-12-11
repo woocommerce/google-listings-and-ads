@@ -340,7 +340,7 @@ class BatchProductHelper implements Service {
 					$applicable_labels[] = $main_feed_label;
 
 					$validation_result = $this->validate_product(
-						$this->product_factory->create( $product, $main_feed_label, $mapping_rules, $main_feed_label, $product_language )
+						$this->create_adapted_product( $product, $main_feed_label, $mapping_rules, $main_feed_label, $product_language )
 					);
 					if ( $validation_result instanceof BatchInvalidProductEntry ) {
 						$this->mark_as_invalid( $validation_result );
@@ -390,7 +390,7 @@ class BatchProductHelper implements Service {
 						$applicable_labels[] = $primary_currency_label;
 
 						$primary_currency_validation = $this->validate_product(
-							$this->product_factory->create( $product, $main_feed_label, $mapping_rules, $primary_currency_label, $product_language, $primary_currency )
+							$this->create_adapted_product( $product, $main_feed_label, $mapping_rules, $primary_currency_label, $product_language, $primary_currency )
 						);
 						if ( $primary_currency_validation instanceof BatchInvalidProductEntry ) {
 							$this->mark_as_invalid( $primary_currency_validation );
@@ -537,7 +537,7 @@ class BatchProductHelper implements Service {
 			$currency_override = get_woocommerce_currency() === $market_currency ? '' : $market_currency;
 
 			$validation = $this->validate_product(
-				$this->product_factory->create( $product, $market['country'], $mapping_rules, $market_feed_label, $product_language, $currency_override, $market_exchange_rate )
+				$this->create_adapted_product( $product, $market['country'], $mapping_rules, $market_feed_label, $product_language, $currency_override, $market_exchange_rate )
 			);
 			if ( $validation instanceof BatchInvalidProductEntry ) {
 				$this->mark_as_invalid( $validation );
@@ -573,6 +573,9 @@ class BatchProductHelper implements Service {
 	/**
 	 * Build the Merchant API ProductInput for a product and market.
 	 *
+	 * The input is built with WPML switched to the product's language, so its link and
+	 * category names are the product's own and not those of a translation.
+	 *
 	 * @param WC_Product $product
 	 * @param string     $target_country     Country used for shipping and tax rules.
 	 * @param string     $feed_label         Feed label for the product input.
@@ -585,18 +588,48 @@ class BatchProductHelper implements Service {
 	 * @return ProductInput
 	 */
 	protected function generate_product_input( WC_Product $product, string $target_country, string $feed_label, array $shipping_countries, array $mapping_rules, string $language = '', string $currency_override = '', float $exchange_rate = 0.0 ): ProductInput {
-		$parent = $product instanceof WC_Product_Variation
-			? $this->product_helper->get_wc_product( $product->get_parent_id() )
-			: null;
+		return $this->wpml->run_in_language(
+			$language,
+			function () use ( $product, $target_country, $feed_label, $shipping_countries, $mapping_rules, $language, $currency_override, $exchange_rate ) {
+				$parent = $product instanceof WC_Product_Variation
+					? $this->product_helper->get_wc_product( $product->get_parent_id() )
+					: null;
 
-		$attributes = $this->attribute_manager->get_all_values( $product );
-		if ( null !== $parent ) {
-			$attributes = array_merge( $this->attribute_manager->get_all_values( $parent ), $attributes );
-		}
+				$attributes = $this->attribute_manager->get_all_values( $product );
+				if ( null !== $parent ) {
+					$attributes = array_merge( $this->attribute_manager->get_all_values( $parent ), $attributes );
+				}
 
-		$adapter = new WCProductInputAdapter( $product, $target_country, $parent, $shipping_countries, $attributes, $mapping_rules, $feed_label, $language, $currency_override, $this->wpml, $exchange_rate );
+				$adapter = new WCProductInputAdapter( $product, $target_country, $parent, $shipping_countries, $attributes, $mapping_rules, $feed_label, $language, $currency_override, $this->wpml, $exchange_rate );
 
-		return $adapter->get_product_input();
+				return $adapter->get_product_input();
+			}
+		);
+	}
+
+	/**
+	 * Create the adapted product a market copy is validated with.
+	 *
+	 * Like generate_product_input(), it builds the product in its own WPML language: in
+	 * another language WPML answers with the translation's link and category names.
+	 *
+	 * @param WC_Product  $product
+	 * @param string      $target_country    Country used for shipping and tax rules.
+	 * @param array       $mapping_rules     Attribute mapping rules to apply.
+	 * @param string      $feed_label        Feed label for the product.
+	 * @param string      $language          The product's WPML language code, or an empty string.
+	 * @param string|null $currency_override Optional ISO 4217 currency code overriding the store currency.
+	 * @param float       $exchange_rate     Fixed market exchange rate used to convert prices when WPML conversion is unavailable; 0.0 when unset.
+	 *
+	 * @return WCProductAdapter
+	 */
+	private function create_adapted_product( WC_Product $product, string $target_country, array $mapping_rules, string $feed_label, string $language, ?string $currency_override = null, float $exchange_rate = 0.0 ): WCProductAdapter {
+		return $this->wpml->run_in_language(
+			$language,
+			function () use ( $product, $target_country, $mapping_rules, $feed_label, $language, $currency_override, $exchange_rate ) {
+				return $this->product_factory->create( $product, $target_country, $mapping_rules, $feed_label, $language, $currency_override, $exchange_rate );
+			}
+		);
 	}
 
 	/**
