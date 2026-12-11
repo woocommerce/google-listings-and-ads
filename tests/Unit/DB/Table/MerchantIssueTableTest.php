@@ -7,6 +7,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\DB\Table\MerchantIssueTable;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantStatuses;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
+use DateTime;
 use PHPUnit\Framework\MockObject\MockObject;
 use wpdb;
 
@@ -110,6 +111,21 @@ class MerchantIssueTableTest extends UnitTest {
 		->with( 'DELETE FROM `wp_gla_merchant_issues` WHERE `id` IN (5,8)' );
 
 		$this->mock_merchant_issue->delete_by_ids( [ 5, 8 ] );
+	}
+
+	public function test_delete_stale_deletes_records_created_at_or_before_the_given_time() {
+		global $wpdb;
+
+		$table = $this->get_installed_table();
+
+		$this->insert_issue( $table, 0, 'error', 'mc', 'account', 'earlier', '[]', '2026-10-27 09:59:59' );
+		$this->insert_issue( $table, 0, 'error', 'mc', 'account', 'same_time', '[]', '2026-10-27 10:00:00' );
+		$this->insert_issue( $table, 10, 'error', 'pre-sync', 'product', 'same_time', '[]', '2026-10-27 10:00:00' );
+		$this->insert_issue( $table, 0, 'error', 'mc', 'account', 'later', '[]', '2026-10-27 10:00:01' );
+
+		$table->delete_stale( new DateTime( '2026-10-27 10:00:00' ) );
+
+		$this->assertSame( [ 'later' ], $wpdb->get_col( "SELECT `code` FROM {$table->get_name()}" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**
@@ -405,8 +421,9 @@ class MerchantIssueTableTest extends UnitTest {
 	 * @param string             $type
 	 * @param string             $code
 	 * @param string             $countries
+	 * @param string             $created_at
 	 */
-	protected function insert_issue( MerchantIssueTable $table, int $product_id, string $severity, string $source, string $type = 'product', string $code = 'code', string $countries = '[]' ): void {
+	protected function insert_issue( MerchantIssueTable $table, int $product_id, string $severity, string $source, string $type = 'product', string $code = 'code', string $countries = '[]', string $created_at = '2026-10-27 00:00:00' ): void {
 		global $wpdb;
 
 		$wpdb->insert(
@@ -422,7 +439,7 @@ class MerchantIssueTableTest extends UnitTest {
 				'applicable_countries' => $countries,
 				'source'               => $source,
 				'type'                 => $type,
-				'created_at'           => '2026-10-27 00:00:00',
+				'created_at'           => $created_at,
 			]
 		);
 	}
