@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\AttributeMapping\AttributeMappingHelper;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\CoreMpnUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use DateInterval;
 use WC_DateTime;
@@ -328,10 +329,11 @@ class WCProductInputAdapter {
 		$this->map_shipping();
 		$this->map_product_types();
 
-		// Order matters: per-product values override rules, gtin overrides those, the override filter wins.
+		// Order matters: per-product values override rules, core gtin/mpn override those, the override filter wins.
 		$this->map_attribute_mapping_rules();
 		$this->map_gla_attributes();
 		$this->map_gtin();
+		$this->map_mpn();
 		$this->override_attributes();
 
 		// availability, condition, gender, ageGroup and sizeType (remapped to the plural
@@ -1345,6 +1347,18 @@ class WCProductInputAdapter {
 		$gtin = preg_replace( '/[^0-9]/', '', (string) $this->wc_product->get_global_unique_id() );
 		if ( ! empty( $gtin ) ) {
 			$this->attributes['gtins'] = [ $gtin ];
+		}
+	}
+
+	/**
+	 * Map the WooCommerce core MPN when available. Mirrors WCProductAdapter::map_mpn().
+	 *
+	 * @since x.x.x
+	 */
+	protected function map_mpn(): void {
+		$mpn = CoreMpnUtility::get_core_mpn( $this->wc_product );
+		if ( null !== $mpn ) {
+			$this->attributes['mpn'] = $mpn;
 		}
 	}
 

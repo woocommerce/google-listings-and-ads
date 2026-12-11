@@ -8,6 +8,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\WCProductInputAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
+use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\CoreMpnProductStub;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductTrait;
 use WC_DateTime;
 use WC_Helper_Product;
@@ -1413,6 +1414,110 @@ class WCProductInputAdapterTest extends UnitTest {
 		$attrs = ( new WCProductInputAdapter( $product, 'US', null, [], [ 'gtin' => '99999' ] ) )->get_product_input()->get_attributes();
 
 		$this->assertSame( [ '12345' ], $attrs['gtins'] );
+	}
+
+	public function test_core_mpn_overrides_per_product_mpn_and_mapping_rule() {
+		$product = $this->get_product_with_core_mpn( ' CORE-MPN ' );
+		$rules   = [
+			[
+				'attribute'               => 'mpn',
+				'source'                  => 'product:sku',
+				'category_condition_type' => 'ALL',
+				'categories'              => '',
+			],
+		];
+
+		$attrs = ( new WCProductInputAdapter( $product, 'US', null, [], [ 'mpn' => 'GLA-MPN' ], $rules ) )->get_product_input()->get_attributes();
+
+		$this->assertSame( 'CORE-MPN', $attrs['mpn'] );
+	}
+
+	public function test_empty_core_mpn_keeps_per_product_mpn() {
+		$product = $this->get_product_with_core_mpn( '  ' );
+
+		$attrs = ( new WCProductInputAdapter( $product, 'US', null, [], [ 'mpn' => 'GLA-MPN' ] ) )->get_product_input()->get_attributes();
+
+		$this->assertSame( 'GLA-MPN', $attrs['mpn'] );
+	}
+
+	public function test_override_filter_wins_over_core_mpn() {
+		$product = $this->get_product_with_core_mpn( 'CORE-MPN' );
+
+		add_filter(
+			'woocommerce_gla_product_attribute_values',
+			function () {
+				return [ 'mpn' => 'FILTERED' ];
+			}
+		);
+		$attrs = ( new WCProductInputAdapter( $product, 'US' ) )->get_product_input()->get_attributes();
+		remove_all_filters( 'woocommerce_gla_product_attribute_values' );
+
+		$this->assertSame( 'FILTERED', $attrs['mpn'] );
+	}
+
+	public function test_non_scalar_core_mpn_is_ignored() {
+		$product                 = $this->get_product_with_core_mpn( '' );
+		$product->core_mpn_value = [ 'CORE-MPN' ];
+
+		$attrs = ( new WCProductInputAdapter( $product, 'US', null, [], [ 'mpn' => 'GLA-MPN' ] ) )->get_product_input()->get_attributes();
+
+		$this->assertSame( 'GLA-MPN', $attrs['mpn'] );
+	}
+
+	public function test_variation_uses_its_own_core_mpn_and_never_the_parent_one() {
+		$parent = WC_Helper_Product::create_variation_product();
+		if ( ! method_exists( $parent, 'set_mpn' ) ) {
+			$this->markTestSkipped( 'Core MPN requires WooCommerce 11.4+.' );
+		}
+		$parent->set_mpn( 'P-1' );
+		$parent->save();
+		[ $own_id, $other_id ] = $parent->get_children();
+		$own                   = wc_get_product( $own_id );
+		$own->set_mpn( 'V-1' );
+		$own->save();
+
+		$own_attrs   = ( new WCProductInputAdapter( wc_get_product( $own_id ), 'US', $parent ) )->get_product_input()->get_attributes();
+		$other_attrs = ( new WCProductInputAdapter( wc_get_product( $other_id ), 'US', $parent ) )->get_product_input()->get_attributes();
+
+		$this->assertSame( 'V-1', $own_attrs['mpn'] );
+		$this->assertArrayNotHasKey( 'mpn', $other_attrs );
+	}
+
+	public function test_real_core_mpn_is_mapped() {
+		$product = WC_Helper_Product::create_simple_product();
+		if ( ! method_exists( $product, 'set_mpn' ) ) {
+			$this->markTestSkipped( 'Core MPN requires WooCommerce 11.4+.' );
+		}
+		$product->set_mpn( 'CORE-MPN' );
+		$product->save();
+
+		$attrs = ( new WCProductInputAdapter( $product, 'US', null, [], [ 'mpn' => 'GLA-MPN' ] ) )->get_product_input()->get_attributes();
+
+		$this->assertSame( 'CORE-MPN', $attrs['mpn'] );
+	}
+
+	/**
+	 * Returns a saved simple product whose core MPN getter returns the given value,
+	 * regardless of the WooCommerce version under test.
+	 *
+	 * @param string $core_mpn
+	 *
+	 * @return CoreMpnProductStub
+	 */
+	private function get_product_with_core_mpn( string $core_mpn ): CoreMpnProductStub {
+		$product = new CoreMpnProductStub();
+
+		$product->core_mpn_value = $core_mpn;
+		$product->set_props(
+			[
+				'name'          => 'Dummy Product',
+				'regular_price' => 10,
+				'sku'           => 'SKU-MPN',
+			]
+		);
+		$product->save();
+
+		return $product;
 	}
 
 	public function test_override_filter_accepts_mapi_keys() {
