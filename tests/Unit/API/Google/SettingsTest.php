@@ -83,7 +83,7 @@ class SettingsTest extends UnitTest {
 		$this->shipping_zone       = $this->createMock( ShippingZone::class );
 
 		// Amounts convert one-to-one so currency assertions stay readable;
-		// tests exercising real conversion arithmetic live in the adapter tests.
+		// tests exercising WPML conversion arithmetic live in the adapter tests.
 		$this->wpml = $this->createMock( WPML::class );
 		$this->wpml->method( 'convert_amount' )->willReturnCallback(
 			function ( float $amount ): ?float {
