@@ -75,34 +75,23 @@ class AssetImageProxyController extends BaseController {
 	/**
 	 * Permission callback for the image proxy endpoint.
 	 *
-	 * Allows access via either:
-	 * 1. Direct authentication with manage_woocommerce capability
-	 * 2. Valid WordPress REST nonce in query parameter (for img tag requests)
+	 * Requires the manage_woocommerce capability. Image tag requests pass the REST nonce
+	 * in the `_wpnonce` query parameter; WordPress core's cookie authentication validates
+	 * it and keeps the user logged in, so the capability check also covers those requests.
 	 *
 	 * @return callable
 	 */
 	protected function get_image_proxy_permission_callback(): callable {
-		return function ( $request ) {
-			// Check if user has direct permission (for API calls with session auth).
+		return function () {
 			if ( $this->can_manage() ) {
 				return true;
 			}
 
-			// Check for valid nonce in query parameter (for img tag requests).
-			// get_current_user_id() > 0 ensures anonymous sessions cannot use this path.
-			$nonce           = $request->get_param( '_wpnonce' );
-			$is_logged_in    = get_current_user_id() > 0;
-			$has_valid_nonce = $nonce && $is_logged_in && wp_verify_nonce( $nonce, 'wp_rest' );
-
-			if ( ! $has_valid_nonce ) {
-				return new \WP_Error(
-					'rest_forbidden',
-					__( 'Sorry, you are not allowed to do that.', 'google-listings-and-ads' ),
-					[ 'status' => 403 ]
-				);
-			}
-
-			return true;
+			return new \WP_Error(
+				'rest_forbidden',
+				__( 'Sorry, you are not allowed to do that.', 'google-listings-and-ads' ),
+				[ 'status' => 403 ]
+			);
 		};
 	}
 
@@ -148,16 +137,37 @@ class AssetImageProxyController extends BaseController {
 					);
 				}
 
-				// Fetch the image.
-				$response = wp_remote_get(
-					$image_url,
-					[
-						'timeout'     => 30,
-						'redirection' => 5,
-						'user-agent'  => 'WordPress/' . get_bloginfo( 'version' ) . '; ' . home_url(),
-						'sslverify'   => true,
-					]
-				);
+				// Keep at most this much of the download in memory. The extra 1 MB leaves
+				// room for transfer overhead, so images just under the maximum still fit.
+				$response_size_limit = $this->max_image_size + MB_IN_BYTES;
+
+				// WordPress silently cuts a download off at the limit, and the cut-off body
+				// can end up smaller than the maximum. Watch the download as it arrives and
+				// flag it if it hit the limit, so a partial image is never served.
+				$response_truncated = false;
+				$track_truncation   = function ( $data, $stored_bytes = 0 ) use ( &$response_truncated, $response_size_limit ) {
+					if ( is_string( $data ) && is_numeric( $stored_bytes ) && ( (int) $stored_bytes + strlen( $data ) ) > $response_size_limit ) {
+						$response_truncated = true;
+					}
+				};
+
+				// Watch only this request: add the watcher just before it and always remove it after.
+				// The timeout is what stops a long transfer; the size limit only caps memory.
+				add_action( 'requests-request.progress', $track_truncation, 10, 2 );
+				try {
+					$response = wp_remote_get(
+						$image_url,
+						[
+							'timeout'             => 10,
+							'redirection'         => 2,
+							'limit_response_size' => $response_size_limit,
+							'user-agent'          => 'WordPress/' . get_bloginfo( 'version' ) . '; ' . home_url(),
+							'sslverify'           => true,
+						]
+					);
+				} finally {
+					remove_action( 'requests-request.progress', $track_truncation, 10 );
+				}
 
 				// Check for errors.
 				if ( is_wp_error( $response ) ) {
@@ -212,7 +222,7 @@ class AssetImageProxyController extends BaseController {
 				$image_data = wp_remote_retrieve_body( $response );
 
 				// Check image size.
-				if ( strlen( $image_data ) > $this->max_image_size ) {
+				if ( $response_truncated || strlen( $image_data ) > $this->max_image_size ) {
 					return new Response(
 						[
 							'code'    => 'image_too_large',

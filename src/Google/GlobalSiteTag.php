@@ -991,12 +991,21 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 	/**
 	 * Set user data config when Enhanced Conversions is enabled.
 	 *
+	 * Only returned on the order-received page, where the purchase conversion fires. The data
+	 * comes from the visitor's session, so printing it on cacheable pages would let a full-page
+	 * cache serve one shopper's details to other visitors. WooCommerce already marks the
+	 * order-received page as not cacheable.
+	 *
 	 * @return string|null
 	 */
 	public function get_enhanced_conversion_tag() {
 		$enhanced_conversions = $this->options->get( OptionsInterface::ADS_ENHANCED_CONVERSIONS_ENABLED );
 
 		if ( ! $enhanced_conversions ) {
+			return;
+		}
+
+		if ( ! is_order_received_page() ) {
 			return;
 		}
 
