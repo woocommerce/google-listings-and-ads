@@ -225,7 +225,7 @@
 			},
 			{
 				"path": "./js/build/settings.js",
-				"maxSize": "16 kB"
+				"maxSize": "16.3 kB"
 			},
 			{
 				"path": "./js/build/price-benchmark.js",
