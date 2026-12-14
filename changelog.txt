@@ -1,5 +1,30 @@
 *** Google for WooCommerce Changelog ***
 
+= 3.12.0 - 2026-12-08 =
+* Add - Connect Google Search Console and see organic Google Search performance in a new Organic search tab under Reports, with an overview and top search queries, product pages and store pages.
+* Add - Connect Google Tag Manager, create or select a container from the plugin, and add its snippet to the storefront with `view_item`, `add_to_cart` and `purchase` events in the data layer. When the container already tracks the same Google Ads conversion, the plugin's own conversion tag turns off automatically.
+* Add - Bulgaria, Cyprus, Estonia, Latvia, Lithuania, Luxembourg, Malta and Slovenia to the Google Merchant Center supported countries.
+* Add - Notice on the product Inventory tab when a product on backorder has no Google availability date set.
+* Add - Notifications when the Google account is disconnected, or can't access the store's Merchant Center or Google Ads account.
+* Add - Additional usage tracking for product feed issues and Google Ads account status.
+* Tweak - Rename the Marketing > Google for WooCommerce menu item to Marketing > Google.
+* Tweak - Enable Enhanced Conversions when clicking "Enable Feature" from the Marketing Overview notifications, before redirecting to Settings.
+* Tweak - Show success/error feedback and disable options while saving the shipping rate method in Settings.
+* Fix - Continue button disabled after exiting the onboarding flow when accounts were connected at the same time.
+* Fix - Delete products with legacy Merchant Center IDs when a language is removed from a market.
+* Fix - Fatal error on the order received page when a theme or plugin passes the order ID as a string.
+* Fix - Google Ads tracking errors on stores with a comma decimal separator locale.
+* Fix - `gtag is not defined` error from the Google Ads tag when Google Analytics for WooCommerce is set up but its script is not on the page.
+* Fix - Send product names and categories to Google Ads as plain text.
+* Fix - Hide Google Ads and Merchant Center notifications on the Marketing Overview after disconnecting the accounts.
+* Fix - Prevent the coupons-not-synced notification from scanning the entire coupon catalog.
+* Fix - Remove deleted products from Merchant Center on sites using the Norwegian Bokmål (nb_NO) locale.
+* Fix - Show products already missing from Merchant Center apart from errors when deleting all synced products on the connection test page.
+* Fix - Stop retrying a Merchant Center data source that Google rejects on every product sync, so the rest of a multilingual store's markets keep syncing.
+* Fix - Sync products whose image file names contain symbols such as ™, ’ or €, instead of skipping them with an invalid image name error.
+* Fix - Sync shipping rates from the WooCommerce "Rest of the World" zone to Google Merchant Center for countries no other shipping zone covers.
+* Fix - Sync translated products to Merchant Center from background jobs on WPML sites.
+
 = 3.11.1 - 2026-12-03 =
 * Fix - Security improvements.
 

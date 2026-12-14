@@ -5,7 +5,7 @@ Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 7.4
 Requires PHP Architecture: 64 Bits
-Stable tag: 3.11.1
+Stable tag: 3.12.0
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -140,6 +140,31 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 
 == Changelog ==
 
+= 3.12.0 - 2026-12-08 =
+* Add - Connect Google Search Console and see organic Google Search performance in a new Organic search tab under Reports, with an overview and top search queries, product pages and store pages.
+* Add - Connect Google Tag Manager, create or select a container from the plugin, and add its snippet to the storefront with `view_item`, `add_to_cart` and `purchase` events in the data layer. When the container already tracks the same Google Ads conversion, the plugin's own conversion tag turns off automatically.
+* Add - Bulgaria, Cyprus, Estonia, Latvia, Lithuania, Luxembourg, Malta and Slovenia to the Google Merchant Center supported countries.
+* Add - Notice on the product Inventory tab when a product on backorder has no Google availability date set.
+* Add - Notifications when the Google account is disconnected, or can't access the store's Merchant Center or Google Ads account.
+* Add - Additional usage tracking for product feed issues and Google Ads account status.
+* Tweak - Rename the Marketing > Google for WooCommerce menu item to Marketing > Google.
+* Tweak - Enable Enhanced Conversions when clicking "Enable Feature" from the Marketing Overview notifications, before redirecting to Settings.
+* Tweak - Show success/error feedback and disable options while saving the shipping rate method in Settings.
+* Fix - Continue button disabled after exiting the onboarding flow when accounts were connected at the same time.
+* Fix - Delete products with legacy Merchant Center IDs when a language is removed from a market.
+* Fix - Fatal error on the order received page when a theme or plugin passes the order ID as a string.
+* Fix - Google Ads tracking errors on stores with a comma decimal separator locale.
+* Fix - `gtag is not defined` error from the Google Ads tag when Google Analytics for WooCommerce is set up but its script is not on the page.
+* Fix - Send product names and categories to Google Ads as plain text.
+* Fix - Hide Google Ads and Merchant Center notifications on the Marketing Overview after disconnecting the accounts.
+* Fix - Prevent the coupons-not-synced notification from scanning the entire coupon catalog.
+* Fix - Remove deleted products from Merchant Center on sites using the Norwegian Bokmål (nb_NO) locale.
+* Fix - Show products already missing from Merchant Center apart from errors when deleting all synced products on the connection test page.
+* Fix - Stop retrying a Merchant Center data source that Google rejects on every product sync, so the rest of a multilingual store's markets keep syncing.
+* Fix - Sync products whose image file names contain symbols such as ™, ’ or €, instead of skipping them with an invalid image name error.
+* Fix - Sync shipping rates from the WooCommerce "Rest of the World" zone to Google Merchant Center for countries no other shipping zone covers.
+* Fix - Sync translated products to Merchant Center from background jobs on WPML sites.
+
 = 3.11.1 - 2026-12-03 =
 * Fix - Security improvements.
 
@@ -163,28 +188,5 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 * Fix - Store YouTube conversion report exports in protected folders.
 * Fix - Delete YouTube conversion report CSVs left in the uploads export folder on update. Sites that keep these files with `woocommerce_gla_youtube_orders_csv_delete_on_complete` will have the existing ones removed.
 * Dev - Opt-in `woocommerce_gla_product_update_batch_window` filter that groups product updates from separate requests into fewer sync jobs.
-
-= 3.10.1 - 2026-11-16 =
-* Add - Allow regional WPML language codes in Markets and align supported languages with Google Merchant Center.
-* Add - Offer the Google Ads credit picker when creating a campaign after onboarding, and hide it after an offer is applied.
-* Add - Show the Programs report with Google Ads campaign data to merchants without a Merchant Center account.
-* Fix - Clear the "Pending" sync status when a product edit doesn't change the data sent to Google.
-* Fix - Configure Google Ads before early tracking events fire on block themes.
-* Fix - Preserve Google Ads purchase events when WooCommerce Analytics tracking is unavailable.
-* Fix - Prevent a fatal error on front-end URLs containing "wp-json/" when Enhanced Conversions is enabled.
-* Fix - Prevent a fatal error on wp-admin pages when the Google Ads API connection drops during the notification check.
-* Fix - Prevent number inputs from resetting amounts of 1,000 or more when the store's decimal and thousand separators match.
-* Fix - Prevent product sync failures with "Destinations of the data source are invalid: ORGANIC_EXPERIENCES" for Merchant Center accounts that can't use free listings.
-* Fix - Restore missing styles in the Markets tab.
-* Fix - Restrict the GTIN migration status REST endpoint to users with the `manage_woocommerce` capability.
-* Fix - Show Google Ads account creation errors during onboarding and clear stale errors when switching account actions.
-* Fix - Stop resubmitting unchanged products that have a sale end date but no sale start date on every sync.
-* Tweak - Add an event-level developer ID to all structured gtag ecommerce events.
-* Tweak - Add feed issue counts to the tracker snapshot: blocking account issues, disapproved products, products with error-level issues, products failing pre-sync validation, and synced products.
-* Tweak - Allow scripts and styles to share an asset handle.
-* Tweak - Bump WooCommerce "tested up to" version to 11.3.
-* Tweak - Remove leading and trailing spaces from admin strings so translators control spacing and word order.
-* Tweak - Update Google Ads credit offer copy, including the WooCommerce Inbox notes.
-* Tweak - Update the WordPress.com logo on the account connection card.
 
 [See changelog for all versions](https://raw.githubusercontent.com/woocommerce/google-listings-and-ads/trunk/changelog.txt).
