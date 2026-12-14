@@ -37,6 +37,17 @@ class ReportsController extends BaseReportsController {
 	protected const MAX_PRODUCT_DAY_INTERVAL_DAYS = 366;
 
 	/**
+	 * Most chart rows a products report filtered by product IDs may need: the number of
+	 * products times the number of intervals (days, weeks...) in the date range.
+	 *
+	 * AdsReport fetches these rows in batches to bound memory use, so this limit keeps the
+	 * number of Google Ads API calls, and the time the request takes, reasonable.
+	 *
+	 * @since x.x.x
+	 */
+	protected const MAX_PRODUCT_INTERVAL_ROWS = 10000;
+
+	/**
 	 * Register rest routes with WordPress.
 	 */
 	public function register_routes(): void {
@@ -94,7 +105,7 @@ class ReportsController extends BaseReportsController {
 		return function ( Request $request ) {
 			try {
 				$args  = $this->prepare_query_arguments( $request );
-				$error = $this->validate_product_day_interval_range( $args );
+				$error = $this->validate_product_day_interval_range( $args ) ?? $this->validate_product_interval_rows( $args );
 				if ( null !== $error ) {
 					return $error;
 				}
@@ -141,6 +152,36 @@ class ReportsController extends BaseReportsController {
 					__( 'The date range for a daily product report cannot exceed %d days. Use a shorter range or a coarser interval.', 'google-listings-and-ads' ),
 					self::MAX_PRODUCT_DAY_INTERVAL_DAYS
 				),
+				[ 'status' => 400 ]
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Reject a products report filtered by product IDs whose chart needs too many rows.
+	 *
+	 * Google Ads returns one chart row per selected product per interval, so comparing many
+	 * products over a long range needs many Google Ads API calls.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param array $args Prepared query arguments (ids, interval, after/before as DateTime).
+	 *
+	 * @return WP_Error|null WP_Error when the chart needs more rows than allowed, otherwise null.
+	 */
+	public function validate_product_interval_rows( array $args ): ?WP_Error {
+		if ( empty( $args['ids'] ) ) {
+			return null;
+		}
+
+		$rows = count( (array) $args['ids'] ) * AdsReport::get_interval_count( $args );
+
+		if ( $rows > self::MAX_PRODUCT_INTERVAL_ROWS ) {
+			return new WP_Error(
+				'gla_report_too_many_rows',
+				__( 'There is too much data to compare these products. Compare fewer products or choose a shorter date range.', 'google-listings-and-ads' ),
 				[ 'status' => 400 ]
 			);
 		}

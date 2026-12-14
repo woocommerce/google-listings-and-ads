@@ -124,6 +124,94 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 		$this->assertNull( $this->validate( [ 'interval' => 'day' ] ) );
 	}
 
+	/**
+	 * Build a list of product IDs.
+	 *
+	 * @param int $count Number of IDs.
+	 *
+	 * @return string[]
+	 */
+	private function product_ids( int $count ): array {
+		return array_map(
+			function ( $n ) {
+				return "gla_{$n}";
+			},
+			range( 1, $count )
+		);
+	}
+
+	public function test_rejects_product_comparison_with_too_many_chart_rows() {
+		// 28 products × 366 days = 10,248 rows.
+		$result = $this->controller->validate_product_interval_rows(
+			[
+				'interval' => 'day',
+				'after'    => new DateTime( '2024-01-01' ),
+				'before'   => new DateTime( '2024-12-31' ),
+				'ids'      => $this->product_ids( 28 ),
+			]
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'gla_report_too_many_rows', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+	}
+
+	public function test_allows_product_comparison_within_the_chart_row_limit() {
+		// 27 products × 366 days = 9,882 rows.
+		$result = $this->controller->validate_product_interval_rows(
+			[
+				'interval' => 'day',
+				'after'    => new DateTime( '2024-01-01' ),
+				'before'   => new DateTime( '2024-12-31' ),
+				'ids'      => $this->product_ids( 27 ),
+			]
+		);
+
+		$this->assertNull( $result );
+	}
+
+	public function test_allows_many_products_with_a_coarser_interval() {
+		// 200 products × 12 months = 2,400 rows.
+		$result = $this->controller->validate_product_interval_rows(
+			[
+				'interval' => 'month',
+				'after'    => new DateTime( '2024-01-01' ),
+				'before'   => new DateTime( '2024-12-31' ),
+				'ids'      => $this->product_ids( 200 ),
+			]
+		);
+
+		$this->assertNull( $result );
+	}
+
+	public function test_chart_row_limit_ignores_requests_without_ids_or_interval() {
+		$range = [
+			'after'  => new DateTime( '2024-01-01' ),
+			'before' => new DateTime( '2024-12-31' ),
+		];
+
+		$this->assertNull( $this->controller->validate_product_interval_rows( $range + [ 'interval' => 'day' ] ) );
+		$this->assertNull( $this->controller->validate_product_interval_rows( $range + [ 'ids' => $this->product_ids( 200 ) ] ) );
+	}
+
+	public function test_products_report_rejects_too_many_chart_rows() {
+		$this->ads_report->expects( $this->never() )->method( 'get_report_data' );
+
+		$response = $this->do_request(
+			self::ROUTE_PRODUCTS,
+			'GET',
+			[
+				'interval' => 'day',
+				'after'    => '2024-01-01T00:00:00',
+				'before'   => '2024-12-31T00:00:00',
+				'ids'      => $this->product_ids( 28 ),
+			]
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'gla_report_too_many_rows', $response->get_data()['code'] );
+	}
+
 	public function test_schema_includes_truncated() {
 		$properties = $this->controller->get_item_schema()['properties'];
 
