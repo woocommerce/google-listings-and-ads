@@ -15,6 +15,7 @@ import useGoogleAccount from '~/hooks/useGoogleAccount';
 import useGoogleMCAccount from '~/hooks/useGoogleMCAccount';
 import useGoogleAdsAccount from '~/hooks/useGoogleAdsAccount';
 import useYouTubeAccount from '~/hooks/useYouTubeAccount';
+import useGoogleBusinessProfileAccount from '~/hooks/useGoogleBusinessProfileAccount';
 import useGoogleTagManagerAccount from '~/hooks/useGoogleTagManagerAccount';
 import useGoogleSearchConsoleAccount from '~/hooks/useGoogleSearchConsoleAccount';
 import { queueRecordGlaEvent } from '~/utils/tracks';
@@ -41,6 +42,9 @@ jest.mock( '~/hooks/useGoogleAdsAccount', () =>
 );
 jest.mock( '~/hooks/useYouTubeAccount', () =>
 	jest.fn().mockName( 'useYouTubeAccount' )
+);
+jest.mock( '~/hooks/useGoogleBusinessProfileAccount', () =>
+	jest.fn().mockName( 'useGoogleBusinessProfileAccount' )
 );
 jest.mock( '~/hooks/useGoogleTagManagerAccount', () =>
 	jest.fn().mockName( 'useGoogleTagManagerAccount' )
@@ -95,6 +99,20 @@ jest.mock(
 		}
 );
 jest.mock(
+	'./google-business-profile-account-card',
+	() =>
+		function MockGoogleBusinessProfileAccountCard( { onDisconnect } ) {
+			return (
+				<>
+					<div>Google Business Profile account</div>
+					<button onClick={ onDisconnect }>
+						Disconnect Google Business Profile
+					</button>
+				</>
+			);
+		}
+);
+jest.mock(
 	'./google-tag-manager-account-card',
 	() =>
 		function MockGoogleTagManagerAccountCard( { onDisconnect } ) {
@@ -123,6 +141,7 @@ jest.mock( '../disconnect-modal', () => ( {
 	__esModule: true,
 	ALL_ACCOUNTS: 'all-accounts',
 	YOUTUBE_ACCOUNT: 'youtube-account',
+	GOOGLE_BUSINESS_PROFILE_ACCOUNT: 'google-business-profile-account',
 	GOOGLE_TAG_MANAGER_ACCOUNT: 'google-tag-manager-account',
 	SEARCH_CONSOLE_ACCOUNT: 'search-console-account',
 	default: function MockDisconnectModal( {
@@ -162,6 +181,9 @@ describe( 'Accounts', () => {
 		} );
 		useGoogleAdsAccount.mockReturnValue( { hasFinishedResolution: true } );
 		useYouTubeAccount.mockReturnValue( { hasFinishedResolution: true } );
+		useGoogleBusinessProfileAccount.mockReturnValue( {
+			hasFinishedResolution: true,
+		} );
 		useGoogleTagManagerAccount.mockReturnValue( {
 			hasFinishedResolution: true,
 		} );
@@ -186,7 +208,31 @@ describe( 'Accounts', () => {
 		expect( screen.queryByText( 'WPCom account' ) ).not.toBeInTheDocument();
 	} );
 
-	it( 'renders the YouTube card without a Google Merchant Center connection', () => {
+	it( 'shows a loading spinner until the Google Business Profile account has resolved', () => {
+		useGoogleBusinessProfileAccount.mockReturnValue( {
+			hasFinishedResolution: false,
+		} );
+
+		render( <Accounts /> );
+
+		expect( screen.queryByText( 'WPCom account' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'shows YouTube and Google Business Profile in "Grow your reach" with a Google Merchant Center connection', () => {
+		render( <Accounts /> );
+
+		expect( screen.getByText( 'Grow your reach' ) ).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', {
+				name: 'Disconnect YouTube account',
+			} )
+		).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Google Business Profile account' )
+		).toBeInTheDocument();
+	} );
+
+	it( 'still shows the Merchant Center, YouTube, and Google Business Profile cards without a Google Merchant Center connection', () => {
 		useGoogleMCAccount.mockReturnValue( {
 			hasGoogleMCConnection: false,
 			hasFinishedResolution: true,
@@ -195,15 +241,18 @@ describe( 'Accounts', () => {
 		render( <Accounts /> );
 
 		expect(
-			screen.getByRole( 'button', {
-				name: 'Disconnect YouTube account',
-			} )
+			screen.getByText( 'Merchant Center account' )
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'heading', { name: 'Grow your reach' } )
 		).toBeInTheDocument();
 		expect(
-			screen.getByText( 'Merchant Center account' )
+			screen.getByRole( 'button', {
+				name: 'Disconnect YouTube account',
+			} )
+		).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Google Business Profile account' )
 		).toBeInTheDocument();
 	} );
 
@@ -224,6 +273,32 @@ describe( 'Accounts', () => {
 		expect( queueRecordGlaEvent ).toHaveBeenCalledWith(
 			'gla_disconnected_accounts',
 			{ context: YOUTUBE_ACCOUNT }
+		);
+		expect( redirectTo ).not.toHaveBeenCalled();
+	} );
+
+	it( 'opens the Google Business Profile disconnect modal and tracks it without redirecting', async () => {
+		const user = userEvent.setup();
+
+		render( <Accounts /> );
+
+		await user.click(
+			screen.getByRole( 'button', {
+				name: 'Disconnect Google Business Profile',
+			} )
+		);
+
+		expect(
+			screen.getByText( 'google-business-profile-account' )
+		).toBeInTheDocument();
+
+		await user.click(
+			screen.getByRole( 'button', { name: 'Confirm disconnect' } )
+		);
+
+		expect( queueRecordGlaEvent ).toHaveBeenCalledWith(
+			'gla_disconnected_accounts',
+			{ context: 'google-business-profile-account' }
 		);
 		expect( redirectTo ).not.toHaveBeenCalled();
 	} );

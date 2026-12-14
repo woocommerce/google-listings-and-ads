@@ -128,4 +128,127 @@ describe( 'ConnectedYouTubeAccountCard', () => {
 		).toBeInTheDocument();
 		expect( container.querySelector( 'img[src="x"]' ) ).toBeNull();
 	} );
+
+	describe( 'when setup is incomplete', () => {
+		const refusal =
+			'Google refused this channel because it isn’t eligible for YouTube Shopping.';
+
+		it( 'names the channel and shows the saved refusal', () => {
+			render(
+				<ConnectedYouTubeAccountCard
+					youTubeAccount={ {
+						status: YOUTUBE_ACCOUNT_STATUS.INCOMPLETE,
+						channel: { id: 'UC123', label: 'My channel' },
+						link_failure: {
+							reason: 'CHANNEL_NOT_ELIGIBLE',
+							message: refusal,
+						},
+					} }
+					onDisconnect={ jest.fn() }
+				/>
+			);
+
+			expect(
+				screen.getByRole( 'link', { name: /My channel/ } )
+			).toHaveAttribute(
+				'href',
+				'https://www.youtube.com/channel/UC123'
+			);
+			expect(
+				screen.getByText( refusal, {
+					selector: '.components-notice__content',
+				} )
+			).toBeInTheDocument();
+		} );
+
+		it( 'shows the error of the latest attempt in place of the saved refusal', () => {
+			useYouTubeSetupCompleteCallback.mockReturnValue( [
+				handleFinishSetup,
+				{ loading: false, error: { message: 'Quota exceeded.' } },
+			] );
+
+			const { container } = render(
+				<ConnectedYouTubeAccountCard
+					youTubeAccount={ {
+						status: YOUTUBE_ACCOUNT_STATUS.INCOMPLETE,
+						channel: { id: 'UC123', label: 'My channel' },
+						link_failure: {
+							reason: 'CHANNEL_NOT_ELIGIBLE',
+							message: refusal,
+						},
+					} }
+					onDisconnect={ jest.fn() }
+				/>
+			);
+
+			const notices = container.querySelectorAll(
+				'.components-notice__content'
+			);
+
+			expect( notices ).toHaveLength( 1 );
+			expect( notices[ 0 ] ).toHaveTextContent( 'Quota exceeded.' );
+		} );
+
+		it( 'names the channel without a notice when nothing went wrong', () => {
+			const { container } = render(
+				<ConnectedYouTubeAccountCard
+					youTubeAccount={ {
+						status: YOUTUBE_ACCOUNT_STATUS.INCOMPLETE,
+						channel: { id: 'UC123', label: 'My channel' },
+					} }
+					onDisconnect={ jest.fn() }
+				/>
+			);
+
+			expect(
+				screen.getByRole( 'link', { name: /My channel/ } )
+			).toBeInTheDocument();
+			expect(
+				container.querySelector( '.components-notice' )
+			).toBeNull();
+		} );
+
+		it( 'shows the saved refusal, not the error of a failed channel lookup', () => {
+			const { container } = render(
+				<ConnectedYouTubeAccountCard
+					youTubeAccount={ {
+						status: YOUTUBE_ACCOUNT_STATUS.INCOMPLETE,
+						channel: [],
+						error: 'Unable to fetch channel information.',
+						link_failure: {
+							reason: 'CHANNEL_NOT_ELIGIBLE',
+							message: refusal,
+						},
+					} }
+					onDisconnect={ jest.fn() }
+				/>
+			);
+
+			const notices = container.querySelectorAll(
+				'.components-notice__content'
+			);
+
+			expect( notices ).toHaveLength( 1 );
+			expect( notices[ 0 ] ).toHaveTextContent( refusal );
+			expect( screen.queryByRole( 'link' ) ).not.toBeInTheDocument();
+		} );
+	} );
+
+	it.each( [
+		YOUTUBE_ACCOUNT_STATUS.CONNECTED,
+		YOUTUBE_ACCOUNT_STATUS.INCOMPLETE,
+	] )(
+		'renders no channel link for a %s account without a channel',
+		( status ) => {
+			// The REST API returns an empty array when it names no channel.
+			render(
+				<ConnectedYouTubeAccountCard
+					youTubeAccount={ { status, channel: [], error: '' } }
+					onDisconnect={ jest.fn() }
+				/>
+			);
+
+			expect( screen.queryByRole( 'link' ) ).not.toBeInTheDocument();
+		}
+	);
 } );
