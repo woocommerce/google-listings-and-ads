@@ -56,6 +56,9 @@ class ReviewsOptInTest extends UnitTest {
 	 */
 	public function tearDown(): void {
 		unset( $_GET['key'] );
+		if ( WC()->session ) {
+			WC()->session->set( 'customer', null );
+		}
 		parent::tearDown();
 	}
 
@@ -76,6 +79,9 @@ class ReviewsOptInTest extends UnitTest {
 		$order->save();
 
 		$_GET['key'] = $order->get_order_key();
+
+		// View the page as the customer who placed the order, the way WooCommerce shows it.
+		wp_set_current_user( $order->get_customer_id() );
 
 		$this->wp->method( 'get_query_vars' )->with( 'order-received' )->willReturn( $order->get_id() );
 
@@ -365,5 +371,260 @@ class ReviewsOptInTest extends UnitTest {
 			'not a string'    => [ 20261027 ],
 			'null'            => [ null ],
 		];
+	}
+
+	public function test_no_injection_for_logged_out_viewer_of_registered_customer_order() {
+		$order = $this->create_eligible_order();
+		wp_set_current_user( 0 );
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_no_injection_for_logged_out_viewer_of_registered_customer_order_just_placed() {
+		$order = $this->create_eligible_order();
+		$order->set_date_created( time() );
+		$order->save();
+		wp_set_current_user( 0 );
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_no_injection_for_other_logged_in_user_viewing_registered_customer_order() {
+		$order = $this->create_eligible_order();
+		$order->set_date_created( time() );
+		$order->save();
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_no_injection_for_logged_out_viewer_when_known_shopper_verification_disabled() {
+		$order = $this->create_eligible_order();
+		$order->set_date_created( time() );
+		$order->save();
+		wp_set_current_user( 0 );
+		add_filter( 'woocommerce_order_received_verify_known_shoppers', '__return_false' );
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_no_injection_for_logged_in_user_viewing_guest_order_just_placed() {
+		$order = $this->create_guest_order( time() );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_no_injection_for_guest_order_after_grace_period() {
+		$order = $this->create_guest_order();
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_injects_for_guest_order_within_grace_period() {
+		$this->create_guest_order( time() );
+
+		$this->expectOutputRegex( '/surveyoptin\.render/' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+	}
+
+	public function test_injects_for_guest_order_after_grace_period_when_session_email_matches() {
+		$this->create_guest_order();
+		WC()->initialize_session();
+		WC()->session->set( 'customer', [ 'email' => 'shopper@example.com' ] );
+
+		$this->expectOutputRegex( '/surveyoptin\.render/' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+	}
+
+	public function test_injects_for_guest_order_when_email_verification_filtered_off() {
+		$this->create_guest_order();
+		add_filter( 'woocommerce_order_email_verification_required', '__return_false' );
+
+		$this->expectOutputRegex( '/surveyoptin\.render/' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+	}
+
+	public function test_thankyou_order_key_filter_can_invalidate_the_link() {
+		$order = $this->create_eligible_order();
+		add_filter( 'woocommerce_thankyou_order_key', '__return_empty_string' );
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_thankyou_order_key_filter_cannot_replace_a_wrong_key_in_the_link() {
+		$order       = $this->create_guest_order( time() );
+		$_GET['key'] = 'not-the-right-key';
+		add_filter(
+			'woocommerce_thankyou_order_key',
+			function () use ( $order ) {
+				return $order->get_order_key();
+			}
+		);
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_thankyou_order_key_filter_cannot_supply_a_key_missing_from_the_link() {
+		$order = $this->create_guest_order( time() );
+		unset( $_GET['key'] );
+		add_filter(
+			'woocommerce_thankyou_order_key',
+			function () use ( $order ) {
+				return $order->get_order_key();
+			}
+		);
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_no_injection_when_link_key_is_an_array() {
+		$order       = $this->create_eligible_order();
+		$_GET['key'] = [ $order->get_order_key() ];
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_thankyou_order_id_filter_selects_the_order() {
+		$order       = $this->create_eligible_order();
+		$other_order = $this->create_other_order_for_customer( $order );
+		$_GET['key'] = $other_order->get_order_key();
+		add_filter(
+			'woocommerce_thankyou_order_id',
+			function () use ( $other_order ) {
+				return $other_order->get_id();
+			}
+		);
+
+		ob_start();
+		$this->opt_in->maybe_display_opt_in_snippet();
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( '"order_id":"' . $other_order->get_id() . '"', $output );
+		$this->assert_order_not_prompted( $order );
+	}
+
+	public function test_thankyou_order_id_filter_order_must_match_the_link_key() {
+		$order       = $this->create_eligible_order();
+		$other_order = $this->create_other_order_for_customer( $order );
+		add_filter(
+			'woocommerce_thankyou_order_id',
+			function () use ( $other_order ) {
+				return $other_order->get_id();
+			}
+		);
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+		$this->assert_order_not_prompted( $other_order );
+	}
+
+	public function test_no_injection_when_order_email_verification_check_throws() {
+		$order = $this->create_guest_order( time() );
+		add_filter(
+			'woocommerce_order_email_verification_grace_period',
+			function () {
+				throw new \RuntimeException( 'Grace period lookup failed.' );
+			}
+		);
+		$exceptions_reported = did_action( 'woocommerce_gla_exception' );
+
+		$this->expectOutputString( '' );
+
+		$this->opt_in->maybe_display_opt_in_snippet();
+
+		$this->assert_order_not_prompted( $order );
+		$this->assertSame( $exceptions_reported + 1, did_action( 'woocommerce_gla_exception' ) );
+	}
+
+	/**
+	 * Create a second order for the same customer that would otherwise be eligible for the prompt.
+	 *
+	 * @param \WC_Order $order The eligible order whose customer and details to copy.
+	 *
+	 * @return \WC_Order
+	 */
+	protected function create_other_order_for_customer( $order ) {
+		$other_order = WC_Helper_Order::create_order( $order->get_customer_id() );
+		$other_order->set_shipping_country( $order->get_shipping_country() );
+		$other_order->set_billing_email( $order->get_billing_email() );
+		$other_order->set_date_created( $order->get_date_created() );
+		$other_order->save();
+
+		return $other_order;
+	}
+
+	/**
+	 * Turn the eligible order into a guest order viewed by a logged-out visitor.
+	 *
+	 * @param int|null $date_created Timestamp, or null to keep the fixture's past date.
+	 *
+	 * @return \WC_Order
+	 */
+	protected function create_guest_order( ?int $date_created = null ) {
+		$order = $this->create_eligible_order();
+		$order->set_customer_id( 0 );
+		if ( null !== $date_created ) {
+			$order->set_date_created( $date_created );
+		}
+		$order->save();
+		wp_set_current_user( 0 );
+
+		return $order;
+	}
+
+	/**
+	 * Assert that a denied view did not use up the order's one-time prompt.
+	 *
+	 * @param \WC_Order $order
+	 */
+	protected function assert_order_not_prompted( $order ) {
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( '_gla_gcr_opt_in_prompted', true ) );
 	}
 }

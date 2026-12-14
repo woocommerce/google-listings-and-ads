@@ -70,12 +70,16 @@ class AdsAsset implements OptionsAwareInterface {
 	/**
 	 * Maximum image size in bytes.
 	 *
+	 * @deprecated 3.13.0 Images are downloaded by AdsImageFetcher.
+	 *
 	 * @var int
 	 */
 	protected const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 
 	/**
 	 * Timeout in seconds for downloading an image.
+	 *
+	 * @deprecated 3.13.0 Images are downloaded by AdsImageFetcher.
 	 *
 	 * @var int
 	 */
@@ -84,6 +88,8 @@ class AdsAsset implements OptionsAwareInterface {
 	/**
 	 * Maximum number of redirects to follow when downloading an image.
 	 *
+	 * @deprecated 3.13.0 Images are downloaded by AdsImageFetcher, which doesn't follow redirects.
+	 *
 	 * @var int
 	 */
 	protected const IMAGE_FETCH_MAX_REDIRECTS = 3;
@@ -91,19 +97,32 @@ class AdsAsset implements OptionsAwareInterface {
 	/**
 	 * Image types accepted by Google Ads image assets.
 	 *
+	 * @deprecated 3.13.0 Images are downloaded by AdsImageFetcher.
+	 *
 	 * @var int[]
 	 */
 	protected const SUPPORTED_IMAGE_TYPES = [ IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF ];
 
 	/**
+	 * Downloads images for image assets.
+	 *
+	 * @var AdsImageFetcher|null
+	 */
+	protected ?AdsImageFetcher $image_fetcher = null;
+
+	/**
 	 * AdsAsset constructor.
 	 *
-	 * @param GoogleAdsClient $client The Google Ads client.
-	 * @param WP              $wp The WordPress proxy.
+	 * @since 3.13.0 Added the optional `$image_fetcher` argument.
+	 *
+	 * @param GoogleAdsClient      $client        The Google Ads client.
+	 * @param WP                   $wp            The WordPress proxy.
+	 * @param AdsImageFetcher|null $image_fetcher Downloads images for image assets. Defaults to one built from `$wp`.
 	 */
-	public function __construct( GoogleAdsClient $client, WP $wp ) {
-		$this->client = $client;
-		$this->wp     = $wp;
+	public function __construct( GoogleAdsClient $client, WP $wp, ?AdsImageFetcher $image_fetcher = null ) {
+		$this->client        = $client;
+		$this->wp            = $wp;
+		$this->image_fetcher = $image_fetcher ?? new AdsImageFetcher( $wp );
 	}
 
 	/**
@@ -160,53 +179,13 @@ class AdsAsset implements OptionsAwareInterface {
 	 * @param string $url The image url.
 	 *
 	 * @return array The image data.
-	 * @throws InvalidSourceImage If the download fails, doesn't return a supported image, or the image is too large.
+	 * @throws InvalidSourceImage If the URL isn't allowed, the download fails, doesn't return a supported image, or the image is too large.
 	 */
 	public function get_image_data( string $url ): array {
-		$image_data = $this->wp->wp_remote_get(
-			$url,
-			[
-				'reject_unsafe_urls'  => true,
-				// One byte over the limit is enough to tell an oversized image apart without buffering the whole body.
-				'limit_response_size' => self::MAX_IMAGE_SIZE_BYTES + 1,
-				'timeout'             => self::IMAGE_FETCH_TIMEOUT,
-				'redirection'         => self::IMAGE_FETCH_MAX_REDIRECTS,
-			]
-		);
+		// Built on first use too, for subclasses that don't call this constructor.
+		$this->image_fetcher = $this->image_fetcher ?? new AdsImageFetcher( $this->wp );
 
-		if ( is_wp_error( $image_data ) || empty( $image_data['body'] ) ) {
-			throw InvalidSourceImage::fetch_failed( $url );
-		}
-
-		if ( 200 !== wp_remote_retrieve_response_code( $image_data ) ) {
-			throw InvalidSourceImage::fetch_failed( $url );
-		}
-
-		if ( ! str_starts_with( (string) wp_remote_retrieve_header( $image_data, 'content-type' ), 'image/' ) ) {
-			throw InvalidSourceImage::fetch_failed( $url );
-		}
-
-		// The remote server controls Content-Length, so it can only reject early. The received bytes decide.
-		if ( (int) wp_remote_retrieve_header( $image_data, 'content-length' ) > self::MAX_IMAGE_SIZE_BYTES ) {
-			throw InvalidSourceImage::too_large();
-		}
-
-		$size = strlen( $image_data['body'] );
-
-		if ( $size > self::MAX_IMAGE_SIZE_BYTES ) {
-			throw InvalidSourceImage::too_large();
-		}
-
-		$image_info = getimagesizefromstring( $image_data['body'] );
-
-		if ( false === $image_info || ! in_array( $image_info[2], self::SUPPORTED_IMAGE_TYPES, true ) ) {
-			throw InvalidSourceImage::fetch_failed( $url );
-		}
-
-		return [
-			'body' => $image_data['body'],
-			'size' => $size,
-		];
+		return $this->image_fetcher->fetch( $url );
 	}
 
 	/**
