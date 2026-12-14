@@ -22,6 +22,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\CleanupSyncedProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\AdsAccountState;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\FreshReadOptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\MerchantAccountState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
@@ -166,7 +167,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 	 */
 	public function setup_account( int $account_id ) {
 		// Reset the process if the provided ID isn't the same as the one stored in options.
-		$merchant_id = $this->options->get_merchant_id();
+		$merchant_id = $this->get_saved_merchant_id();
 		if ( $merchant_id && $merchant_id !== $account_id ) {
 			$this->reset_account_setup();
 		}
@@ -438,6 +439,8 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 			}
 		}
 
+		// A disconnect can run while a step waits on Google, so check the ID that is still saved.
+		$merchant_id = $this->get_saved_merchant_id();
 		if ( ! $merchant_id ) {
 			throw $this->prepare_exception(
 				__( 'Unable to connect a Merchant Center account. Please try again.', 'google-listings-and-ads' )
@@ -466,6 +469,22 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		}
 
 		$this->disconnect();
+	}
+
+	/**
+	 * Get the saved Merchant Center ID, bypassing the request caches.
+	 *
+	 * A concurrent disconnect deletes the ID, but this request may still hold it in its caches.
+	 *
+	 * @return int
+	 */
+	private function get_saved_merchant_id(): int {
+		if ( $this->options instanceof FreshReadOptionsInterface ) {
+			$this->options->get_fresh( OptionsInterface::MERCHANT_ID );
+		}
+
+		// Read through get_merchant_id() so the woocommerce_gla_merchant_id filter still applies.
+		return $this->options->get_merchant_id();
 	}
 
 	/**
