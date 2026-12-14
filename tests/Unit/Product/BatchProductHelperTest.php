@@ -87,6 +87,21 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 	 */
 	protected $wpml_converted_prices = [];
 
+	/**
+	 * Languages the WPML stub was asked to build a product's entries in, in call order.
+	 *
+	 * @var string[]
+	 */
+	protected $languages_built_in = [];
+
+	/**
+	 * Languages the WPML stand-in of simulate_wpml_request_language() is switched to, the
+	 * current one last.
+	 *
+	 * @var string[]
+	 */
+	protected $wpml_language_stack = [];
+
 	public function test_filter_synced_products_all_synced() {
 		$synced_product = WC_Helper_Product::create_simple_product();
 		$this->product_helper->mark_as_synced( $synced_product, $this->generate_google_product_mock() );
@@ -1023,6 +1038,283 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		$this->assertCount( 1, $fr_entries );
 		$entry = array_values( $fr_entries )[0];
 		$this->assertSame( $matching_id, $entry['product']->get_id() );
+	}
+
+	/**
+	 * A sync runs in whatever language WPML resolved for the request. WPML then answers a
+	 * permalink or term lookup for a product in another language with that language's
+	 * translation, so a French product synced from a German request used to get the German
+	 * product's link and category.
+	 *
+	 * @dataProvider provide_wpml_versions
+	 *
+	 * @param string $wpml_version WPML version: 5.0+ nests language switches, 4.x keeps a single slot.
+	 */
+	public function test_generate_mapi_update_entries_builds_link_and_categories_in_the_product_language( string $wpml_version ) {
+		$store = $this->set_up_german_request_with_translated_products( $wpml_version );
+		$links = $store['links'];
+
+		$this->rules_query->method( 'get_results' )->willReturn( [] );
+
+		// The entry is validated through a second adapter, built before the one that is sent.
+		$validated_links = [];
+		$this->validator->method( 'validate' )->willReturnCallback(
+			static function ( WCProductAdapter $adapter ) use ( &$validated_links ) {
+				$validated_links[ $adapter->getContentLanguage() ] = $adapter->getLink();
+
+				return [];
+			}
+		);
+
+		$results = $store['helper']->generate_mapi_update_entries( $store['products'] );
+
+		$this->assertCount( 2, $results );
+
+		$attributes = [];
+		foreach ( $results as $entry ) {
+			$attributes[ $entry['input']->get_content_language() ] = $entry['input']->get_attributes();
+		}
+
+		$this->assertSame( $links['fr'], $attributes['fr']['link'], 'The French product must link to its own page, not to its German translation.' );
+		$this->assertSame( [ 'Fromage' ], $attributes['fr']['productTypes'], 'The French product must carry its own category name.' );
+		$this->assertSame( $links['de'], $attributes['de']['link'] );
+		$this->assertSame( [ 'Käse' ], $attributes['de']['productTypes'] );
+		$this->assertSame( $links, $validated_links, 'The adapter used for validation must be built in the product language too.' );
+
+		// The request is back in its own language, with no language switch left open.
+		$this->assertSame( [ 'de' ], $this->wpml_language_stack );
+	}
+
+	/**
+	 * A mapping rule stores category IDs. While WPML swapped a product's categories for the
+	 * translations in the request's language, a rule on the German category matched the
+	 * French product too. It must still match now that the product keeps its own categories.
+	 */
+	public function test_generate_mapi_update_entries_applies_a_category_rule_to_products_in_a_translation_of_that_category() {
+		$store = $this->set_up_german_request_with_translated_products( '4.9.5' );
+
+		$this->rules_query->method( 'get_results' )->willReturn(
+			[
+				[
+					'attribute'               => 'brand',
+					'source'                  => 'Rule brand',
+					'category_condition_type' => 'ONLY',
+					'categories'              => (string) $store['categories']['de'],
+				],
+				[
+					'attribute'               => 'color',
+					'source'                  => 'Rule color',
+					'category_condition_type' => 'EXCEPT',
+					'categories'              => (string) $store['categories']['de'],
+				],
+			]
+		);
+
+		$validated = [];
+		$this->validator->method( 'validate' )->willReturnCallback(
+			static function ( WCProductAdapter $adapter ) use ( &$validated ) {
+				$validated[ $adapter->getContentLanguage() ] = [
+					'brand' => $adapter->getBrand(),
+					'color' => $adapter->getColor(),
+				];
+
+				return [];
+			}
+		);
+
+		$results = $store['helper']->generate_mapi_update_entries( $store['products'] );
+
+		$this->assertCount( 2, $results );
+
+		foreach ( $results as $entry ) {
+			$language   = $entry['input']->get_content_language();
+			$attributes = $entry['input']->get_attributes();
+
+			$this->assertSame( 'Rule brand', $attributes['brand'] ?? null, "The rule on the German category must apply to the product in '{$language}'." );
+			$this->assertArrayNotHasKey( 'color', $attributes, "The rule for every category except the German one must not apply to the product in '{$language}'." );
+			$this->assertSame(
+				[
+					'brand' => 'Rule brand',
+					'color' => null,
+				],
+				$validated[ $language ],
+				"The adapter used for validation must match rules the same way for the product in '{$language}'."
+			);
+		}
+	}
+
+	/**
+	 * Sets up a WPML store whose request runs in German, with a French and a German product
+	 * that are translations of each other, each in its own translation of one category.
+	 *
+	 * @param string $wpml_version WPML version: 5.0+ nests language switches, 4.x keeps a single slot.
+	 *
+	 * @return array{helper: BatchProductHelper, products: WC_Product[], links: array<string, string>, categories: array<string, int>}
+	 */
+	private function set_up_german_request_with_translated_products( string $wpml_version ): array {
+		$french_category = wp_insert_term( 'Fromage', 'product_cat' )['term_id'];
+		$german_category = wp_insert_term( 'Käse', 'product_cat' )['term_id'];
+		$french_product  = WC_Helper_Product::create_simple_product();
+		$german_product  = WC_Helper_Product::create_simple_product();
+
+		wp_set_object_terms( $french_product->get_id(), [ $french_category ], 'product_cat' );
+		wp_set_object_terms( $german_product->get_id(), [ $german_category ], 'product_cat' );
+
+		$languages = [
+			$french_product->get_id() => 'fr',
+			$german_product->get_id() => 'de',
+		];
+		$links     = [
+			'fr' => get_permalink( $french_product->get_id() ),
+			'de' => get_permalink( $german_product->get_id() ),
+		];
+		$this->assertNotSame( $links['fr'], $links['de'] );
+
+		$this->simulate_wpml_request_language(
+			'de',
+			version_compare( $wpml_version, '5.0.0', '>=' ),
+			[
+				'fr' => $french_product->get_id(),
+				'de' => $german_product->get_id(),
+			],
+			[
+				'fr' => $french_category,
+				'de' => $german_category,
+			]
+		);
+
+		$wpml = $this->createPartialMock( WPML::class, [ 'is_active', 'get_wpml_version', 'get_post_language', 'get_active_language_codes' ] );
+		$wpml->method( 'is_active' )->willReturn( true );
+		$wpml->method( 'get_wpml_version' )->willReturn( $wpml_version );
+		$wpml->method( 'get_active_language_codes' )->willReturn( [ 'en', 'fr', 'de' ] );
+		$wpml->method( 'get_post_language' )->willReturnCallback(
+			static function ( int $post_id ) use ( $languages ) {
+				return $languages[ $post_id ] ?? '';
+			}
+		);
+
+		$helper = new BatchProductHelper(
+			$this->product_meta,
+			$this->product_helper,
+			$this->validator,
+			$this->product_factory,
+			$this->rules_query,
+			$this->market_service,
+			$wpml,
+			$this->container->get( AttributeManager::class ),
+			$this->data_sources
+		);
+
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( true );
+		$this->set_up_market_service_stubs(
+			[ 'US' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [],
+				],
+			]
+		);
+
+		return [
+			'helper'     => $helper,
+			'products'   => [ $french_product, $german_product ],
+			'links'      => $links,
+			'categories' => [
+				'fr' => $french_category,
+				'de' => $german_category,
+			],
+		];
+	}
+
+	public function provide_wpml_versions(): array {
+		return [
+			'WPML 4.x' => [ '4.9.5' ],
+			'WPML 5.x' => [ '5.2.0' ],
+		];
+	}
+
+	public function test_generate_mapi_update_entries_builds_each_variation_in_its_own_language() {
+		$variable   = WC_Helper_Product::create_variation_product();
+		$variations = $variable->get_available_variations( 'objects' );
+		$french_id  = $variations[0]->get_id();
+
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( true );
+		$this->wpml->method( 'get_post_language' )
+			->willReturnCallback(
+				static function ( int $post_id ) use ( $french_id ) {
+					return $post_id === $french_id ? 'fr' : 'de';
+				}
+			);
+
+		$this->set_up_market_service_stubs(
+			[ 'US' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [],
+				],
+			]
+		);
+
+		$this->validator->method( 'validate' )->willReturn( [] );
+		$this->rules_query->method( 'get_results' )->willReturn( [] );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $variable ] );
+
+		$this->assertCount( count( $variations ), $results );
+
+		// Each variation is built twice (the adapter that is validated, then the input that
+		// is sent), both times in its own language. The variable product itself is not built.
+		$this->assertSame(
+			array_merge( [ 'fr', 'fr' ], array_fill( 0, 2 * ( count( $variations ) - 1 ), 'de' ) ),
+			$this->languages_built_in
+		);
+	}
+
+	public function test_generate_mapi_update_entries_builds_the_entries_of_every_market_and_currency_in_the_product_language() {
+		$product        = WC_Helper_Product::create_simple_product();
+		$other_currency = 'EUR' === get_woocommerce_currency() ? 'USD' : 'EUR';
+
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( true );
+		$this->wpml->method( 'get_post_language' )->willReturn( 'fr' );
+
+		$this->set_up_market_service_stubs(
+			[ 'US', 'FR' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [ 'fr' ],
+					'currency'   => [ get_woocommerce_currency(), $other_currency ],
+				],
+				'fr'      => [
+					'country'    => 'FR',
+					'feed_label' => 'FR',
+					'language'   => [ 'fr' ],
+					'currency'   => [ $other_currency ],
+				],
+			]
+		);
+
+		$this->validator->method( 'validate' )->willReturn( [] );
+		$this->rules_query->method( 'get_results' )->willReturn( [] );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+
+		$feed_labels = array_map(
+			static function ( array $entry ): string {
+				return $entry['input']->get_feed_label();
+			},
+			$results
+		);
+
+		$this->assertSame( [ 'US', 'US-FR-' . $other_currency, 'FR-FR-' . $other_currency ], $feed_labels );
+
+		// Every entry is built twice: the adapter that is validated, then the input that is sent.
+		$this->assertSame( array_fill( 0, 2 * count( $results ), 'fr' ), $this->languages_built_in );
 	}
 
 	public function test_generate_mapi_update_entries_skips_invalid_product() {
@@ -2722,6 +3014,67 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 	}
 
 	/**
+	 * Stands in for the parts of WPML that depend on its current language: the language switch,
+	 * and the "Adjust IDs for multilingual functionality" setting, which answers a permalink or
+	 * term lookup with the translation in the current language. The languages WPML is switched
+	 * to are kept in $this->wpml_language_stack, the current one last.
+	 *
+	 * @param string             $request_language  The language the request runs in.
+	 * @param bool               $scoped_switch     Whether switches nest and close with `null` (WPML 5.0+)
+	 *                                              or replace a single slot (WPML 4.x).
+	 * @param array<string, int> $post_translations Post IDs that translate each other, keyed by language.
+	 * @param array<string, int> $term_translations Term IDs that translate each other, keyed by language.
+	 */
+	private function simulate_wpml_request_language( string $request_language, bool $scoped_switch, array $post_translations, array $term_translations ): void {
+		$this->wpml_language_stack = [ $request_language ];
+
+		add_filter(
+			'wpml_current_language',
+			function () {
+				return end( $this->wpml_language_stack );
+			}
+		);
+
+		add_action(
+			'wpml_switch_language',
+			function ( $code ) use ( $request_language, $scoped_switch ) {
+				if ( ! $scoped_switch ) {
+					$this->wpml_language_stack = [ $code ?? $request_language ];
+				} elseif ( null !== $code ) {
+					$this->wpml_language_stack[] = $code;
+				} elseif ( count( $this->wpml_language_stack ) > 1 ) {
+					array_pop( $this->wpml_language_stack );
+				}
+			}
+		);
+
+		add_filter(
+			'post_type_link',
+			function ( $link, $post ) use ( $post_translations ) {
+				$translation_id = $post_translations[ end( $this->wpml_language_stack ) ] ?? $post->ID;
+
+				return in_array( $post->ID, $post_translations, true ) && $translation_id !== $post->ID
+					? get_permalink( $translation_id )
+					: $link;
+			},
+			10,
+			2
+		);
+
+		add_filter(
+			'get_term',
+			function ( $term ) use ( $term_translations ) {
+				$translation_id = $term_translations[ end( $this->wpml_language_stack ) ] ?? $term->term_id;
+
+				return in_array( $term->term_id, $term_translations, true ) && $translation_id !== $term->term_id
+					? get_term( $translation_id )
+					: $term;
+			},
+			1
+		);
+	}
+
+	/**
 	 * Resolves variable products to their variation IDs; passes simple products through.
 	 *
 	 * @param WC_Product[] $products
@@ -3048,6 +3401,16 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 			$this->wpml,
 			$this->container->get( AttributeManager::class ),
 			$this->data_sources
+		);
+
+		// Stands in for WPML::run_in_language(): runs the callback without switching language.
+		$this->languages_built_in = [];
+		$this->wpml->method( 'run_in_language' )->willReturnCallback(
+			function ( string $language, callable $callback ) {
+				$this->languages_built_in[] = $language;
+
+				return $callback();
+			}
 		);
 	}
 }
