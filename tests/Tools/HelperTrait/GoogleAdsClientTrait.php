@@ -87,6 +87,13 @@ trait GoogleAdsClientTrait {
 	protected $ads_report_queries = [];
 
 	/**
+	 * Every Ads report query received by the mocked search call, keyed by query type, in order.
+	 *
+	 * @var array<string, string[]>
+	 */
+	protected $ads_report_query_log = [];
+
+	/**
 	 * Number of Ads report search calls received by the mocked search call.
 	 *
 	 * @var int
@@ -665,7 +672,9 @@ trait GoogleAdsClientTrait {
 	 *
 	 * AdsReport runs up to three queries per report (table, totals and intervals), so the
 	 * mocked search call returns the rows for whichever query it receives, based on the
-	 * columns in its SELECT clause. Every query string is recorded in $ads_report_queries.
+	 * columns in its SELECT clause. The last query string of each type is recorded in
+	 * $ads_report_queries, and every query string in $ads_report_query_log. When a query
+	 * filters by product IDs, only the rows for those IDs are returned.
 	 *
 	 * @param array $responses {
 	 *     Mocked responses, keyed by query type.
@@ -680,6 +689,7 @@ trait GoogleAdsClientTrait {
 	 */
 	protected function generate_ads_report_query_mock( array $responses, array $args = [] ) {
 		$this->ads_report_queries      = [];
+		$this->ads_report_query_log    = [];
 		$this->ads_report_search_count = 0;
 
 		$this->service_client->method( 'search' )->willReturnCallback(
@@ -687,8 +697,28 @@ trait GoogleAdsClientTrait {
 				$query = $request->getQuery();
 				$type  = $this->get_ads_report_query_type( $query );
 
-				$this->ads_report_queries[ $type ] = $query;
+				$this->ads_report_queries[ $type ]     = $query;
+				$this->ads_report_query_log[ $type ][] = $query;
 				++$this->ads_report_search_count;
+
+				// Like Google Ads, only return the rows for the product IDs in the WHERE clause.
+				$rows = $responses[ $type ] ?? [];
+				if ( preg_match( '/segments\.product_item_id IN \(([^)]*)\)/', $query, $matches ) ) {
+					$ids  = array_map(
+						function ( $id ) {
+							return trim( $id, "' " );
+						},
+						explode( ',', $matches[1] )
+					);
+					$rows = array_values(
+						array_filter(
+							$rows,
+							function ( $row ) use ( $ids ) {
+								return ! isset( $row['segments']['productItemId'] ) || in_array( $row['segments']['productItemId'], $ids, true );
+							}
+						)
+					);
+				}
 
 				// Only the intervals query is segmented by date.
 				$row_args = $args;
@@ -710,7 +740,7 @@ trait GoogleAdsClientTrait {
 						function ( $row ) use ( $row_args ) {
 							return $this->generate_report_row_mock( $row, $row_args );
 						},
-						$responses[ $type ] ?? []
+						$rows
 					)
 				);
 

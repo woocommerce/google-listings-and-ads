@@ -23,6 +23,7 @@ use Google\Ads\GoogleAds\V23\Services\GoogleAdsRow;
 use Google\Ads\GoogleAds\V23\Services\SearchGoogleAdsResponse;
 use DateTime;
 use DateTimeInterface;
+use Exception;
 
 /**
  * Class AdsReport
@@ -52,6 +53,14 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 
 	/** Maximum number of polls to wait for another in-flight identical request (poll interval × this). */
 	private const REPORT_LOCK_MAX_POLLS = 10;
+
+	/**
+	 * Most rows one intervals (chart) query may return when the products report is filtered by
+	 * product IDs. Google Ads then returns one row per product per interval, and the Google Ads
+	 * client holds every row of a response in memory (around 80 KB each), so the product IDs are
+	 * split into batches that each stay under this number of rows.
+	 */
+	private const MAX_INTERVAL_ROWS_PER_QUERY = 1000;
 
 	/**
 	 * The Google Ads Client.
@@ -192,23 +201,26 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 
 			// 3. Intervals: segmented by date only, so one row per day (or week, month...).
 			// Rows for the same interval (one per ID when filtered by IDs) are summed here.
+			// When filtered by product IDs, the IDs are queried in batches to bound memory use.
 			if ( ! empty( $args['interval'] ) ) {
-				$this->read_report_page(
-					$this->get_report_page( $type, $aggregate_args, false ),
-					0,
-					function ( GoogleAdsRow $row ) use ( $args ) {
-						$interval = $this->get_segment_interval( $args['interval'], $row->getSegments() );
+				foreach ( $this->get_interval_query_batches( $type, $aggregate_args ) as $batch_args ) {
+					$this->read_report_page(
+						$this->get_report_page( $type, $batch_args, false ),
+						0,
+						function ( GoogleAdsRow $row ) use ( $args ) {
+							$interval = $this->get_segment_interval( $args['interval'], $row->getSegments() );
 
-						$this->increase_report_data(
-							'intervals',
-							$interval,
-							[
-								'interval'  => $interval,
-								'subtotals' => $this->get_report_row_metrics( $row, $args ),
-							]
-						);
-					}
-				);
+							$this->increase_report_data(
+								'intervals',
+								$interval,
+								[
+									'interval'  => $interval,
+									'subtotals' => $this->get_report_row_metrics( $row, $args ),
+								]
+							);
+						}
+					);
+				}
 			}
 
 			// Sort intervals to generate an ordered graph.
@@ -304,6 +316,73 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 			->set_client( $this->client, $this->options->get_ads_id() )
 			->get_results()
 			->getPage();
+	}
+
+	/**
+	 * Split the intervals query arguments into batches of product IDs.
+	 *
+	 * Google Ads requires a non-date segment used in WHERE to also be selected, so a products
+	 * report filtered by IDs returns one intervals row per product per interval. Each batch
+	 * holds as many IDs as fit in MAX_INTERVAL_ROWS_PER_QUERY rows. Campaign IDs are not a
+	 * segment, so a campaigns report always returns one row per interval and is not split.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $type Report type (campaigns or products).
+	 * @param array  $args Intervals query arguments.
+	 *
+	 * @return array[] Query arguments for each batch.
+	 */
+	private function get_interval_query_batches( string $type, array $args ): array {
+		$interval_count = self::get_interval_count( $args );
+
+		if ( 'products' !== $type || empty( $args['ids'] ) || $interval_count < 1 ) {
+			return [ $args ];
+		}
+
+		$ids_per_query = max( 1, intdiv( self::MAX_INTERVAL_ROWS_PER_QUERY, $interval_count ) );
+
+		return array_map(
+			function ( array $ids ) use ( $args ) {
+				return array_merge( $args, [ 'ids' => $ids ] );
+			},
+			array_chunk( array_values( (array) $args['ids'] ), $ids_per_query )
+		);
+	}
+
+	/**
+	 * Count the intervals (days, weeks, months...) in the report's date range, which is the
+	 * number of intervals rows Google Ads returns for each product or campaign.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param array $args Report arguments with interval, after and before.
+	 *
+	 * @return int 0 when the arguments have no interval or no date range.
+	 */
+	public static function get_interval_count( array $args ): int {
+		if ( empty( $args['interval'] ) || empty( $args['after'] ) || empty( $args['before'] ) ) {
+			return 0;
+		}
+
+		// The query filters on whole dates, so count the intervals between those dates.
+		$to_date = function ( $value ): DateTime {
+			$date = $value instanceof DateTimeInterface ? $value : new DateTime( (string) $value );
+			return new DateTime( $date->format( 'Y-m-d' ) );
+		};
+
+		try {
+			$after  = $to_date( $args['after'] );
+			$before = $to_date( $args['before'] );
+		} catch ( Exception $e ) {
+			return 0;
+		}
+
+		if ( $after > $before ) {
+			return 0;
+		}
+
+		return max( 0, (int) TimeInterval::intervals_between( $after, $before, $args['interval'] ) );
 	}
 
 	/**

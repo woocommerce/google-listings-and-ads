@@ -11,6 +11,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\GoogleAdsClientTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\Container;
+use DateTime;
 use Google\ApiCore\ApiException;
 use PHPUnit\Framework\MockObject\MockObject;
 
@@ -635,6 +636,178 @@ class AdsReportTest extends UnitTest {
 			"SELECT metrics.clicks,segments.date,campaign.id FROM shopping_performance_view WHERE campaign.id IN ('123','456')",
 			$this->ads_report_queries['intervals']
 		);
+	}
+
+	/**
+	 * Build intervals rows for one day, one row per product ID, with clicks set to the ID number.
+	 *
+	 * @param string $date Date of the rows.
+	 * @param int    $count Number of products (gla_1 to gla_{count}).
+	 *
+	 * @return array
+	 */
+	protected function product_interval_rows( string $date, int $count ): array {
+		$rows = [];
+		for ( $n = 1; $n <= $count; $n++ ) {
+			$rows[] = [
+				'metrics'  => [ 'clicks' => $n ],
+				'segments' => [
+					'date'          => $date,
+					'productItemId' => "gla_{$n}",
+				],
+			];
+		}
+
+		return $rows;
+	}
+
+	public function test_get_report_data_batches_intervals_query_by_product_ids() {
+		// 366 days, so at most 2 products fit in one intervals query of 1000 rows.
+		$report_args = [
+			'interval' => 'day',
+			'fields'   => [ 'clicks' ],
+			'after'    => new DateTime( '2024-01-01' ),
+			'before'   => new DateTime( '2024-12-31' ),
+			'ids'      => [ 'gla_1', 'gla_2', 'gla_3', 'gla_4', 'gla_5' ],
+		];
+
+		$this->generate_ads_report_query_mock(
+			[ 'intervals' => $this->product_interval_rows( '2024-01-01', 5 ) ],
+			$report_args
+		);
+
+		$result = $this->report->get_report_data( 'products', $report_args );
+
+		$intervals_queries = $this->ads_report_query_log['intervals'];
+		$this->assertCount( 3, $intervals_queries );
+		$this->assertStringContainsString( "segments.product_item_id IN ('gla_1','gla_2')", $intervals_queries[0] );
+		$this->assertStringContainsString( "segments.product_item_id IN ('gla_3','gla_4')", $intervals_queries[1] );
+		$this->assertStringContainsString( "segments.product_item_id IN ('gla_5')", $intervals_queries[2] );
+
+		// The rows of every batch are summed into the same interval.
+		$this->assertEquals(
+			[
+				[
+					'interval'  => '2024-01-01',
+					'subtotals' => [ 'clicks' => 15 ],
+				],
+			],
+			$result['intervals']
+		);
+
+		// The totals query is not split.
+		$this->assertCount( 1, $this->ads_report_query_log['totals'] );
+		$this->assertStringContainsString( "segments.product_item_id IN ('gla_1','gla_2','gla_3','gla_4','gla_5')", $this->ads_report_queries['totals'] );
+	}
+
+	public function test_get_report_data_does_not_batch_intervals_query_for_short_ranges() {
+		$report_args = [
+			'interval' => 'day',
+			'fields'   => [ 'clicks' ],
+			'after'    => new DateTime( '2024-01-01' ),
+			'before'   => new DateTime( '2024-01-30' ),
+			'ids'      => [ 'gla_1', 'gla_2', 'gla_3', 'gla_4', 'gla_5' ],
+		];
+
+		$this->generate_ads_report_query_mock(
+			[ 'intervals' => $this->product_interval_rows( '2024-01-01', 5 ) ],
+			$report_args
+		);
+
+		$result = $this->report->get_report_data( 'products', $report_args );
+
+		$this->assertCount( 1, $this->ads_report_query_log['intervals'] );
+		$this->assertSame( [ 'clicks' => 15 ], $result['intervals'][0]['subtotals'] );
+	}
+
+	public function test_get_report_data_does_not_batch_intervals_query_for_campaign_ids() {
+		$report_args = [
+			'interval' => 'day',
+			'fields'   => [ 'clicks' ],
+			'after'    => new DateTime( '2024-01-01' ),
+			'before'   => new DateTime( '2024-12-31' ),
+			'ids'      => [ '1', '2', '3', '4', '5' ],
+		];
+
+		$this->generate_ads_report_query_mock( [], $report_args );
+
+		$this->report->get_report_data( 'campaigns', $report_args );
+
+		$this->assertCount( 1, $this->ads_report_query_log['intervals'] );
+	}
+
+	/**
+	 * @dataProvider interval_count_provider
+	 *
+	 * @param array $args     Report arguments.
+	 * @param int   $expected Expected interval count.
+	 */
+	public function test_get_interval_count( array $args, int $expected ) {
+		$this->assertSame( $expected, AdsReport::get_interval_count( $args ) );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function interval_count_provider(): array {
+		return [
+			'days in a leap year'     => [
+				[
+					'interval' => 'day',
+					'after'    => new DateTime( '2024-01-01' ),
+					'before'   => new DateTime( '2024-12-31' ),
+				],
+				366,
+			],
+			'time of day is ignored'  => [
+				[
+					'interval' => 'day',
+					'after'    => new DateTime( '2024-01-01 23:00:00' ),
+					'before'   => new DateTime( '2024-01-02 01:00:00' ),
+				],
+				2,
+			],
+			'string dates'            => [
+				[
+					'interval' => 'day',
+					'after'    => '2024-01-01T00:00:00',
+					'before'   => '2024-01-10T23:59:59',
+				],
+				10,
+			],
+			'months'                  => [
+				[
+					'interval' => 'month',
+					'after'    => new DateTime( '2024-01-15' ),
+					'before'   => new DateTime( '2024-12-15' ),
+				],
+				12,
+			],
+			'no interval'             => [
+				[
+					'after'  => new DateTime( '2024-01-01' ),
+					'before' => new DateTime( '2024-12-31' ),
+				],
+				0,
+			],
+			'no date range'           => [ [ 'interval' => 'day' ], 0 ],
+			'inverted date range'     => [
+				[
+					'interval' => 'day',
+					'after'    => new DateTime( '2024-12-31' ),
+					'before'   => new DateTime( '2024-01-01' ),
+				],
+				0,
+			],
+			'invalid date'            => [
+				[
+					'interval' => 'day',
+					'after'    => 'not a date',
+					'before'   => '2024-01-01',
+				],
+				0,
+			],
+		];
 	}
 
 	public function test_get_report_data_truncated_when_table_has_more_results() {
