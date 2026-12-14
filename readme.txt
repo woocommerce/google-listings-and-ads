@@ -144,6 +144,7 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 * Add - Connect a Google Business Profile location and share posts directly to it from the post editor, with background sync, failure recovery, and WPML support.
 * Fix - Admin screens freezing when product queries ignore the offset, by stopping the physical product check when a batch brings no new products.
 * Fix - Avoid loading the Google tag (gtag.js) a second time when Site Kit by Google already loads it.
+* Fix - Security improvements.
 
 = 3.12.0 - 2026-12-08 =
 * Add - Connect Google Search Console and see organic Google Search performance in a new Organic search tab under Reports, with an overview and top search queries, product pages and store pages.
