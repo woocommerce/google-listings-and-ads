@@ -751,7 +751,7 @@ class AdsReportTest extends UnitTest {
 	 */
 	public function interval_count_provider(): array {
 		return [
-			'days in a leap year'     => [
+			'days in a leap year'    => [
 				[
 					'interval' => 'day',
 					'after'    => new DateTime( '2024-01-01' ),
@@ -759,7 +759,7 @@ class AdsReportTest extends UnitTest {
 				],
 				366,
 			],
-			'time of day is ignored'  => [
+			'time of day is ignored' => [
 				[
 					'interval' => 'day',
 					'after'    => new DateTime( '2024-01-01 23:00:00' ),
@@ -767,7 +767,7 @@ class AdsReportTest extends UnitTest {
 				],
 				2,
 			],
-			'string dates'            => [
+			'string dates'           => [
 				[
 					'interval' => 'day',
 					'after'    => '2024-01-01T00:00:00',
@@ -775,7 +775,7 @@ class AdsReportTest extends UnitTest {
 				],
 				10,
 			],
-			'months'                  => [
+			'months'                 => [
 				[
 					'interval' => 'month',
 					'after'    => new DateTime( '2024-01-15' ),
@@ -783,15 +783,15 @@ class AdsReportTest extends UnitTest {
 				],
 				12,
 			],
-			'no interval'             => [
+			'no interval'            => [
 				[
 					'after'  => new DateTime( '2024-01-01' ),
 					'before' => new DateTime( '2024-12-31' ),
 				],
 				0,
 			],
-			'no date range'           => [ [ 'interval' => 'day' ], 0 ],
-			'inverted date range'     => [
+			'no date range'          => [ [ 'interval' => 'day' ], 0 ],
+			'inverted date range'    => [
 				[
 					'interval' => 'day',
 					'after'    => new DateTime( '2024-12-31' ),
@@ -799,7 +799,7 @@ class AdsReportTest extends UnitTest {
 				],
 				0,
 			],
-			'invalid date'            => [
+			'invalid date'           => [
 				[
 					'interval' => 'day',
 					'after'    => 'not a date',
