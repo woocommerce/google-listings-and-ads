@@ -15,7 +15,7 @@ const PartialDataNotice = () => {
 	return (
 		<Notice status="warning" isDismissible={ false }>
 			{ __(
-				'Some Google Ads data for this date range couldn’t be loaded because the report is too large, so parts of this page may be incomplete.',
+				'This table shows the first 200 rows for this date range. The totals and chart above include all your Google Ads data.',
 				'google-listings-and-ads'
 			) }
 		</Notice>

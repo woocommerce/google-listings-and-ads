@@ -16,7 +16,7 @@ describe( 'PartialDataNotice', () => {
 		// Scoped to the container: Notice also speaks its text into an a11y region on the body.
 		expect(
 			within( container ).getByText(
-				/parts of this page may be incomplete/
+				/This table shows the first 200 rows for this date range/
 			)
 		).toBeInTheDocument();
 	} );
