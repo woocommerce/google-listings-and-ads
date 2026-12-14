@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\API\Google;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAsset;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsImageFetcher;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\GoogleAdsClientTrait;
@@ -48,7 +49,7 @@ class AdsAssetTest extends UnitTest {
 		'reject_unsafe_urls'  => true,
 		'limit_response_size' => self::MAX_IMAGE_BYTES + 1,
 		'timeout'             => 5,
-		'redirection'         => 3,
+		'redirection'         => 0,
 	];
 
 	/**
@@ -63,7 +64,14 @@ class AdsAssetTest extends UnitTest {
 		$this->wp      = $this->createMock( WP::class );
 		$this->options->method( 'get_ads_id' )->willReturn( $this->ads_id );
 
-		$this->asset = new AdsAsset( $this->client, $this->wp );
+		// A real fetcher with DNS stubbed, so the fixtures' example.com URLs pass the address check without a lookup.
+		$image_fetcher = $this->getMockBuilder( AdsImageFetcher::class )
+			->setConstructorArgs( [ $this->wp ] )
+			->onlyMethods( [ 'resolve_host' ] )
+			->getMock();
+		$image_fetcher->method( 'resolve_host' )->willReturn( [ '93.184.215.14' ] );
+
+		$this->asset = new AdsAsset( $this->client, $this->wp, $image_fetcher );
 		$this->asset->set_options_object( $this->options );
 	}
 
@@ -160,7 +168,7 @@ class AdsAssetTest extends UnitTest {
 		$data = [
 			'id'         => self::TEMPORARY_ID,
 			'field_type' => AssetFieldType::SQUARE_MARKETING_IMAGE,
-			'content'    => 'image.jpg',
+			'content'    => 'https://example.com/image.jpg',
 		];
 
 		$this->wp->expects( $this->exactly( 1 ) )
@@ -186,7 +194,7 @@ class AdsAssetTest extends UnitTest {
 	public function test_create_assets_image_asset_exception() {
 		$data = [
 			'field_type' => AssetFieldType::SQUARE_MARKETING_IMAGE,
-			'content'    => 'https://incorrect_url.com/image.jpg',
+			'content'    => 'https://example.com/incorrect.jpg',
 		];
 
 		$this->wp->expects( $this->exactly( 1 ) )
@@ -199,6 +207,56 @@ class AdsAssetTest extends UnitTest {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( sprintf( 'There was a problem loading the url: %s', $data['content'] ) );
 		$this->asset->create_assets( [ $data ], self::TEMPORARY_ID );
+	}
+
+	public function test_get_image_data_uses_image_fetcher() {
+		$url           = 'https://cdn.example.org/image.gif';
+		$image_data    = [
+			'body' => 'bytes',
+			'size' => 5,
+		];
+		$image_fetcher = $this->createMock( AdsImageFetcher::class );
+		$image_fetcher->expects( $this->once() )
+			->method( 'fetch' )
+			->with( $url )
+			->willReturn( $image_data );
+
+		$this->wp->expects( $this->never() )->method( 'wp_remote_get' );
+
+		$asset = new AdsAsset( $this->client, $this->wp, $image_fetcher );
+
+		$this->assertSame( $image_data, $asset->get_image_data( $url ) );
+	}
+
+	public function test_get_image_data_without_injected_fetcher_rejects_host_that_is_not_allowed() {
+		$this->wp->expects( $this->never() )->method( 'wp_remote_get' );
+
+		$asset = new AdsAsset( $this->client, $this->wp );
+
+		$this->expectException( InvalidSourceImage::class );
+		$asset->get_image_data( 'https://169.254.169.254/latest/meta-data/' );
+	}
+
+	public function test_get_image_data_in_subclass_that_skips_parent_constructor() {
+		$this->wp->expects( $this->never() )->method( 'wp_remote_get' );
+
+		// Same state as a subclass whose constructor doesn't call the parent constructor.
+		$asset    = ( new \ReflectionClass( AdsAsset::class ) )->newInstanceWithoutConstructor();
+		$property = new \ReflectionProperty( AdsAsset::class, 'wp' );
+		$property->setAccessible( true );
+		$property->setValue( $asset, $this->wp );
+
+		$this->expectException( InvalidSourceImage::class );
+		$asset->get_image_data( 'https://169.254.169.254/latest/meta-data/' );
+	}
+
+	public function test_get_image_data_rejects_host_that_is_not_allowed() {
+		$this->wp->expects( $this->never() )->method( 'wp_remote_get' );
+
+		$this->expectException( InvalidSourceImage::class );
+		$this->expectExceptionMessage( 'There was a problem loading the url: https://169.254.169.254/latest/meta-data/' );
+
+		$this->asset->get_image_data( 'https://169.254.169.254/latest/meta-data/' );
 	}
 
 	public function test_get_image_data_non_200_response() {
@@ -511,7 +569,7 @@ class AdsAssetTest extends UnitTest {
 	 */
 	protected function assert_asset_content( $operations, $assets, $starting_index = 0 ) {
 		foreach ( $operations as $operation ) {
-			$this->assertEquals( $assets[ $starting_index ]['content'], $this->get_asset_content( $operation->getAssetOperation()->getCreate(), $assets[ $starting_index ]['field_type'] ) );
+			$this->assertEquals( $this->get_expected_asset_content( $assets[ $starting_index ] ), $this->get_asset_content( $operation->getAssetOperation()->getCreate(), $assets[ $starting_index ]['field_type'] ) );
 			++$starting_index;
 		}
 	}
@@ -639,7 +697,7 @@ class AdsAssetTest extends UnitTest {
 			$assets[] = [
 				'id'         => null,
 				'field_type' => AssetFieldType::SQUARE_MARKETING_IMAGE,
-				'content'    => 'image' . $i . '.jpg',
+				'content'    => 'https://example.com/image' . $i . '.jpg',
 			];
 		}
 
