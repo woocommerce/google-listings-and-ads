@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Tracking;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Ads\AdsService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\LocationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Ads;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantMetrics;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Middleware;
@@ -49,6 +50,8 @@ class TrackerSnapshotTest extends UnitTest {
 	/** @var MockObject|ProductImageSizeAudit $image_size_audit */
 	protected $image_size_audit;
 
+	/** @var MockObject|LocationService $location_service */
+	protected $location_service;
 	/** @var MockObject|TagManagerConnection $tag_manager_connection */
 	protected $tag_manager_connection;
 
@@ -87,6 +90,7 @@ class TrackerSnapshotTest extends UnitTest {
 		$this->target_audience           = $this->createMock( TargetAudience::class );
 		$this->market_service            = $this->createMock( MarketService::class );
 		$this->image_size_audit          = $this->createMock( ProductImageSizeAudit::class );
+		$this->location_service          = $this->createMock( LocationService::class );
 		$this->search_console_connection = $this->createMock( SearchConsoleConnection::class );
 		$this->options                   = $this->createMock( OptionsInterface::class );
 
@@ -121,6 +125,24 @@ class TrackerSnapshotTest extends UnitTest {
 		$this->transients = $this->createMock( TransientsInterface::class );
 
 		$this->build_snapshot();
+	}
+
+	public function test_reports_a_connected_business_profile_location() {
+		$this->location_service->method( 'get_selected_location' )->willReturn( [ 'id' => '100' ] );
+
+		$settings = $this->invoke_get_settings();
+
+		$this->assertArrayHasKey( 'google_business_profile_connected', $settings );
+		$this->assertSame( 'yes', $settings['google_business_profile_connected'] );
+	}
+
+	public function test_reports_no_business_profile_connection_when_no_location_is_connected() {
+		$this->location_service->method( 'get_selected_location' )->willReturn( null );
+
+		$settings = $this->invoke_get_settings();
+
+		$this->assertArrayHasKey( 'google_business_profile_connected', $settings );
+		$this->assertSame( 'no', $settings['google_business_profile_connected'] );
 	}
 
 	public function test_reviews_collection_is_yes_when_enabled() {
@@ -722,6 +744,7 @@ class TrackerSnapshotTest extends UnitTest {
 		$container->addShared( TargetAudience::class, $this->target_audience );
 		$container->addShared( MarketService::class, $this->market_service );
 		$container->addShared( ProductImageSizeAudit::class, $this->image_size_audit );
+		$container->addShared( LocationService::class, $this->location_service );
 		$container->addShared( TransientsInterface::class, $this->transients );
 		$container->addShared( TagManagerConnection::class, $this->tag_manager_connection );
 		$container->addShared( SearchConsoleConnection::class, $this->search_console_connection );

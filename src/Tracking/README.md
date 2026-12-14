@@ -15,6 +15,7 @@ As in WooCommerce core, only non-sensitive data about how a store is set up and 
     -   Google Ads account connected ID
     -   Google Tag Manager container connection status
     -   Number of markets whose first language or currency differs from the store default
+    -   Google Business Profile location connection status
     -   Feed issue counts from the last completed Merchant Center status check (counts only, no product data): blocking account issues, products disapproved in at least one market, products with error-level issues, products failing pre-sync validation, and total synced products. Merchant Center account and product issues, and the product statuses behind the approved and disapproved counts, count only when they apply to Shopping ads or free listings; the Merchant API also returns them for other programs, such as Display ads and YouTube. A variable product counts once, and can count as both failing pre-sync validation and synced when only some of its variations fail. The counts are empty when Merchant Center is not connected or no status check has completed.
     -   Feed issue details from the same status check (codes and counts only, no product data): when the check completed, the number of approved or partially approved products (a product disapproved in any market counts only as disapproved, so approved and disapproved products never add up to more than the synced products), the number of critical account issues, up to 10 Merchant Center account issue codes with their highest severity, whether critical account issues cover all, some, or none of the target countries of every syncing market (a country counts only where the issue is critical, not where it is only an error), which of GLA's own account issue codes are present (only `missing_contact_information`, `shipping_settings_sync_failed`, and `incompatible_google_product_feed`; codes other extensions add are never sent), and the 5 most common error-level Merchant Center product issue codes and pre-sync issue codes with the number of products that have each. Pre-sync codes built from unparsed issue text are grouped as `presync_error_other`. Each detail is empty on its own when it is missing or invalid, so a summary saved by an older version still sends its counts.
     -   Number of Google Ads campaigns currently serving (enabled, and not ended, pending, or suspended)
@@ -93,6 +94,31 @@ When a site verification with Google fails
 ### `gla_site_verify_success`
 
 When a site is successfully verified with Google
+
+### `gla_google_business_profile_location_connected`
+
+When a Google Business Profile location is connected.
+
+### `gla_google_business_profile_sync_success`
+
+When Google Business Profile accepts a post.
+
+#### Properties
+
+| name   | type     | description                                                                    |
+| ------ | -------- | ------------------------------------------------------------------------------ |
+| `type` | `string` | The kind of send: `create` when the post is sent to Google for the first time. |
+
+### `gla_google_business_profile_sync_failure`
+
+When sending a post to Google Business Profile fails.
+
+#### Properties
+
+| name     | type     | description                                                                                                |
+| -------- | -------- | ---------------------------------------------------------------------------------------------------------- |
+| `type`   | `string` | The kind of send: `create` when the post is sent to Google for the first time.                             |
+| `reason` | `string` | Google's error status, such as `INVALID_ARGUMENT`. Empty when Google gave none, such as a network failure. |
 
 ### `gla_created_campaign`
 
@@ -547,18 +573,18 @@ Triggered when datepicker (date ranger picker) is updated,
 `after` | `string` | Value selected in datepicker.
 #### Emitters
 - [`AppDateRangeFilterPicker`](../../js/src/pages/dashboard/app-date-range-filter-picker/index.js#L27) with `report: props.trackEventReportId` and `data` given by `DateRangeFilterPicker`'s `onRangeSelect` callback.
-- [`ProductsReportFilters`](../../js/src/pages/reports/products/products-report-filters.js#L39)
+- [`ProductsReportFilters`](../../js/src/pages/reports/products/products-report-filters.js#L44)
 - [`ProgramsReportFilters`](../../js/src/pages/reports/programs/programs-report-filters.js#L38)
 - [`SearchConsoleReportFilters`](../../js/src/pages/reports/search-console/search-console-report-filters.js#L32)
 
-### [`gla_disconnected_accounts`](../../js/src/pages/settings/accounts/index.js#L37)
+### [`gla_disconnected_accounts`](../../js/src/pages/settings/accounts/index.js#L43)
 Accounts are disconnected from the Settings > Accounts subtab.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
-`context` | `string` | (`all-accounts`\|`youtube-account`\|`google-tag-manager-account`\|`search-console-account`) - indicate which accounts have been disconnected.
+`context` | `string` | (`all-accounts`\|`youtube-account`\|`google-tag-manager-account`\|`search-console-account`\|`google-business-profile-account`) - indicate which accounts have been disconnected.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/accounts/index.js#L52)
+- [`exports`](../../js/src/pages/settings/accounts/index.js#L58)
 
 ### [`gla_documentation_link_click`](../../js/src/components/app-documentation-link/index.js#L6)
 When a documentation link is clicked.
@@ -590,7 +616,7 @@ When a documentation link is clicked.
 	- with `{ context: 'edit-ads', link_id: 'eu-political-content', href: 'https://support.google.com/adspolicy/answer/6014595' }`
 - [`FaqLink`](../../js/src/pages/price-benchmark/faq-link.js#L20) with `{ context: 'price-benchmark-suggestions', link_id: 'price-benchmark-suggestions-faq' }` and the URL.
 - [`Faqs`](../../js/src/components/paid-ads/asset-group/faqs.js#L22) with `{ context: 'assets-faq', linkId: 'assets-faq-about-ad-formats-available-in-different-campaign-types', href: 'https://support.google.com/google-ads/answer/1722124' }`.
-- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L448)
+- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L447)
 	- with `{ context: 'faqs', linkId: 'general-requirements', href: 'https://woocommerce.com/document/google-for-woocommerce/get-started/requirements/#general-requirements' }`.
 	- with `{ context: 'faqs', linkId: 'claiming-urls', href: 'https://support.google.com/merchants/answer/7527436' }`.
 	- with `{ context: 'faqs', linkId: 'google-merchant-center-requirements', href: 'https://woocommerce.com/document/google-for-woocommerce/get-started/requirements/#google-merchant-center-requirements' }`.
@@ -601,7 +627,7 @@ When a documentation link is clicked.
 - [`Faqs`](../../js/src/pages/onboarding/setup-stepper/setup-accounts/faqs.js#L68) with `{ context: 'faqs', link_id: 'find-a-partner', href: 'https://comparisonshoppingpartners.withgoogle.com/find_a_partner/' }`
 - [`GetStartedCard`](../../js/src/pages/get-started/get-started-card/index.js#L23) with `{ context: 'get-started', linkId: 'wp-terms-of-service', href: 'https://wordpress.com/tos/' }`.
 - [`GetStartedWithHeroCard`](../../js/src/pages/get-started/get-started-with-hero-card/index.js#L24) with `{ context: 'get-started-with-hero', linkId: 'wp-terms-of-service', href: 'https://wordpress.com/tos/' }`.
-- [`GoogleMCDisclaimer`](../../js/src/pages/onboarding/setup-stepper/setup-accounts/index.js#L36)
+- [`GoogleMCDisclaimer`](../../js/src/pages/onboarding/setup-stepper/setup-accounts/index.js#L37)
 	- with `{ context: 'setup-mc-accounts', link_id: 'comparison-shopping-services', href: 'https://support.google.com/merchants/topic/9080307' }`
 	- with `{ context: 'setup-mc-accounts', link_id: 'comparison-shopping-partners-find-a-partner', href: 'https://comparisonshoppingpartners.withgoogle.com/find_a_partner/' }`
 - [`IssuesTableDataModal`](../../js/src/pages/product-feed/issues-table-card/issues-table-data-modal.js#L21) with { context: 'issues-data-table-modal' }
@@ -609,7 +635,7 @@ When a documentation link is clicked.
 - [`ReclaimUrlCard`](../../js/src/components/google-mc-account-card/reclaim-url-card/index.js#L40) with `{ context: 'setup-mc', link_id: 'claim-url', href: 'https://support.google.com/merchants/answer/176793' }`
 - [`RequestFullAccessGoogleAccountCard`](../../js/src/components/google-account-card/request-full-access-google-account-card.js#L26) with `{ context: 'setup-mc-accounts', link_id: 'required-google-permissions', href: 'https://woocommerce.com/document/google-for-woocommerce/get-started/setup-and-configuration/#required-google-permissions' }`
 - [`SetupEnhancedConversions`](../../js/src/pages/settings/enhanced-conversions/setup-enhanced-conversions.js#L24) with `{ context: 'setup-enhanced-conversions', link_id: 'enhanced-conversions-read-more', href: 'https://support.google.com/google-ads/answer/9888656' }`
-- [`ShippingRateMethodSection`](../../js/src/components/shipping-rate-section/shipping-rate-method-section.js#L27)
+- [`ShippingRateMethodSection`](../../js/src/components/shipping-rate-section/shipping-rate-method-section.js#L28)
 	- with `{ context: 'setup-mc-shipping', link_id: 'shipping-read-more', href: 'https://support.google.com/merchants/answer/7050921' }`
 	- with `{ context: 'setup-mc-shipping', link_id: 'shipping-manual', href: 'https://www.google.com/retail/solutions/merchant-center/' }`
 - [`ShippingTimeSection`](../../js/src/components/free-listings/configure-product-listings/shipping-time-section.js#L17) with `{ context: 'setup-mc-shipping', link_id: 'shipping-read-more', href: 'https://support.google.com/merchants/answer/7050921' }`
@@ -645,7 +671,7 @@ Triggered when edit links are clicked from product feed table.
 #### Emitters
 - [`ProductFeedTableCard`](../../js/src/pages/product-feed/product-feed-table-card/index.js#L65)
 
-### [`gla_edit_product_issue_click`](../../js/src/pages/product-feed/issues-table-card/index.js#L44)
+### [`gla_edit_product_issue_click`](../../js/src/pages/product-feed/issues-table-card/index.js#L43)
 Triggered when edit links are clicked from Issues to resolve table.
 #### Properties
 | name | type | description |
@@ -704,7 +730,7 @@ Clicking on faq item to collapse or expand it.
 	- with `{ context: 'campaign-management', id: 'what-will-my-ads-look-like', action: 'expand' | 'collapse' }`.
 	- with `{ context: 'campaign-management', id: 'what-makes-these-ads-different-from-service-ads', action: 'expand' | 'collapse' }`.
 	- with `{ context: 'campaign-management', id: 'what-makes-these-ads-different-from-product-ads', action: 'expand' | 'collapse' }`.
-- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L448)
+- [`Faqs`](../../js/src/pages/get-started/faqs/index.js#L447)
 	- with `{ context: 'get-started', id: 'what-do-i-need-to-get-started', action: 'expand' }`.
 	- with `{ context: 'get-started', id: 'what-do-i-need-to-get-started', action: 'collapse' }`.
 	- with `{ context: 'get-started', id: 'what-if-i-already-have-free-listings', action: 'expand' }`.
@@ -743,7 +769,7 @@ Triggered when changing products & variations filter,
 `filter` | `string` | Value of the filter (e.g. `"all" \| "single-product" \| "compare-products"`)
 `filter_variation` | `string` | Value of the variation filter (e.g. `"single-variation" \| "compare-variations"`)
 #### Emitters
-- [`ProductsReportFilters`](../../js/src/pages/reports/products/products-report-filters.js#L39)
+- [`ProductsReportFilters`](../../js/src/pages/reports/products/products-report-filters.js#L44)
 - [`ProgramsReportFilters`](../../js/src/pages/reports/programs/programs-report-filters.js#L38)
 
 ### [`gla_gen_ai_edit_image_confirmation_cancel_button_click`](../../js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js#L54)
@@ -953,6 +979,117 @@ Google Ads Promo component is shown.
 - [`GoogleAdsPromo`](../../js/src/meta-boxes/channel-visibility/google-ads-promo.js#L43) with `{ context: channel-visibility-meta-box }`.
 - [`GoogleAdsPromo`](../../js/src/meta-boxes/order-attribution/google-ads-promo.js#L61) with `{ context: 'order-attribution-meta-box' }`.
 
+### [`gla_google_business_profile_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L206)
+Clicking on the button to disconnect the Google Business Profile account.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L242) When the user confirms the disconnection of the Google Business Profile account.
+
+### [`gla_google_business_profile_check_again_button_click`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/no-locations-card/no-business-profile-account-notice.js#L19)
+Clicking "Check again" to look for a Google Business Profile again after none was found.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/no-locations-card/no-business-profile-account-notice.js#L35) with `{ context: 'settings-business-profile' }`.
+
+### [`gla_google_business_profile_connect_button_click`](../../js/src/pages/settings/accounts/google-business-profile-account-card/allow-access-google-business-profile-account-card.js#L26)
+Clicking the button to grant the Google Business Profile scope.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
+#### Emitters
+- [`AllowAccessGoogleBusinessProfileAccountCard`](../../js/src/pages/settings/accounts/google-business-profile-account-card/allow-access-google-business-profile-account-card.js#L67)
+
+### [`gla_google_business_profile_connection_try_again_button_click`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/connection-error-notice.js#L19)
+Clicking "Try again" after connecting a Google Business Profile location failed.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
+`retry_type` | `string` | Which step is retried. Possible values: 'connect' (falls back to the location picker), 'status_refresh' (refreshes the status of an already-connected location).
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/connection-error-notice.js#L40) with `{ context: 'settings-business-profile', retry_type: 'connect' | 'status_refresh' }`.
+
+### [`gla_google_business_profile_create_account_button_click`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/create-new-link.js#L15)
+Clicking the link to create a new Google Business Profile account off-site.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/create-new-link.js#L53) with `{ context: 'settings-business-profile' }`.
+
+### [`gla_google_business_profile_create_location_button_click`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/create-new-link.js#L22)
+Clicking the link to create a new Google Business Profile location off-site.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/create-new-link.js#L53) with `{ context: 'settings-business-profile' }`.
+
+### [`gla_google_business_profile_location_connect_button_click`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/single-location-card/index.js#L16)
+Clicking "Connect" to connect the one Google Business Profile location found.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/single-location-card/index.js#L32) with `{ context: 'settings-business-profile' }`.
+
+### [`gla_google_business_profile_location_save_button_click`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/multiple-locations-card/connect-location-form.js#L19)
+Clicking "Save" to connect the Google Business Profile location picked from several found.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/multiple-locations-card/connect-location-form.js#L36) with `{ context: 'settings-business-profile' }`.
+
+### [`gla_google_business_profile_locations_try_again_button_click`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/locations-error-card/locations-error-notice.js#L15)
+Clicking "Try again" after the Google Business Profile locations couldn't be loaded.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/locations-error-card/locations-error-notice.js#L30) with `{ context: 'settings-business-profile' }`.
+
+### [`gla_google_business_profile_post_link_click`](../../js/src/components/business-profile-share-control/index.js#L38)
+Clicking the "View on Google Business Profile" link to a post shared to Google Business Profile.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates which editor the link was clicked in. Possible values: 'business-profile-share-panel' (block editor), 'business-profile-share-meta-box' (Classic Editor).
+#### Emitters
+- [`exports`](../../js/src/components/business-profile-share-control/index.js#L71) with `{ context }`.
+
+### [`gla_google_business_profile_share_toggle_click`](../../js/src/components/business-profile-share-control/index.js#L29)
+Turning the "Share on my Business Profile" toggle on or off.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates which editor the toggle was clicked in. Possible values: 'business-profile-share-panel' (block editor), 'business-profile-share-meta-box' (Classic Editor).
+`status` | `string` | Whether sharing was turned on or off. Possible values: 'on', 'off'.
+`is_shared` | `boolean` | Whether the post has already been shared to Google Business Profile.
+#### Emitters
+- [`exports`](../../js/src/components/business-profile-share-control/index.js#L71) with `{ context, status, is_shared }`.
+
+### [`gla_google_business_profile_status_try_again_button_click`](../../js/src/pages/settings/accounts/google-business-profile-account-card/status-error-card.js#L19)
+Clicking "Try again" after the Google Business Profile connection status couldn't be loaded.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
+#### Emitters
+- [`exports`](../../js/src/pages/settings/accounts/google-business-profile-account-card/status-error-card.js#L35) with `{ context: 'settings-business-profile' }`.
+
 ### [`gla_google_mc_link_click`](../../js/src/utils/tracks.js#L234)
 Clicking on a Google Merchant Center link.
 #### Properties
@@ -975,14 +1112,14 @@ Clicking on the button to connect the Google Search Console account.
 - [`ConnectGoogleSearchConsoleAccountCard`](../../js/src/pages/settings/accounts/google-search-console-account-card/connect-google-search-console-account-card.js#L41)
 - [`ConnectPrompt`](../../js/src/pages/reports/search-console/connect-prompt/index.js#L93) with `{ context: 'reports-search-console' }`.
 
-### [`gla_google_search_console_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L150)
+### [`gla_google_search_console_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L220)
 Clicking on the button to disconnect the Google Search Console account.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
 `context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-search-console'.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L170) When the user confirms the disconnection of the Google Search Console account.
+- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L242) When the user confirms the disconnection of the Google Search Console account.
 
 ### [`gla_google_search_console_connect_button_click`](../../js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/indicator.js#L36)
 Clicking on the button to (re)connect the Google Search Console account — covers reconnecting after
@@ -1056,6 +1193,7 @@ Clicking on the link to view all store pages in Google Search Console.
 `context` | `string` | Indicates from which page the link was clicked. Possible value: 'reports-search-console'.
 #### Emitters
 - [`ViewAllInSearchConsoleLink`](../../js/src/pages/reports/search-console/view-all-in-search-console-link.js#L54)
+
 ### [`gla_google_tag_manager_account_connect_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/indicator.js#L14)
 Clicking on the button to connect the selected Google Tag Manager account.
 #### Properties
@@ -1065,14 +1203,14 @@ Clicking on the button to connect the selected Google Tag Manager account.
 #### Emitters
 - [`exports`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/indicator.js#L36)
 
-### [`gla_google_tag_manager_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L150)
+### [`gla_google_tag_manager_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L213)
 Clicking on the button to disconnect the Google Tag Manager account.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
 `context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-tag-manager'.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L170) When the user confirms the disconnection of the Google Tag Manager account.
+- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L242) When the user confirms the disconnection of the Google Tag Manager account.
 
 ### [`gla_google_tag_manager_allow_access_button_click`](../../js/src/pages/settings/accounts/google-tag-manager-account-card/allow-access-google-tag-manager-account-card.js#L20)
 Clicking the button to grant the Google Tag Manager scope.
@@ -1591,10 +1729,10 @@ Event fired when the "Save" button in the EditMarketModal is clicked.
 #### Emitters
 - [`ModalFooter`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L35) when the save button is clicked with context of "edit_market_modal"
 
-### [`gla_search_console_report_viewed`](../../js/src/pages/reports/search-console/index.js#L15)
+### [`gla_search_console_report_viewed`](../../js/src/pages/reports/search-console/index.js#L17)
 The Organic search report is viewed.
 #### Emitters
-- [`SearchConsoleReport`](../../js/src/pages/reports/search-console/index.js#L26) each time the Organic search tab is opened.
+- [`SearchConsoleReport`](../../js/src/pages/reports/search-console/index.js#L28) each time the Organic search tab is opened.
 
 ### [`gla_set_up_merchant_center_click`](../../js/src/pages/settings/accounts/google-merchant-center-account-card/connect-button.js#L12)
 The Merchant Center "Connect" button is clicked from Settings > Accounts.
@@ -1828,14 +1966,14 @@ Clicking on the button to connect YouTube account.
 #### Emitters
 - [`ConnectYouTubeAccountCard`](../../js/src/pages/settings/accounts/youtube-account-card/connect-youtube-account-card.js#L35)
 
-### [`gla_youtube_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L143)
+### [`gla_youtube_account_disconnect_button_click`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L199)
 Clicking on the button to disconnect the YouTube account.
 #### Properties
 | name | type | description |
 | ---- | ---- | ----------- |
 `context` | `string` | Indicates from which page the button was clicked. Possible value: 'settings-youtube'.
 #### Emitters
-- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L170) When the user confirms the disconnection of the YouTube account.
+- [`exports`](../../js/src/pages/settings/disconnect-modal/confirm-modal.js#L242) When the user confirms the disconnection of the YouTube account.
 
 ### [`gla_youtube_shopping_tour_close_button_click`](../../js/src/components/tours/youtube-shopping-tour.js#L26)
 When the tour is closed.

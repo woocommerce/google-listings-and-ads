@@ -98,7 +98,7 @@ class WC {
 	 * @return array Country names keyed by country code. Empty if shipping is disabled, including when the
 	 *               `wc_shipping_enabled` filter disables it.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	public function get_shipping_countries(): array {
 		if ( null === $this->shipping_countries ) {

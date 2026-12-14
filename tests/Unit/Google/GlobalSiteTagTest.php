@@ -143,10 +143,14 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->gtag_js->expects( $this->once() )
 			->method( 'is_adding_framework' )
 			->willReturn( true );
-		$this->wp->expects( $this->once() )
+		$this->wp->expects( $this->exactly( 2 ) )
 			->method( 'wp_script_is' )
-			->with( 'woocommerce-google-analytics-integration', 'enqueued' )
-			->willReturn( false );
+			->willReturnMap(
+				[
+					[ 'woocommerce-google-analytics-integration', 'enqueued', false ],
+					[ 'google_gtagjs', 'done', false ],
+				]
+			);
 		$this->wp->expects( $this->never() )->method( 'wp_add_inline_script' );
 
 		ob_start();
@@ -190,12 +194,13 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->gtag_js->expects( $this->once() )
 			->method( 'is_adding_framework' )
 			->willReturn( true );
-		$this->wp->expects( $this->exactly( 2 ) )
+		$this->wp->expects( $this->exactly( 3 ) )
 			->method( 'wp_script_is' )
 			->willReturnMap(
 				[
 					[ 'woocommerce-google-analytics-integration', 'enqueued', true ],
 					[ 'woocommerce-google-analytics-integration', 'done', false ],
+					[ 'google_gtagjs', 'done', false ],
 				]
 			);
 		$this->wp->expects( $this->once() )
@@ -254,6 +259,102 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->assertStringContainsString( "gtag('config', 'test_id'", $filtered_snippet );
 	}
 
+	public function test_site_kit_gtag_is_reused_when_already_printed() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		$this->options->method( 'get' )->willReturnMap(
+			[ [ OptionsInterface::ADS_ENHANCED_CONVERSIONS_ENABLED, null, true ] ]
+		);
+		$this->wc->method( 'get_customer_details' )->willReturn( [ 'email' => 'customer@example.com' ] );
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( false );
+		$this->wp->expects( $this->once() )
+			->method( 'wp_script_is' )
+			->with( 'google_gtagjs', 'done' )
+			->willReturn( true );
+		$this->wp->expects( $this->once() )
+			->method( 'wp_print_inline_script_tag' )
+			->with(
+				$this->callback(
+					function ( string $script ) {
+						// activate_consent_defaults() prints the shim and consent default earlier in wp_head.
+						$this->assertStringNotContainsString( 'function gtag()', $script );
+						$this->assertStringNotContainsString( "'consent', 'default'", $script );
+						$this->assertStringContainsString( 'gtag("config", "test_id", { "groups": "GLA", "send_page_view": false });', $script );
+						$this->assertStringContainsString( "gtag('set', 'developer_id.dOGY3NW', true);", $script );
+						$this->assertStringContainsString( 'gtag("set", "user_data"', $script );
+						$this->assertStringNotContainsString( "gtag('js'", $script );
+
+						return true;
+					}
+				)
+			);
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertSame( '', $output );
+	}
+
+	public function test_site_kit_gtag_is_reused_when_wcga_handle_is_not_enqueued() {
+		$this->gtag_js->ga4w_v2 = true;
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( true );
+		$this->wp->expects( $this->exactly( 2 ) )
+			->method( 'wp_script_is' )
+			->willReturnMap(
+				[
+					[ 'woocommerce-google-analytics-integration', 'enqueued', false ],
+					[ 'google_gtagjs', 'done', true ],
+				]
+			);
+		$this->wp->expects( $this->never() )->method( 'wp_add_inline_script' );
+		$this->wp->expects( $this->once() )
+			->method( 'wp_print_inline_script_tag' )
+			->with( $this->stringContains( 'gtag("config", "test_id"' ) );
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertSame( '', $output );
+	}
+
+	/**
+	 * @dataProvider site_kit_gtag_fallback_provider
+	 *
+	 * @param bool  $site_kit_printed Whether Site Kit already printed its gtag.js.
+	 * @param mixed $reuse            Value returned by the reuse filter.
+	 */
+	public function test_global_site_tag_is_printed_when_site_kit_gtag_is_not_reused( bool $site_kit_printed, $reuse ) {
+		add_filter(
+			'woocommerce_gla_reuse_site_kit_gtag',
+			function () use ( $reuse ) {
+				return $reuse;
+			}
+		);
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( false );
+		$this->wp->expects( $this->once() )
+			->method( 'wp_script_is' )
+			->with( 'google_gtagjs', 'done' )
+			->willReturn( $site_kit_printed );
+		$this->wp->expects( $this->never() )->method( 'wp_print_inline_script_tag' );
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'googletagmanager.com/gtag/js?id=test_id', $output );
+		$this->assertStringContainsString( 'gtag("config", "test_id"', $output );
+	}
+
+	public function site_kit_gtag_fallback_provider(): array {
+		return [
+			'Site Kit gtag not printed'          => [ false, true ],
+			'reuse disabled by filter'           => [ true, false ],
+			'filter returns a non-boolean value' => [ true, 'yes' ],
+		];
+	}
+
 	/**
 	 * The WP Consent API bridge is the only GLA script that lifts the consent default
 	 * printed with GLA's own tag, so GLA enqueues it whenever it prints that tag,
@@ -269,8 +370,9 @@ class GlobalSiteTagTest extends UnitTest {
 	 * @param bool $run_head             Whether the template calls wp_head.
 	 * @param bool $expect_bridge        Whether GLA prints its own tag and enqueues the WP Consent API bridge.
 	 * @param bool $override_display     Whether a subclass replaces display_global_site_tag() without calling the parent.
+	 * @param bool $site_kit_printed     Whether Site Kit already printed its gtag.js, so GLA prints only its config.
 	 */
-	public function test_wp_consent_api_bridge_follows_printed_global_site_tag( bool $wcga_active, bool $wcga_adds_framework, bool $wcga_handle_enqueued, bool $run_head, bool $expect_bridge, bool $override_display = false ) {
+	public function test_wp_consent_api_bridge_follows_printed_global_site_tag( bool $wcga_active, bool $wcga_adds_framework, bool $wcga_handle_enqueued, bool $run_head, bool $expect_bridge, bool $override_display = false, bool $site_kit_printed = false ) {
 		require_once dirname( __DIR__, 2 ) . '/data/wp-consent-api-functions.php';
 		if ( $wcga_active && ! class_exists( '\\WC_Google_Gtag_JS', false ) ) {
 			class_alias( self::class, 'WC_Google_Gtag_JS' );
@@ -295,6 +397,7 @@ class GlobalSiteTagTest extends UnitTest {
 			[
 				[ 'woocommerce-google-analytics-integration', 'enqueued', $wcga_handle_enqueued ],
 				[ 'woocommerce-google-analytics-integration', 'done', false ],
+				[ 'google_gtagjs', 'done', $site_kit_printed ],
 			]
 		);
 		$this->wp->method( 'wp_add_inline_script' )->willReturn( true );
@@ -334,7 +437,7 @@ class GlobalSiteTagTest extends UnitTest {
 			array_map( 'unlink', $stubbed_scripts );
 		}
 
-		$this->assertSame( $expect_bridge, str_contains( $output, 'Global site tag (gtag.js)' ) );
+		$this->assertSame( $expect_bridge && ! $site_kit_printed, str_contains( $output, 'Global site tag (gtag.js)' ) );
 		$this->assertContains( 'gla-gtag-events', $enqueued );
 		$this->assertSame( $expect_bridge, in_array( 'gla-wp-consent-api', $enqueued, true ) );
 	}
@@ -348,6 +451,7 @@ class GlobalSiteTagTest extends UnitTest {
 			'Woo Analytics active, no wp_head'             => [ true, false, false, false, true ],
 			'Woo Analytics carries the Ads configuration'  => [ true, true, true, true, false ],
 			'Subclass replaces display_global_site_tag()'  => [ true, false, false, true, true, true ],
+			'Site Kit printed its gtag.js'                 => [ false, false, false, true, true, false, true ],
 		];
 	}
 
@@ -1377,6 +1481,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_null_when_no_customer_data() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Setup empty customer data.
 		$this->wc->expects( $this->once() )
 			->method( 'get_customer_details' )
@@ -1392,6 +1498,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_set_with_customer_email() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Setup test customer with email address only.
 		$email      = 'test@mail.test';
 		$email_hash = hash( 'sha256', strtolower( trim( $email ) ) );
@@ -1411,6 +1519,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_set_with_customer_phone() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Test GB phone number with hashed e614 format.
 		$phone      = '01629 582299';
 		$phone_hash = hash( 'sha256', strtolower( trim( '+441629582299' ) ) );
@@ -1436,6 +1546,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_empty_when_only_customer_phone_available() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Test GB phone number with hashed e614 format.
 		$phone      = '01629 582299';
 		$phone_hash = hash( 'sha256', strtolower( trim( '+441629582299' ) ) );
@@ -1459,6 +1571,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_set_with_customer_address() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Test GB address with hashed names.
 		$first      = 'Test';
 		$last       = 'Customer';
@@ -1491,6 +1605,70 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->assertStringContainsString( $first_hash, $gtag );
 		$this->assertStringContainsString( $last_hash, $gtag );
 		$this->assertStringContainsString( $postcode, $gtag );
+	}
+
+	public function test_enhanced_conversion_data_is_not_printed_outside_order_received_page() {
+		// Session data printed on a cacheable page can be served to other visitors by a full-page cache.
+		add_filter( 'woocommerce_is_order_received_page', '__return_false' );
+
+		$this->wc->expects( $this->never() )->method( 'get_customer_details' );
+		$this->options->method( 'get' )->willReturn( true );
+
+		$this->assertEmpty( $this->tag->get_enhanced_conversion_tag() );
+	}
+
+	public function test_global_site_tag_omits_user_data_outside_order_received_page() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_false' );
+
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[
+					OptionsInterface::ADS_CONVERSION_ACTION,
+					null,
+					[
+						'conversion_id'    => self::TEST_CONVERSION_ID,
+						'conversion_label' => self::TEST_CONVERSION_LABEL,
+					],
+				],
+				[ OptionsInterface::ADS_ENHANCED_CONVERSIONS_ENABLED, null, true ],
+			]
+		);
+		$this->wc->method( 'get_customer_details' )->willReturn( [ 'email' => 'customer@example.com' ] );
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( false );
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'gtag("config"', $output );
+		$this->assertStringNotContainsString( 'user_data', $output );
+	}
+
+	public function test_global_site_tag_includes_user_data_on_order_received_page() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[
+					OptionsInterface::ADS_CONVERSION_ACTION,
+					null,
+					[
+						'conversion_id'    => self::TEST_CONVERSION_ID,
+						'conversion_label' => self::TEST_CONVERSION_LABEL,
+					],
+				],
+				[ OptionsInterface::ADS_ENHANCED_CONVERSIONS_ENABLED, null, true ],
+			]
+		);
+		$this->wc->method( 'get_customer_details' )->willReturn( [ 'email' => 'customer@example.com' ] );
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( false );
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'gtag("set", "user_data"', $output );
+		$this->assertStringContainsString( hash( 'sha256', 'customer@example.com' ), $output );
 	}
 
 	public function test_register_wires_up_view_item_hook_for_a_tag_manager_only_connection() {
