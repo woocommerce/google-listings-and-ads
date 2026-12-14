@@ -27,8 +27,9 @@ const SYNC_ERROR_NOTICE_ID = 'gla-background-settings-sync-error';
  * on. The sync waits in the shared queue for any sync started before it.
  *
  * A failed sync shows an error notice with the given message and a Retry
- * button. Retry runs only the sync again, so the change that needed the sync
- * is not repeated.
+ * button. The notice stays until the merchant clicks Retry or dismisses it,
+ * because the page may offer no other way to sync again. Retry runs only the
+ * sync again, so the change that needed the sync is not repeated.
  *
  * @return {(errorMessage: string) => Promise<void>} Starts a sync. The promise resolves when that sync ends, whether it succeeded or failed.
  */
@@ -45,6 +46,7 @@ const useBackgroundSettingsSync = () => {
 
 				handleApiError( error, errorMessage, undefined, {
 					id: SYNC_ERROR_NOTICE_ID,
+					explicitDismiss: true,
 					actions: [
 						{
 							label: __( 'Retry', 'google-listings-and-ads' ),

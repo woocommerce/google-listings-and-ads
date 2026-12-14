@@ -51,6 +51,7 @@ describe( 'useBackgroundSettingsSync', () => {
 			undefined,
 			expect.objectContaining( {
 				id: expect.any( String ),
+				explicitDismiss: true,
 				actions: [
 					expect.objectContaining( {
 						label: 'Retry',
@@ -74,5 +75,23 @@ describe( 'useBackgroundSettingsSync', () => {
 		await new Promise( process.nextTick );
 		expect( queueSettingsSync ).toHaveBeenCalledTimes( 2 );
 		expect( handleApiError ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'shows the notice again when the retried sync fails', async () => {
+		const error = new Error( 'sync failed' );
+		queueSettingsSync
+			.mockRejectedValueOnce( error )
+			.mockRejectedValueOnce( error );
+		const { result } = renderHook( () => useBackgroundSettingsSync() );
+
+		await result.current( 'Sync failed.' );
+
+		const { id, actions } = handleApiError.mock.calls[ 0 ][ 3 ];
+		actions[ 0 ].onClick();
+		await new Promise( process.nextTick );
+
+		expect( queueSettingsSync ).toHaveBeenCalledTimes( 2 );
+		expect( handleApiError ).toHaveBeenCalledTimes( 2 );
+		expect( handleApiError.mock.calls[ 1 ][ 3 ].id ).toBe( id );
 	} );
 } );
