@@ -109,7 +109,7 @@ class ItemLevelIssue {
 	/**
 	 * Get the reporting context (program) the issue applies to, e.g. SHOPPING_ADS or DISPLAY_ADS.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @return string|null
 	 */

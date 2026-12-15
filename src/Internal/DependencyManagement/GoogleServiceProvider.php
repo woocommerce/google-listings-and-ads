@@ -21,6 +21,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsConversionAction;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsReport;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAssetGroupAsset;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAsset;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsImageFetcher;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\BudgetMetrics;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\BudgetRecommendations;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\AccountManagementApiClient;
@@ -160,6 +161,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		AdsAssetGenerationService::class          => true,
 		AdsAssetGroupAsset::class                 => true,
 		AdsAsset::class                           => true,
+		AdsImageFetcher::class                    => true,
 		BudgetMetrics::class                      => true,
 		BudgetRecommendations::class              => true,
 		AccountManagementApiClient::class         => true,
@@ -210,7 +212,8 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		$this->share( AdsCampaignAsset::class, GoogleAdsClient::class );
 		$this->share( AdsCampaignBudget::class, GoogleAdsClient::class );
 		$this->share( AdsAssetGroupAsset::class, GoogleAdsClient::class, AdsAsset::class );
-		$this->share( AdsAsset::class, GoogleAdsClient::class, WP::class );
+		$this->share( AdsAsset::class, GoogleAdsClient::class, WP::class, AdsImageFetcher::class );
+		$this->share( AdsImageFetcher::class, WP::class );
 		$this->share( AdsCampaignCriterion::class );
 		$this->share( AdsCampaignLabel::class, GoogleAdsClient::class );
 		$this->share( AdsConversionAction::class, GoogleAdsClient::class );

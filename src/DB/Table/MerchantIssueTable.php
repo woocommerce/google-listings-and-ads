@@ -165,7 +165,7 @@ CREATE TABLE `{$this->get_sql_safe_name()}` (
 	/**
 	 * Get the codes of the stored account issues from the given source.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param string $source Issue source, e.g. 'filter'.
 	 *
@@ -193,7 +193,7 @@ CREATE TABLE `{$this->get_sql_safe_name()}` (
 	 * `[n]` index suffix is dropped, and md5 fallback pre-sync codes share one
 	 * `presync_error_other` bucket.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param string   $source              Issue source, e.g. 'mc' or 'pre-sync'.
 	 * @param string[] $excluded_severities Severities to leave out.

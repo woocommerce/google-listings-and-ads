@@ -111,7 +111,7 @@ class ImageUtility implements Service {
 	 * - Anything that isn't an absolute URL string, has leading or trailing whitespace, or
 	 *   whose path isn't valid UTF-8, is returned unchanged and left to validation.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param mixed $url The image URL, e.g. from wp_get_attachment_image_url(), which may be false.
 	 *
