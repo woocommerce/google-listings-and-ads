@@ -16,6 +16,7 @@ const emptyData = {
 	intervals: [],
 	totals: {},
 	truncated: false,
+	perPage: undefined,
 };
 
 /**
@@ -47,8 +48,9 @@ export default function useProductsReport( type ) {
 						secondary.data.totals,
 						primary.reportQuery.fields
 					),
-					// Only the Ads report can flag partial data.
+					// Only the Ads report can flag a partial table.
 					truncated: Boolean( primary.data.truncated ),
+					perPage: primary.data.per_page,
 				};
 			}
 

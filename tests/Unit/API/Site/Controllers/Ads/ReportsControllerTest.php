@@ -282,6 +282,8 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 
 		$this->assertArrayHasKey( 'truncated', $properties );
 		$this->assertSame( 'boolean', $properties['truncated']['type'] );
+		$this->assertArrayHasKey( 'per_page', $properties );
+		$this->assertSame( 'integer', $properties['per_page']['type'] );
 	}
 
 	public function test_programs_report_passes_truncated_through() {
@@ -293,6 +295,7 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 					'campaigns' => [],
 					'totals'    => [ 'clicks' => 10 ],
 					'truncated' => true,
+					'per_page'  => 200,
 				]
 			);
 
@@ -300,6 +303,7 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertTrue( $response->get_data()['truncated'] );
+		$this->assertSame( 200, $response->get_data()['per_page'] );
 		$this->assertSame( [ 'clicks' => 10 ], $response->get_data()['totals'] );
 	}
 

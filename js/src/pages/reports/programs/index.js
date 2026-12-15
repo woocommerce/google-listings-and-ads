@@ -66,7 +66,14 @@ const ProgramsReport = () => {
 	// Only after calling the API we would know if the default "All listings" includes or not any paid listings.
 	const {
 		loaded,
-		data: { totals, intervals, freeListings, campaigns, truncated },
+		data: {
+			totals,
+			intervals,
+			freeListings,
+			campaigns,
+			truncated,
+			perPage,
+		},
 		reportQuery: { fields, orderby, order },
 	} = useProgramsReport();
 
@@ -121,7 +128,7 @@ const ProgramsReport = () => {
 				loaded={ loaded }
 				intervals={ intervals }
 			/>
-			{ truncated && <PartialDataNotice /> }
+			{ truncated && <PartialDataNotice perPage={ perPage } /> }
 			<CompareProgramsTableCard
 				trackEventReportId={ trackEventId }
 				isLoading={ ! loaded }

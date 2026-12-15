@@ -163,14 +163,22 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 			$table_args = $args;
 			unset( $table_args['interval'] );
 
-			$table_page = $this->get_report_page( $type, $table_args, true );
-			$this->read_report_page(
+			$table_page      = $this->get_report_page( $type, $table_args, true );
+			$table_row_limit = (int) ( $args['per_page'] ?? 0 );
+			$table_rows_read = $this->read_report_page(
 				$table_page,
-				(int) ( $args['per_page'] ?? 0 ),
+				$table_row_limit,
 				function ( GoogleAdsRow $row ) use ( $type, $args ) {
 					$this->add_report_row( $type, $row, $args );
 				}
 			);
+
+			// Only the table is capped, so only the table can be partial. Return the limit
+			// too, so the page can tell the merchant how many rows the table shows.
+			if ( $this->has_unread_rows( $table_page, $table_rows_read ) ) {
+				$this->report_data['truncated'] = true;
+				$this->report_data['per_page']  = $table_row_limit > 0 ? $table_row_limit : $table_rows_read;
+			}
 
 			if ( $table_page->hasNextPage() ) {
 				$this->report_data['next_page'] = $table_page->getNextPageToken();
@@ -388,16 +396,17 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 	}
 
 	/**
-	 * Pass each row of a results page to $add_row, and flag the report as truncated when
-	 * Google Ads matched more rows than were read.
+	 * Pass each row of a results page to $add_row.
 	 *
 	 * @since x.x.x
 	 *
 	 * @param Page     $page     Results page.
 	 * @param int      $max_rows Maximum number of rows to read. 0 means no maximum.
 	 * @param callable $add_row  Callback which adds a single row to the report.
+	 *
+	 * @return int Number of rows read.
 	 */
-	private function read_report_page( Page $page, int $max_rows, callable $add_row ): void {
+	private function read_report_page( Page $page, int $max_rows, callable $add_row ): int {
 		$rows_read = 0;
 
 		// getIterator() only walks this page; iterateAllElements() would fetch every page.
@@ -412,15 +421,28 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 			++$rows_read;
 		}
 
-		// Google's total results count ignores the LIMIT clause, so if it is higher than what
-		// we read, some rows were left out and the report is partial. (With a LIMIT, Google
-		// returns no next page token, so that can't be used to detect it.)
+		return $rows_read;
+	}
+
+	/**
+	 * Whether Google Ads matched more rows for a query than were read from its results page.
+	 *
+	 * Google's total results count ignores the LIMIT clause, so if it is higher than what was
+	 * read, some rows were left out. (With a LIMIT, Google returns no next page token, so that
+	 * can't be used to detect it.)
+	 *
+	 * @since x.x.x
+	 *
+	 * @param Page $page      Results page.
+	 * @param int  $rows_read Number of rows read from the page.
+	 *
+	 * @return bool
+	 */
+	private function has_unread_rows( Page $page, int $rows_read ): bool {
 		$response      = $page->getResponseObject();
 		$total_results = $response instanceof SearchGoogleAdsResponse ? (int) $response->getTotalResultsCount() : 0;
 
-		if ( $total_results > $rows_read ) {
-			$this->report_data['truncated'] = true;
-		}
+		return $total_results > $rows_read;
 	}
 
 	/**

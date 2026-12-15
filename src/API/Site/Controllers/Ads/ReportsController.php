@@ -311,9 +311,14 @@ class ReportsController extends BaseReportsController {
 			],
 			'truncated' => [
 				'type'        => 'boolean',
-				'description' => __( 'Whether some of the report data could not be retrieved, so the numbers are partial.', 'google-listings-and-ads' ),
+				'description' => __( 'Whether the products or campaigns list was cut off at the per_page row limit. The totals and intervals always cover the whole date range.', 'google-listings-and-ads' ),
 				'context'     => [ 'view' ],
 				'default'     => false,
+			],
+			'per_page'  => [
+				'type'        => 'integer',
+				'description' => __( 'Row limit the products or campaigns list was cut off at. Null when the list is not truncated.', 'google-listings-and-ads' ),
+				'context'     => [ 'view' ],
 			],
 		];
 	}

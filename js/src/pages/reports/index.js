@@ -64,7 +64,8 @@ export default Reports;
  * @property {Array<ProductsData>} products Products data.
  * @property {Array<IntervalsData> | null} intervals Intervals data.
  * @property {PerformanceData} totals Performance data.
- * @property {boolean} [truncated] Whether the Google Ads data is partial.
+ * @property {boolean} [truncated] Whether the Google Ads products table was cut off at a row limit.
+ * @property {number} [perPage] The row limit the Google Ads products table was cut off at.
  */
 
 /**
@@ -79,7 +80,8 @@ export default Reports;
  * @property {Array<ProgramsData>} campaigns Ad campaigns data.
  * @property {Array<IntervalsData> | null} intervals Intervals data.
  * @property {PerformanceData} totals Performance data.
- * @property {boolean} [truncated] Whether the Google Ads data is partial.
+ * @property {boolean} [truncated] Whether the Google Ads campaigns table was cut off at a row limit.
+ * @property {number} [perPage] The row limit the Google Ads campaigns table was cut off at.
  */
 
 /**

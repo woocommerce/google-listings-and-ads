@@ -29,6 +29,7 @@ const emptyData = {
 	intervals: [],
 	totals: {},
 	truncated: false,
+	perPage: undefined,
 };
 /**
  * @type {import('~/data/selectors').ReportSchema}
@@ -132,8 +133,9 @@ export default function useProgramsReport() {
 				freeData.totals,
 				expectedFreeFields
 			),
-			// Only the paid (Ads) report can flag partial data.
+			// Only the paid (Ads) report can flag a partial table.
 			truncated: Boolean( paidData.truncated ),
+			perPage: paidData.per_page,
 		};
 	}, [ loaded, paid.data, free.data, expectedFreeFields ] );
 

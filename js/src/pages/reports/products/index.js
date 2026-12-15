@@ -88,7 +88,7 @@ const ProductsReport = ( { hasPaidSource } ) => {
 
 	const {
 		loaded,
-		data: { totals, intervals, products, truncated },
+		data: { totals, intervals, products, truncated, perPage },
 	} = useProductsReport( type );
 
 	return (
@@ -109,7 +109,7 @@ const ProductsReport = ( { hasPaidSource } ) => {
 				loaded={ loaded }
 				intervals={ intervals }
 			/>
-			{ truncated && <PartialDataNotice /> }
+			{ truncated && <PartialDataNotice perPage={ perPage } /> }
 			<CompareProductsTableCard
 				trackEventReportId={ trackEventId }
 				metrics={ metrics }

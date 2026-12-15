@@ -906,9 +906,14 @@ class AdsReportTest extends UnitTest {
 		$result = $this->report->get_report_data( 'products', $report_args );
 
 		$this->assertTrue( $result['truncated'] );
+		$this->assertSame( 1, $result['per_page'] );
 	}
 
-	public function test_get_report_data_truncated_when_intervals_have_more_results() {
+	/**
+	 * Only the table is capped, so the partial-data flag is about the table alone. The
+	 * intervals and totals queries don't set it.
+	 */
+	public function test_get_report_data_not_truncated_when_intervals_have_more_results() {
 		$report_args = [
 			'interval' => 'day',
 			'fields'   => [ 'clicks' ],
@@ -928,10 +933,11 @@ class AdsReportTest extends UnitTest {
 
 		$result = $this->report->get_report_data( 'campaigns', $report_args );
 
-		$this->assertTrue( $result['truncated'] );
+		$this->assertArrayNotHasKey( 'truncated', $result );
+		$this->assertArrayNotHasKey( 'per_page', $result );
 	}
 
-	public function test_get_report_data_truncated_when_totals_have_more_results() {
+	public function test_get_report_data_not_truncated_when_totals_have_more_results() {
 		$report_args = [ 'fields' => [ 'clicks' ] ];
 
 		$this->generate_ads_report_query_mock(
@@ -948,7 +954,8 @@ class AdsReportTest extends UnitTest {
 
 		$result = $this->report->get_report_data( 'campaigns', $report_args );
 
-		$this->assertTrue( $result['truncated'] );
+		$this->assertArrayNotHasKey( 'truncated', $result );
+		$this->assertArrayNotHasKey( 'per_page', $result );
 	}
 
 	public function test_get_report_data_truncated_with_next_page() {
@@ -968,6 +975,8 @@ class AdsReportTest extends UnitTest {
 
 		$this->assertSame( 'abcdefg', $result['next_page'] );
 		$this->assertTrue( $result['truncated'] );
+		// Without a per_page limit, the limit is the number of rows read.
+		$this->assertSame( 1, $result['per_page'] );
 	}
 
 	public function test_get_report_data_not_truncated_when_all_results_read() {
@@ -1001,6 +1010,7 @@ class AdsReportTest extends UnitTest {
 		$result = $this->report->get_report_data( 'products', $report_args );
 
 		$this->assertArrayNotHasKey( 'truncated', $result );
+		$this->assertArrayNotHasKey( 'per_page', $result );
 	}
 
 	/**
