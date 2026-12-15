@@ -24,6 +24,11 @@
       "count": 1
     }
   },
+  "js/src/components/app-select-control/index.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
   "js/src/components/app-standalone-toggle-control/index.js": {
     "wpds/use-recommended-components": {
       "count": 1
@@ -32,6 +37,26 @@
   "js/src/components/app-tooltip/index.js": {
     "wpds/use-recommended-components": {
       "count": 1
+    }
+  },
+  "js/src/components/business-profile-share-control/check-failure-notice.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/components/business-profile-share-control/index.js": {
+    "wpds/use-recommended-components": {
+      "count": 4
+    }
+  },
+  "js/src/components/business-profile-share-control/summary-field.js": {
+    "wpds/use-recommended-components": {
+      "count": 3
+    }
+  },
+  "js/src/components/business-profile-share-control/sync-status.js": {
+    "wpds/use-recommended-components": {
+      "count": 3
     }
   },
   "js/src/components/connected-icon-label/index.js": {
@@ -137,6 +162,11 @@
   "js/src/components/paid-ads/asset-group/asset-group-editor/asset-group-images-section.js": {
     "wpds/use-recommended-components": {
       "count": 3
+    }
+  },
+  "js/src/components/paid-ads/asset-group/asset-group-editor/asset-group-text-section.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
     }
   },
   "js/src/components/paid-ads/asset-group/asset-group-editor/gen-ai-image-picker/edit-image-modal.js": {
@@ -431,7 +461,7 @@
   },
   "js/src/pages/onboarding/setup-stepper/skip-paid-ads-confirmation-modal/survey.js": {
     "wpds/use-recommended-components": {
-      "count": 3
+      "count": 4
     }
   },
   "js/src/pages/price-benchmark/banner/index.js": {
@@ -499,7 +529,162 @@
       "count": 1
     }
   },
+  "js/src/pages/reports/search-console/connect-prompt/index.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/reports/search-console/search-console-report-content.js": {
+    "wpds/use-recommended-components": {
+      "count": 3
+    }
+  },
+  "js/src/pages/settings/accounts/account-detail-row.js": {
+    "wpds/use-recommended-components": {
+      "count": 3
+    }
+  },
   "js/src/pages/settings/accounts/google-ads-account-card.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-ads-tag-row.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/create-new-link.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/multiple-locations-card/connect-location-form.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/no-locations-card/no-business-profile-account-notice.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-business-profile-account-card/connect-google-business-profile-account-card/single-location-card/single-business-profile-location-notice.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-business-profile-account-card/connected-google-business-profile-account-card/connected-indicator.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-business-profile-account-card/location-address-link.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-business-profile-account-card/notice-detail.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-merchant-center-account-card/connected-account-detail.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-merchant-center-account-card/service-based-content.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-search-console-account-card/connected-google-search-console-account-card.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-search-console-account-card/connected-indicator.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-search-console-account-card/connected-success-notice.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/detail/property-selection.js": {
+    "wpds/use-recommended-components": {
+      "count": 3
+    }
+  },
+  "js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/detail/verification.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-search-console-account-card/incomplete-google-search-console-account-card/notice-detail.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/components/account-name-with-link.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/components/notice-detail/index.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/account-selection/create-new-account-link.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/account-selection/multiple-tag-manager-accounts-notice.js": {
+    "wpds/use-recommended-components": {
+      "count": 3
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/connect-google-tag-manager-account-card/account-selection/single-tag-manager-account-notice.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/connected-google-tag-manager-account-card/connected-indicator.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/connected-google-tag-manager-account-card/index.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/incomplete-google-tag-manager-account-card/create-new-container-button/create-container-modal.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/incomplete-google-tag-manager-account-card/incomplete-account-detail.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/incomplete-google-tag-manager-account-card/index.js": {
+    "wpds/use-recommended-components": {
+      "count": 2
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/incomplete-google-tag-manager-account-card/no-container-found/index.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/settings/accounts/google-tag-manager-account-card/incomplete-google-tag-manager-account-card/select-container/index.js": {
     "wpds/use-recommended-components": {
       "count": 1
     }
@@ -509,16 +694,6 @@
       "count": 2
     }
   },
-  "js/src/pages/settings/accounts/merchant-center-account-card/connected-account-detail.js": {
-    "wpds/use-recommended-components": {
-      "count": 1
-    }
-  },
-  "js/src/pages/settings/accounts/merchant-center-account-card/service-based-content.js": {
-    "wpds/use-recommended-components": {
-      "count": 1
-    }
-  },
   "js/src/pages/settings/accounts/youtube-account-card/connect-youtube-account-card.js": {
     "wpds/use-recommended-components": {
       "count": 1
@@ -526,7 +701,7 @@
   },
   "js/src/pages/settings/accounts/youtube-account-card/connected-youtube-account-card.js": {
     "wpds/use-recommended-components": {
-      "count": 2
+      "count": 4
     }
   },
   "js/src/pages/settings/accounts/youtube-account-card/indicator.js": {
