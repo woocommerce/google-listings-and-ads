@@ -317,4 +317,151 @@ class YouTubeOrdersTest extends UnitTest {
 
 		$this->assertContains( $refund->get_id(), $result );
 	}
+
+	/**
+	 * Create an order with an attribution source, created and optionally paid at given times.
+	 *
+	 * @param string      $source       Value of the utm_source attribution meta.
+	 * @param string      $created      Creation date and time.
+	 * @param string|null $paid         Payment date and time, or null for an unpaid order.
+	 *
+	 * @return \WC_Order
+	 */
+	protected function create_attributed_order( string $source, string $created, ?string $paid ): \WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->update_meta_data( '_wc_order_attribution_utm_source', $source );
+		$order->set_date_created( strtotime( $created ) );
+		if ( null !== $paid ) {
+			$order->set_status( 'processing' );
+			$order->set_date_paid( strtotime( $paid ) );
+		} else {
+			$order->set_status( 'on-hold' );
+		}
+		$order->save();
+		$this->orders[] = $order;
+
+		return $order;
+	}
+
+	/**
+	 * Create a refund for an order at a given time.
+	 *
+	 * @param \WC_Order $order   Parent order.
+	 * @param string    $created Creation date and time.
+	 *
+	 * @return \WC_Order_Refund
+	 */
+	protected function create_refund_at( \WC_Order $order, string $created ): \WC_Order_Refund {
+		$refund = wc_create_refund(
+			[
+				'order_id' => $order->get_id(),
+				'amount'   => 1,
+			]
+		);
+		$refund->set_date_created( strtotime( $created ) );
+		$refund->save();
+		$this->refunds[] = $refund;
+
+		return $refund;
+	}
+
+	public function test_find_report_orders_selects_purchases_by_paid_date() {
+		$day      = '2026-01-07';
+		$previous = '2026-01-06';
+
+		$paid_same_day                = $this->create_attributed_order( 'youtube', "$day 09:00:00", "$day 09:05:00" );
+		$created_yesterday_paid_today = $this->create_attributed_order( 'youtube', "$previous 22:00:00", "$day 10:00:00" );
+		$this->create_attributed_order( 'youtube', "$day 11:00:00", null );
+		$this->create_attributed_order( 'google', "$day 12:00:00", "$day 12:05:00" );
+		$paid_yesterday = $this->create_attributed_order( 'youtube', "$previous 08:00:00", "$previous 08:05:00" );
+
+		$result = $this->youtube_orders->find_report_orders( $day );
+
+		$this->assertEqualsCanonicalizing( [ $paid_same_day->get_id(), $created_yesterday_paid_today->get_id() ], $result );
+
+		// An order created one day and paid the next is reported once, on its paid day.
+		$this->assertEquals( [ $paid_yesterday->get_id() ], $this->youtube_orders->find_report_orders( $previous ) );
+	}
+
+	public function test_find_report_orders_selects_refunds_by_created_date() {
+		$day      = '2026-01-07';
+		$previous = '2026-01-06';
+
+		$paid_parent  = $this->create_attributed_order( 'youtube', "$previous 09:00:00", "$previous 09:05:00" );
+		$other_parent = $this->create_attributed_order( 'google', "$previous 11:00:00", "$previous 11:05:00" );
+
+		// Every refund of the day is listed. The report job checks each parent when writing rows.
+		$refund       = $this->create_refund_at( $paid_parent, "$day 14:00:00" );
+		$other_refund = $this->create_refund_at( $other_parent, "$day 16:00:00" );
+		$this->create_refund_at( $paid_parent, "$previous 16:00:00" );
+
+		$this->assertEquals( [ $refund->get_id(), $other_refund->get_id() ], $this->youtube_orders->find_report_orders( $day ) );
+	}
+
+	public function test_find_report_orders_pages_over_purchases_then_refunds() {
+		$day = '2026-01-07';
+
+		// Orders from other sources don't use up a page.
+		for ( $i = 0; $i < 2; $i++ ) {
+			$this->create_attributed_order( 'google', "$day 08:0{$i}:00", "$day 08:1{$i}:00" );
+		}
+
+		$first  = $this->create_attributed_order( 'youtube', "$day 09:00:00", "$day 09:01:00" );
+		$second = $this->create_attributed_order( 'youtube', "$day 10:00:00", "$day 10:01:00" );
+		$refund = $this->create_refund_at( $first, "$day 11:00:00" );
+
+		$this->assertEquals( [ $first->get_id(), $second->get_id() ], $this->youtube_orders->find_report_orders( $day, 2, 0 ) );
+		$this->assertEquals( [ $second->get_id(), $refund->get_id() ], $this->youtube_orders->find_report_orders( $day, 2, 1 ) );
+		$this->assertEquals( [ $refund->get_id() ], $this->youtube_orders->find_report_orders( $day, 2, 2 ) );
+		$this->assertEquals( [ $first->get_id(), $second->get_id(), $refund->get_id() ], $this->youtube_orders->find_report_orders( $day ) );
+		$this->assertEquals( [], $this->youtube_orders->find_report_orders( $day, 2, 4 ) );
+	}
+
+	/**
+	 * @dataProvider site_timezone_days
+	 *
+	 * @param string $timezone    Site timezone.
+	 * @param string $day         Reported day.
+	 * @param string $paid_inside Local payment time that belongs to the day.
+	 * @param string $paid_before Local payment time just before the day.
+	 * @param string $paid_after  Local payment time just after the day.
+	 */
+	public function test_find_report_orders_reads_the_day_in_the_site_timezone( string $timezone, string $day, string $paid_inside, string $paid_before, string $paid_after ) {
+		update_option( 'timezone_string', $timezone );
+
+		try {
+			$zone   = new \DateTimeZone( $timezone );
+			$inside = $this->create_attributed_order( 'youtube', '2026-01-01 00:00:00', null );
+			$before = $this->create_attributed_order( 'youtube', '2026-01-01 00:00:00', null );
+			$after  = $this->create_attributed_order( 'youtube', '2026-01-01 00:00:00', null );
+
+			foreach ( [ [ $inside, $paid_inside ], [ $before, $paid_before ], [ $after, $paid_after ] ] as [ $order, $paid ] ) {
+				$order->set_status( 'processing' );
+				$order->set_date_paid( ( new \DateTime( $paid, $zone ) )->getTimestamp() );
+				$order->save();
+			}
+
+			$this->assertEquals( [ $inside->get_id() ], $this->youtube_orders->find_report_orders( $day ) );
+		} finally {
+			delete_option( 'timezone_string' );
+		}
+	}
+
+	/**
+	 * Days in timezones ahead of and behind UTC, including the 25 and 23 hour days of a DST change.
+	 *
+	 * @return array
+	 */
+	public function site_timezone_days(): array {
+		return [
+			'ahead of UTC'           => [ 'Asia/Tokyo', '2026-01-07', '2026-01-07 09:00:00', '2026-01-06 23:59:59', '2026-01-08 00:00:00' ],
+			'behind UTC'             => [ 'America/New_York', '2026-01-07', '2026-01-07 23:30:00', '2026-01-06 23:59:59', '2026-01-08 00:00:00' ],
+			'25 hour day, DST end'   => [ 'America/New_York', '2026-11-01', '2026-11-01 23:30:00', '2026-10-31 23:59:59', '2026-11-02 00:30:00' ],
+			'23 hour day, DST start' => [ 'America/New_York', '2026-03-08', '2026-03-08 23:30:00', '2026-03-07 23:59:59', '2026-03-09 00:30:00' ],
+		];
+	}
+
+	public function test_find_report_orders_returns_nothing_for_an_invalid_date() {
+		$this->assertSame( [], $this->youtube_orders->find_report_orders( 'not-a-date' ) );
+	}
 }

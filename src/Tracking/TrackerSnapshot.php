@@ -193,7 +193,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	 * Each key is validated on its own, so a summary saved before these keys existed, or one with a
 	 * single invalid key, still sends every other key. A missing or invalid key is sent as null.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param bool $is_connected Whether Merchant Center is connected.
 	 *
@@ -223,7 +223,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	/**
 	 * Check that a saved feed issue detail has the shape the snapshot sends.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param string $field Snapshot field name.
 	 * @param mixed  $value Saved value.
@@ -268,7 +268,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	 *
 	 * PHP stores a numeric code as an int key, so keys are checked as strings.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param mixed    $value          The map to check.
 	 * @param callable $is_valid_value Returns whether one of the map's values is valid.
@@ -292,7 +292,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	/**
 	 * Check that a value is a non-negative int.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param mixed $value
 	 *
@@ -305,7 +305,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	/**
 	 * Get the number of Ads campaigns that are currently serving.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param MerchantMetrics $merchant_metrics
 	 *
@@ -327,7 +327,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	 * unknown when the Ads API request fails, and that value is cached like any other status. Only an
 	 * error thrown while reading is sent as unknown without being cached.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @return string|null A BillingSetupStatus label or unknown, or null when Google or Ads isn't connected.
 	 */
@@ -365,7 +365,7 @@ class TrackerSnapshot implements ContainerAwareInterface, OptionsAwareInterface,
 	/**
 	 * Get whether the Merchant Center account is a sub-account of Woo's manager account.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param bool $is_connected Whether Merchant Center is connected.
 	 *

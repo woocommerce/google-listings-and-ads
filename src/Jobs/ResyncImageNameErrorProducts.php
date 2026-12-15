@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  * Batches are keyed by product ID rather than batch number: a product that syncs has its errors
  * cleared and drops out of the query, which would make an offset skip products.
  *
- * @since x.x.x
+ * @since 3.12.0
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Jobs
  */

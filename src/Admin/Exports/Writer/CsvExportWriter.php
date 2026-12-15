@@ -170,15 +170,25 @@ HTACCESS;
 	/**
 	 * Append a row to the export file.
 	 *
+	 * Cells are written as RFC 4180 CSV: values that contain a comma or a quote are
+	 * quoted, quotes are doubled, and no cell keeps a raw line break or other control
+	 * character (each run of them becomes a single space).
+	 *
 	 * @param string $file_path
 	 * @param array  $row
 	 * @return void
 	 */
 	public function append_row( string $file_path, array $row ): void {
-		// Decode row values.
+		// Decode row values, then flatten control characters so every cell stays on one line.
 		$decoded_row = array_map(
 			static function ( $value ) {
-				return is_string( $value ) ? html_entity_decode( $value, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) : $value;
+				if ( ! is_string( $value ) ) {
+					return $value;
+				}
+
+				$decoded = html_entity_decode( $value, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+				return preg_replace( '/[\x00-\x1F\x7F]+/', ' ', $decoded ) ?? $decoded;
 			},
 			$row
 		);
@@ -192,7 +202,8 @@ HTACCESS;
 		 *
 		 * This avoids touching the real filesystem and ensures compatibility across
 		 * environments. We use fputcsv to generate well-formatted lines, which would
-		 * otherwise require unsafe escaping logic if concatenated manually.
+		 * otherwise require unsafe escaping logic if concatenated manually. The escape
+		 * character is left empty so quotes are only ever doubled, as RFC 4180 requires.
 		 *
 		 * Although WordPress Coding Standards warn against fopen/fclose,
 		 * this stream is fully memory-backed and safe to use.
@@ -200,10 +211,10 @@ HTACCESS;
 		$fp = fopen( 'php://temp', 'r+' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 
 		if ( $is_empty ) {
-			fputcsv( $fp, array_keys( $decoded_row ), ',', '"', '\\' );
+			fputcsv( $fp, array_keys( $decoded_row ), ',', '"', '' );
 		}
 
-		fputcsv( $fp, array_values( $decoded_row ), ',', '"', '\\' );
+		fputcsv( $fp, array_values( $decoded_row ), ',', '"', '' );
 		rewind( $fp );
 
 		$new_data = stream_get_contents( $fp );
