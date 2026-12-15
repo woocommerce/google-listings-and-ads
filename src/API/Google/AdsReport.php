@@ -55,10 +55,10 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 	private const REPORT_LOCK_MAX_POLLS = 10;
 
 	/**
-	 * Most rows one intervals (chart) query may return when the products report is filtered by
-	 * product IDs. Google Ads then returns one row per product per interval, and the Google Ads
-	 * client holds every row of a response in memory (around 80 KB each), so the product IDs are
-	 * split into batches that each stay under this number of rows.
+	 * Most rows one intervals (chart) query may return when the report is filtered by product or
+	 * campaign IDs. Google Ads then returns one row per product or campaign per interval, and the
+	 * Google Ads client holds every row of a response in memory (around 80 KB each), so the IDs
+	 * are split into batches that each stay under this number of rows.
 	 */
 	private const MAX_INTERVAL_ROWS_PER_QUERY = 1000;
 
@@ -182,8 +182,8 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 			unset( $aggregate_args['orderby'], $aggregate_args['order'], $aggregate_args['per_page'], $aggregate_args['next_page'] );
 
 			// 2. Totals: no product, campaign or date segment, so Google Ads sums everything
-			// into a single row. (When filtered by IDs, the ID column has to stay selected,
-			// so there is one row per ID and they are summed here.)
+			// into a single row. (When filtered by product or campaign IDs, the ID column has
+			// to stay selected, so there is one row per ID and they are summed here.)
 			if ( ! empty( $args['fields'] ) ) {
 				$this->init_report_totals( $args['fields'] );
 
@@ -201,9 +201,9 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 
 			// 3. Intervals: segmented by date only, so one row per day (or week, month...).
 			// Rows for the same interval (one per ID when filtered by IDs) are summed here.
-			// When filtered by product IDs, the IDs are queried in batches to bound memory use.
+			// When filtered by IDs, the IDs are queried in batches to bound memory use.
 			if ( ! empty( $args['interval'] ) ) {
-				foreach ( $this->get_interval_query_batches( $type, $aggregate_args ) as $batch_args ) {
+				foreach ( $this->get_interval_query_batches( $aggregate_args ) as $batch_args ) {
 					$this->read_report_page(
 						$this->get_report_page( $type, $batch_args, false ),
 						0,
@@ -319,24 +319,26 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 	}
 
 	/**
-	 * Split the intervals query arguments into batches of product IDs.
+	 * Split the intervals query arguments into batches of product or campaign IDs.
 	 *
-	 * Google Ads requires a non-date segment used in WHERE to also be selected, so a products
-	 * report filtered by IDs returns one intervals row per product per interval. Each batch
-	 * holds as many IDs as fit in MAX_INTERVAL_ROWS_PER_QUERY rows. Campaign IDs are not a
-	 * segment, so a campaigns report always returns one row per interval and is not split.
+	 * Google Ads requires a segment used in WHERE to also be selected. For the shopping
+	 * performance view, product IDs are segments, and campaign is a segmenting resource, so its
+	 * fields act as segments too. A report filtered by IDs therefore returns one intervals row
+	 * per product or campaign per interval. Each batch holds as many IDs as fit in
+	 * MAX_INTERVAL_ROWS_PER_QUERY rows.
+	 *
+	 * @link https://developers.google.com/google-ads/api/fields/v23/shopping_performance_view
 	 *
 	 * @since x.x.x
 	 *
-	 * @param string $type Report type (campaigns or products).
-	 * @param array  $args Intervals query arguments.
+	 * @param array $args Intervals query arguments.
 	 *
 	 * @return array[] Query arguments for each batch.
 	 */
-	private function get_interval_query_batches( string $type, array $args ): array {
+	private function get_interval_query_batches( array $args ): array {
 		$interval_count = self::get_interval_count( $args );
 
-		if ( 'products' !== $type || empty( $args['ids'] ) || $interval_count < 1 ) {
+		if ( empty( $args['ids'] ) || $interval_count < 1 ) {
 			return [ $args ];
 		}
 

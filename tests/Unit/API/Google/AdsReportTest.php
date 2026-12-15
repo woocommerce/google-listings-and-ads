@@ -661,6 +661,25 @@ class AdsReportTest extends UnitTest {
 		return $rows;
 	}
 
+	/**
+	 * Build intervals rows for one day, one row per campaign ID, with clicks set to the ID number.
+	 *
+	 * @param string $date  Date of the rows.
+	 * @param int    $count Number of campaigns (IDs 1 to {count}).
+	 *
+	 * @return array
+	 */
+	protected function campaign_interval_rows( string $date, int $count ): array {
+		$rows = [];
+		for ( $n = 1; $n <= $count; $n++ ) {
+			$rows[] = $this->campaign_row( $n, "Campaign {$n}", [ 'clicks' => $n ] ) + [
+				'segments' => [ 'date' => $date ],
+			];
+		}
+
+		return $rows;
+	}
+
 	public function test_get_report_data_batches_intervals_query_by_product_ids() {
 		// 366 days, so at most 2 products fit in one intervals query of 1000 rows.
 		$report_args = [
@@ -720,7 +739,13 @@ class AdsReportTest extends UnitTest {
 		$this->assertSame( [ 'clicks' => 15 ], $result['intervals'][0]['subtotals'] );
 	}
 
-	public function test_get_report_data_does_not_batch_intervals_query_for_campaign_ids() {
+	/**
+	 * Campaign is a segmenting resource of the shopping performance view, so a report filtered
+	 * by campaign IDs also returns one intervals row per campaign per interval. The campaign
+	 * IDs are batched the same way as product IDs.
+	 */
+	public function test_get_report_data_batches_intervals_query_by_campaign_ids() {
+		// 366 days, so at most 2 campaigns fit in one intervals query of 1000 rows.
 		$report_args = [
 			'interval' => 'day',
 			'fields'   => [ 'clicks' ],
@@ -729,11 +754,57 @@ class AdsReportTest extends UnitTest {
 			'ids'      => [ '1', '2', '3', '4', '5' ],
 		];
 
-		$this->generate_ads_report_query_mock( [], $report_args );
+		$this->generate_ads_report_query_mock(
+			[ 'intervals' => $this->campaign_interval_rows( '2024-01-01', 5 ) ],
+			$report_args
+		);
 
-		$this->report->get_report_data( 'campaigns', $report_args );
+		$result = $this->report->get_report_data( 'campaigns', $report_args );
+
+		$intervals_queries = $this->ads_report_query_log['intervals'];
+		$this->assertCount( 3, $intervals_queries );
+		$this->assertStringContainsString( "campaign.id IN ('1','2')", $intervals_queries[0] );
+		$this->assertStringContainsString( "campaign.id IN ('3','4')", $intervals_queries[1] );
+		$this->assertStringContainsString( "campaign.id IN ('5')", $intervals_queries[2] );
+
+		// Each batch keeps campaign.id selected, as Google Ads requires.
+		foreach ( $intervals_queries as $query ) {
+			$this->assertStringStartsWith( 'SELECT metrics.clicks,segments.date,campaign.id FROM', $query );
+		}
+
+		// The rows of every batch are summed into the same interval.
+		$this->assertEquals(
+			[
+				[
+					'interval'  => '2024-01-01',
+					'subtotals' => [ 'clicks' => 15 ],
+				],
+			],
+			$result['intervals']
+		);
+
+		// The totals query is not split.
+		$this->assertCount( 1, $this->ads_report_query_log['totals'] );
+	}
+
+	public function test_get_report_data_does_not_batch_intervals_query_for_campaign_ids_in_short_ranges() {
+		$report_args = [
+			'interval' => 'day',
+			'fields'   => [ 'clicks' ],
+			'after'    => new DateTime( '2024-01-01' ),
+			'before'   => new DateTime( '2024-01-30' ),
+			'ids'      => [ '1', '2', '3', '4', '5' ],
+		];
+
+		$this->generate_ads_report_query_mock(
+			[ 'intervals' => $this->campaign_interval_rows( '2024-01-01', 5 ) ],
+			$report_args
+		);
+
+		$result = $this->report->get_report_data( 'campaigns', $report_args );
 
 		$this->assertCount( 1, $this->ads_report_query_log['intervals'] );
+		$this->assertSame( [ 'clicks' => 15 ], $result['intervals'][0]['subtotals'] );
 	}
 
 	/**

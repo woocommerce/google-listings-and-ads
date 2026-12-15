@@ -37,15 +37,22 @@ class ReportsController extends BaseReportsController {
 	protected const MAX_PRODUCT_DAY_INTERVAL_DAYS = 366;
 
 	/**
-	 * Most chart rows a products report filtered by product IDs may need: the number of
-	 * products times the number of intervals (days, weeks...) in the date range.
+	 * Most chart rows a report filtered by product or campaign IDs may need: the number of
+	 * products or campaigns times the number of intervals (days, weeks...) in the date range.
 	 *
 	 * AdsReport fetches these rows in batches to bound memory use, so this limit keeps the
 	 * number of Google Ads API calls, and the time the request takes, reasonable.
 	 *
 	 * @since x.x.x
 	 */
-	protected const MAX_PRODUCT_INTERVAL_ROWS = 10000;
+	protected const MAX_INTERVAL_ROWS = 10000;
+
+	/**
+	 * ID the Programs report page sends for free listings. It is not an Ads campaign.
+	 *
+	 * @since x.x.x
+	 */
+	protected const FREE_LISTINGS_PROGRAM_ID = '0';
 
 	/**
 	 * Register rest routes with WordPress.
@@ -86,9 +93,15 @@ class ReportsController extends BaseReportsController {
 	protected function get_programs_report_callback(): callable {
 		return function ( Request $request ) {
 			try {
+				$args  = $this->prepare_query_arguments( $request );
+				$error = $this->validate_interval_rows( $args, 'campaigns' );
+				if ( null !== $error ) {
+					return $error;
+				}
+
 				/** @var AdsReport $ads */
 				$ads  = $this->container->get( AdsReport::class );
-				$data = $ads->get_report_data( 'campaigns', $this->prepare_query_arguments( $request ) );
+				$data = $ads->get_report_data( 'campaigns', $args );
 				return $this->prepare_item_for_response( $data, $request );
 			} catch ( Exception $e ) {
 				return $this->response_from_exception( $e );
@@ -105,7 +118,7 @@ class ReportsController extends BaseReportsController {
 		return function ( Request $request ) {
 			try {
 				$args  = $this->prepare_query_arguments( $request );
-				$error = $this->validate_product_day_interval_range( $args ) ?? $this->validate_product_interval_rows( $args );
+				$error = $this->validate_product_day_interval_range( $args ) ?? $this->validate_interval_rows( $args, 'products' );
 				if ( null !== $error ) {
 					return $error;
 				}
@@ -160,33 +173,41 @@ class ReportsController extends BaseReportsController {
 	}
 
 	/**
-	 * Reject a products report filtered by product IDs whose chart needs too many rows.
+	 * Reject a report filtered by product or campaign IDs whose chart needs too many rows.
 	 *
-	 * Google Ads returns one chart row per selected product per interval, so comparing many
-	 * products over a long range needs many Google Ads API calls.
+	 * Google Ads returns one chart row per selected product or campaign per interval, so
+	 * comparing many of them over a long range needs many Google Ads API calls.
 	 *
 	 * @since x.x.x
 	 *
-	 * @param array $args Prepared query arguments (ids, interval, after/before as DateTime).
+	 * @param array  $args Prepared query arguments (ids, interval, after/before as DateTime).
+	 * @param string $type Report type (campaigns or products).
 	 *
 	 * @return WP_Error|null WP_Error when the chart needs more rows than allowed, otherwise null.
 	 */
-	public function validate_product_interval_rows( array $args ): ?WP_Error {
-		if ( empty( $args['ids'] ) ) {
+	public function validate_interval_rows( array $args, string $type ): ?WP_Error {
+		$ids = array_values( (array) ( $args['ids'] ?? [] ) );
+
+		// The Programs report page also sends the free listings ID, which adds no Ads rows.
+		if ( 'campaigns' === $type ) {
+			$ids = array_diff( $ids, [ self::FREE_LISTINGS_PROGRAM_ID ] );
+		}
+
+		if ( empty( $ids ) ) {
 			return null;
 		}
 
-		$rows = count( (array) $args['ids'] ) * AdsReport::get_interval_count( $args );
+		$rows = count( $ids ) * AdsReport::get_interval_count( $args );
 
-		if ( $rows > self::MAX_PRODUCT_INTERVAL_ROWS ) {
-			return new WP_Error(
-				'gla_report_too_many_rows',
-				__( 'There is too much data to compare these products. Compare fewer products or choose a shorter date range.', 'google-listings-and-ads' ),
-				[ 'status' => 400 ]
-			);
+		if ( $rows <= self::MAX_INTERVAL_ROWS ) {
+			return null;
 		}
 
-		return null;
+		$message = 'campaigns' === $type
+			? __( 'There is too much data to compare these campaigns. Compare fewer campaigns or choose a shorter date range.', 'google-listings-and-ads' )
+			: __( 'There is too much data to compare these products. Compare fewer products or choose a shorter date range.', 'google-listings-and-ads' );
+
+		return new WP_Error( 'gla_report_too_many_rows', $message, [ 'status' => 400 ] );
 	}
 
 	/**

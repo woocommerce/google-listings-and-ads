@@ -38,8 +38,10 @@ class AdsCampaignReportQuery extends AdsReportQuery {
 			return $this;
 		}
 
-		// Google Ads requires a field used in WHERE to also be selected, so keep the campaign
-		// ID column even when the dimension columns are left out.
+		// Campaign is a segmenting resource of the shopping performance view, so a campaign field
+		// used in WHERE must also be selected. Keep the campaign ID column even when the
+		// dimension columns are left out.
+		// See https://developers.google.com/google-ads/api/fields/v23/shopping_performance_view.
 		if ( ! $this->include_dimensions ) {
 			$this->add_columns( [ 'id' => 'campaign.id' ] );
 		}

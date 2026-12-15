@@ -140,15 +140,27 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 		);
 	}
 
+	/**
+	 * Build a list of campaign IDs.
+	 *
+	 * @param int $count Number of IDs.
+	 *
+	 * @return string[]
+	 */
+	private function campaign_ids( int $count ): array {
+		return array_map( 'strval', range( 1001, 1000 + $count ) );
+	}
+
 	public function test_rejects_product_comparison_with_too_many_chart_rows() {
 		// 28 products × 366 days = 10,248 rows.
-		$result = $this->controller->validate_product_interval_rows(
+		$result = $this->controller->validate_interval_rows(
 			[
 				'interval' => 'day',
 				'after'    => new DateTime( '2024-01-01' ),
 				'before'   => new DateTime( '2024-12-31' ),
 				'ids'      => $this->product_ids( 28 ),
-			]
+			],
+			'products'
 		);
 
 		$this->assertInstanceOf( WP_Error::class, $result );
@@ -158,13 +170,14 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 
 	public function test_allows_product_comparison_within_the_chart_row_limit() {
 		// 27 products × 366 days = 9,882 rows.
-		$result = $this->controller->validate_product_interval_rows(
+		$result = $this->controller->validate_interval_rows(
 			[
 				'interval' => 'day',
 				'after'    => new DateTime( '2024-01-01' ),
 				'before'   => new DateTime( '2024-12-31' ),
 				'ids'      => $this->product_ids( 27 ),
-			]
+			],
+			'products'
 		);
 
 		$this->assertNull( $result );
@@ -172,13 +185,14 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 
 	public function test_allows_many_products_with_a_coarser_interval() {
 		// 200 products × 12 months = 2,400 rows.
-		$result = $this->controller->validate_product_interval_rows(
+		$result = $this->controller->validate_interval_rows(
 			[
 				'interval' => 'month',
 				'after'    => new DateTime( '2024-01-01' ),
 				'before'   => new DateTime( '2024-12-31' ),
 				'ids'      => $this->product_ids( 200 ),
-			]
+			],
+			'products'
 		);
 
 		$this->assertNull( $result );
@@ -190,8 +204,8 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 			'before' => new DateTime( '2024-12-31' ),
 		];
 
-		$this->assertNull( $this->controller->validate_product_interval_rows( $range + [ 'interval' => 'day' ] ) );
-		$this->assertNull( $this->controller->validate_product_interval_rows( $range + [ 'ids' => $this->product_ids( 200 ) ] ) );
+		$this->assertNull( $this->controller->validate_interval_rows( $range + [ 'interval' => 'day' ], 'products' ) );
+		$this->assertNull( $this->controller->validate_interval_rows( $range + [ 'ids' => $this->product_ids( 200 ) ], 'products' ) );
 	}
 
 	public function test_products_report_rejects_too_many_chart_rows() {
@@ -205,6 +219,57 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 				'after'    => '2024-01-01T00:00:00',
 				'before'   => '2024-12-31T00:00:00',
 				'ids'      => $this->product_ids( 28 ),
+			]
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'gla_report_too_many_rows', $response->get_data()['code'] );
+	}
+
+	public function test_rejects_campaign_comparison_with_too_many_chart_rows() {
+		// 28 campaigns × 366 days = 10,248 rows.
+		$result = $this->controller->validate_interval_rows(
+			[
+				'interval' => 'day',
+				'after'    => new DateTime( '2024-01-01' ),
+				'before'   => new DateTime( '2024-12-31' ),
+				'ids'      => $this->campaign_ids( 28 ),
+			],
+			'campaigns'
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'gla_report_too_many_rows', $result->get_error_code() );
+		$this->assertStringContainsString( 'compare these campaigns', $result->get_error_message() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+	}
+
+	public function test_campaign_chart_row_limit_ignores_the_free_listings_id() {
+		// 27 campaigns × 366 days = 9,882 rows. The free listings ID 0 adds no Ads rows.
+		$result = $this->controller->validate_interval_rows(
+			[
+				'interval' => 'day',
+				'after'    => new DateTime( '2024-01-01' ),
+				'before'   => new DateTime( '2024-12-31' ),
+				'ids'      => array_merge( [ '0' ], $this->campaign_ids( 27 ) ),
+			],
+			'campaigns'
+		);
+
+		$this->assertNull( $result );
+	}
+
+	public function test_programs_report_rejects_too_many_chart_rows() {
+		$this->ads_report->expects( $this->never() )->method( 'get_report_data' );
+
+		$response = $this->do_request(
+			self::ROUTE_PROGRAMS,
+			'GET',
+			[
+				'interval' => 'day',
+				'after'    => '2024-01-01T00:00:00',
+				'before'   => '2024-12-31T00:00:00',
+				'ids'      => $this->campaign_ids( 28 ),
 			]
 		);
 

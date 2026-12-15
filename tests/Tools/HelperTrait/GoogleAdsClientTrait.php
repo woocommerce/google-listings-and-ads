@@ -674,7 +674,7 @@ trait GoogleAdsClientTrait {
 	 * mocked search call returns the rows for whichever query it receives, based on the
 	 * columns in its SELECT clause. The last query string of each type is recorded in
 	 * $ads_report_queries, and every query string in $ads_report_query_log. When a query
-	 * filters by product IDs, only the rows for those IDs are returned.
+	 * filters by product or campaign IDs, only the rows for those IDs are returned.
 	 *
 	 * @param array $responses {
 	 *     Mocked responses, keyed by query type.
@@ -701,20 +701,25 @@ trait GoogleAdsClientTrait {
 				$this->ads_report_query_log[ $type ][] = $query;
 				++$this->ads_report_search_count;
 
-				// Like Google Ads, only return the rows for the product IDs in the WHERE clause.
+				// Like Google Ads, only return the rows for the product or campaign IDs in the
+				// WHERE clause.
 				$rows = $responses[ $type ] ?? [];
-				if ( preg_match( '/segments\.product_item_id IN \(([^)]*)\)/', $query, $matches ) ) {
+				if ( preg_match( '/(segments\.product_item_id|campaign\.id) IN \(([^)]*)\)/', $query, $matches ) ) {
 					$ids  = array_map(
 						function ( $id ) {
 							return trim( $id, "' " );
 						},
-						explode( ',', $matches[1] )
+						explode( ',', $matches[2] )
 					);
 					$rows = array_values(
 						array_filter(
 							$rows,
 							function ( $row ) use ( $ids ) {
-								return ! isset( $row['segments']['productItemId'] ) || in_array( $row['segments']['productItemId'], $ids, true );
+								if ( isset( $row['segments']['productItemId'] ) ) {
+									return in_array( $row['segments']['productItemId'], $ids, true );
+								}
+
+								return ! isset( $row['campaign']['id'] ) || in_array( (string) $row['campaign']['id'], $ids, true );
 							}
 						)
 					);
