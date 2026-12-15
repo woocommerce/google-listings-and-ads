@@ -185,7 +185,7 @@ class ReportsController extends BaseReportsController {
 	 *
 	 * @return WP_Error|null WP_Error when the chart needs more rows than allowed, otherwise null.
 	 */
-	public function validate_interval_rows( array $args, string $type ): ?WP_Error {
+	protected function validate_interval_rows( array $args, string $type ): ?WP_Error {
 		$ids = array_values( (array) ( $args['ids'] ?? [] ) );
 
 		// The Programs report page also sends the free listings ID, which adds no Ads rows.

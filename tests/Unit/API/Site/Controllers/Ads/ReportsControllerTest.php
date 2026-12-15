@@ -82,6 +82,21 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 		return $this->controller->validate_product_day_interval_range( $args );
 	}
 
+	/**
+	 * Run the protected chart row validation with the given prepared args.
+	 *
+	 * @param array  $args Prepared query arguments.
+	 * @param string $type Report type: 'products' or 'campaigns'.
+	 *
+	 * @return WP_Error|null
+	 */
+	private function validate_rows( array $args, string $type ) {
+		$method = new ReflectionMethod( $this->controller, 'validate_interval_rows' );
+		$method->setAccessible( true );
+
+		return $method->invoke( $this->controller, $args, $type );
+	}
+
 	public function test_rejects_day_interval_range_over_the_max() {
 		$result = $this->validate(
 			[
@@ -153,7 +168,7 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 
 	public function test_rejects_product_comparison_with_too_many_chart_rows() {
 		// 28 products × 366 days = 10,248 rows.
-		$result = $this->controller->validate_interval_rows(
+		$result = $this->validate_rows(
 			[
 				'interval' => 'day',
 				'after'    => new DateTime( '2024-01-01' ),
@@ -170,7 +185,7 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 
 	public function test_allows_product_comparison_within_the_chart_row_limit() {
 		// 27 products × 366 days = 9,882 rows.
-		$result = $this->controller->validate_interval_rows(
+		$result = $this->validate_rows(
 			[
 				'interval' => 'day',
 				'after'    => new DateTime( '2024-01-01' ),
@@ -185,7 +200,7 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 
 	public function test_allows_many_products_with_a_coarser_interval() {
 		// 200 products × 12 months = 2,400 rows.
-		$result = $this->controller->validate_interval_rows(
+		$result = $this->validate_rows(
 			[
 				'interval' => 'month',
 				'after'    => new DateTime( '2024-01-01' ),
@@ -204,8 +219,8 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 			'before' => new DateTime( '2024-12-31' ),
 		];
 
-		$this->assertNull( $this->controller->validate_interval_rows( $range + [ 'interval' => 'day' ], 'products' ) );
-		$this->assertNull( $this->controller->validate_interval_rows( $range + [ 'ids' => $this->product_ids( 200 ) ], 'products' ) );
+		$this->assertNull( $this->validate_rows( $range + [ 'interval' => 'day' ], 'products' ) );
+		$this->assertNull( $this->validate_rows( $range + [ 'ids' => $this->product_ids( 200 ) ], 'products' ) );
 	}
 
 	public function test_products_report_rejects_too_many_chart_rows() {
@@ -228,7 +243,7 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 
 	public function test_rejects_campaign_comparison_with_too_many_chart_rows() {
 		// 28 campaigns × 366 days = 10,248 rows.
-		$result = $this->controller->validate_interval_rows(
+		$result = $this->validate_rows(
 			[
 				'interval' => 'day',
 				'after'    => new DateTime( '2024-01-01' ),
@@ -246,7 +261,7 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 
 	public function test_campaign_chart_row_limit_ignores_the_free_listings_id() {
 		// 27 campaigns × 366 days = 9,882 rows. The free listings ID 0 adds no Ads rows.
-		$result = $this->controller->validate_interval_rows(
+		$result = $this->validate_rows(
 			[
 				'interval' => 'day',
 				'after'    => new DateTime( '2024-01-01' ),
