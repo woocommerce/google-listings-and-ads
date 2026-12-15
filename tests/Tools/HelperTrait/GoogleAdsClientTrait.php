@@ -684,6 +684,9 @@ trait GoogleAdsClientTrait {
 	 *     @type array  $intervals     Interval rows (segmented by date only).
 	 *     @type string $next_page     Next page token for the table query.
 	 *     @type array  $total_results Total results count per query type, e.g. [ 'table' => 5 ].
+	 *     @type array  $exceptions    Exceptions to throw instead of returning rows, keyed by query
+	 *                                 type and then by the call number of that type, starting at 1.
+	 *                                 E.g. [ 'intervals' => [ 2 => $exception ] ].
 	 * }
 	 * @param array $args Report arguments.
 	 */
@@ -700,6 +703,11 @@ trait GoogleAdsClientTrait {
 				$this->ads_report_queries[ $type ]     = $query;
 				$this->ads_report_query_log[ $type ][] = $query;
 				++$this->ads_report_search_count;
+
+				$call_number = count( $this->ads_report_query_log[ $type ] );
+				if ( isset( $responses['exceptions'][ $type ][ $call_number ] ) ) {
+					throw $responses['exceptions'][ $type ][ $call_number ];
+				}
 
 				// Like Google Ads, only return the rows for the product or campaign IDs in the
 				// WHERE clause.

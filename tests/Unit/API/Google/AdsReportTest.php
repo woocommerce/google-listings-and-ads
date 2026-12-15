@@ -1242,6 +1242,7 @@ class AdsReportTest extends UnitTest {
 
 		try {
 			$this->report->get_report_data( 'campaigns', [] );
+			$this->fail( 'Expected an ExceptionWithResponseData to be thrown.' );
 		} catch ( ExceptionWithResponseData $e ) {
 			$this->assertEquals(
 				[
@@ -1254,6 +1255,62 @@ class AdsReportTest extends UnitTest {
 			);
 			$this->assertEquals( 404, $e->getCode() );
 		}
+	}
+
+	/**
+	 * A products comparison can run many intervals queries. When a later one fails, the error
+	 * is still reported, nothing is cached, and the report lock is cleared so the next request
+	 * doesn't wait for a report that will never finish.
+	 */
+	public function test_get_report_data_exception_in_later_intervals_batch_clears_lock() {
+		// 366 days, so the 5 products are split into 3 intervals queries.
+		$report_args = [
+			'interval' => 'day',
+			'fields'   => [ 'clicks' ],
+			'after'    => new DateTime( '2024-01-01' ),
+			'before'   => new DateTime( '2024-12-31' ),
+			'ids'      => [ 'gla_1', 'gla_2', 'gla_3', 'gla_4', 'gla_5' ],
+		];
+
+		$this->generate_ads_report_query_mock(
+			[
+				'intervals'  => $this->product_interval_rows( '2024-01-01', 5 ),
+				'exceptions' => [
+					'intervals' => [ 2 => new ApiException( 'internal error', 13, 'INTERNAL' ) ],
+				],
+			],
+			$report_args
+		);
+
+		$set_transients     = [];
+		$deleted_transients = [];
+		$record_set         = function ( $name ) use ( &$set_transients ) {
+			$set_transients[] = $name;
+		};
+		$record_deleted     = function ( $name ) use ( &$deleted_transients ) {
+			$deleted_transients[] = $name;
+		};
+		add_action( 'set_transient', $record_set );
+		add_action( 'deleted_transient', $record_deleted );
+
+		try {
+			$this->report->get_report_data( 'products', $report_args );
+			$this->fail( 'Expected an ExceptionWithResponseData to be thrown.' );
+		} catch ( ExceptionWithResponseData $e ) {
+			$this->assertSame( 'Unable to retrieve report data: internal error', $e->getMessage() );
+		} finally {
+			remove_action( 'set_transient', $record_set );
+			remove_action( 'deleted_transient', $record_deleted );
+		}
+
+		// The failing second batch stopped the report before the third.
+		$this->assertCount( 2, $this->ads_report_query_log['intervals'] );
+
+		// Only the lock was set, never the report cache, and the lock was cleared.
+		$this->assertCount( 1, $set_transients );
+		$this->assertStringEndsWith( '_lock', $set_transients[0] );
+		$this->assertSame( $set_transients, $deleted_transients );
+		$this->assertFalse( get_transient( $set_transients[0] ) );
 	}
 
 	public function test_get_report_data_converted_campaigns() {
