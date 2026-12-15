@@ -650,24 +650,20 @@ export function* fetchGoogleAdsAccountBillingStatus() {
 }
 
 export function* fetchExistingGoogleAdsAccounts() {
+	let accounts = null;
 	try {
-		const response = yield apiFetch( {
+		accounts = yield apiFetch( {
 			path: `${ API_NAMESPACE }/ads/accounts`,
 		} );
-
-		return {
-			type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS_EXISTING,
-			accounts: response,
-		};
 	} catch ( error ) {
-		handleApiError(
-			error,
-			__(
-				'There was an error getting your Google Ads accounts.',
-				'google-listings-and-ads'
-			)
-		);
+		// The account card shows an inline error with a retry action.
+		logError( error );
 	}
+
+	return {
+		type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS_EXISTING,
+		accounts: Array.isArray( accounts ) ? accounts : null,
+	};
 }
 
 export function receiveGoogleMCContactInformation( data ) {

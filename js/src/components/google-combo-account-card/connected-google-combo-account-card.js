@@ -15,6 +15,7 @@ import ConnectedAdsAccountDetail from './connected-ads-account-detail';
 import Indicator from './indicator';
 import getAccountCreationTexts from './getAccountCreationTexts';
 import SpinnerCard from '~/components/spinner-card';
+import AdsAccountsError from '~/components/google-ads-account-card/ads-accounts-error';
 import { StoreAddressCard } from '~/components/contact-information';
 import useAutoCreateAdsMCAccounts from '~/hooks/useAutoCreateAdsMCAccounts';
 import useGoogleMCAccount from '~/hooks/useGoogleMCAccount';
@@ -43,12 +44,17 @@ const ConnectedGoogleComboAccountCard = () => {
 	// This approach is especially useful when an MC account is automatically created, and the URL needs to be reclaimed.
 	// The URL reclaim component is rendered within the ConnectMC component.
 	const [ createMCAccount, resultCreateMCAccount ] = useCreateMCAccount();
-	const { data: existingGoogleMCAccounts } = useExistingGoogleMCAccounts();
+	const {
+		data: existingGoogleMCAccounts,
+		hasFinishedResolution: hasResolvedMCAccounts,
+	} = useExistingGoogleMCAccounts();
 	const { hasDetermined, creatingWhich } =
 		useAutoCreateAdsMCAccounts( createMCAccount );
 	const { text, subText } = getAccountCreationTexts( creatingWhich );
-	const { existingAccounts: existingGoogleAdsAccounts } =
-		useExistingGoogleAdsAccounts();
+	const {
+		existingAccounts: existingGoogleAdsAccounts,
+		hasError: hasAdsAccountsError,
+	} = useExistingGoogleAdsAccounts();
 	const {
 		isReady: isGoogleMCReady,
 		hasGoogleMCConnection,
@@ -126,7 +132,12 @@ const ConnectedGoogleComboAccountCard = () => {
 		}
 	}, [ editMode, hasGoogleAdsConnection, hasGoogleMCConnection ] );
 
-	if ( ! hasDetermined ) {
+	// An Ads lookup failure can leave auto-creation pending until retry.
+	// Keep waiting for the Merchant Center list before exposing its editor.
+	if (
+		! hasDetermined &&
+		( ! hasAdsAccountsError || ! hasResolvedMCAccounts )
+	) {
 		return <SpinnerCard />;
 	}
 
@@ -211,6 +222,8 @@ const ConnectedGoogleComboAccountCard = () => {
 				errorSlots={ errorSlots }
 				expandedDetail
 			/>
+
+			{ hasAdsAccountsError && <AdsAccountsError /> }
 
 			{ showConnectAds && (
 				<ConnectAds

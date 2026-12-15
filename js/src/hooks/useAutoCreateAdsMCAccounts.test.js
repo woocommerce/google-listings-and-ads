@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -60,6 +60,33 @@ describe( 'useAutoCreateAdsMCAccounts hook', () => {
 				upsertAdsAccount,
 				{ loading: true },
 			] );
+		} );
+
+		it( 'waits for a successful Ads lookup before creating accounts', async () => {
+			useExistingGoogleAdsAccounts.mockReturnValue( {
+				hasFinishedResolution: true,
+				existingAccounts: null,
+			} );
+
+			const { result, rerender } = renderHook( () =>
+				useAutoCreateAdsMCAccounts( createMCAccount )
+			);
+
+			expect( result.current.hasDetermined ).toBe( false );
+			expect( createMCAccount ).not.toHaveBeenCalled();
+			expect( upsertAdsAccount ).not.toHaveBeenCalled();
+
+			useExistingGoogleAdsAccounts.mockReturnValue( {
+				hasFinishedResolution: true,
+				existingAccounts: [],
+			} );
+			rerender();
+			await waitFor( () =>
+				expect( result.current.creatingWhich ).toBeNull()
+			);
+
+			expect( createMCAccount ).toHaveBeenCalledTimes( 1 );
+			expect( upsertAdsAccount ).toHaveBeenCalledTimes( 1 );
 		} );
 
 		it( 'should create both accounts', async () => {

@@ -25,7 +25,13 @@ const useShouldCreateAdsAccount = () => {
 		return null;
 	}
 
-	return ! hasConnection && accounts?.length === 0;
+	if ( hasConnection ) {
+		return false;
+	}
+
+	// Keep the decision pending after a failed lookup. The auto-creation
+	// hooks only act on the first decision, and a retry may return no accounts.
+	return accounts ? accounts.length === 0 : null;
 };
 
 export default useShouldCreateAdsAccount;

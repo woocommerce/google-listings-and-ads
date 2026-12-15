@@ -3,6 +3,7 @@
  */
 import {
 	createMarket,
+	fetchExistingGoogleAdsAccounts,
 	fetchGoogleBusinessProfileAccount,
 	fetchGoogleBusinessProfileLocations,
 } from './actions';
@@ -76,6 +77,31 @@ describe( 'createMarket', () => {
 		expect( () => generator.throw( new Error( 'boom' ) ) ).toThrow(
 			'boom'
 		);
+	} );
+} );
+
+describe( 'fetchExistingGoogleAdsAccounts', () => {
+	it( 'clears the list on failure without adding a second notice', () => {
+		handleApiError.mockClear();
+		const generator = fetchExistingGoogleAdsAccounts();
+		generator.next();
+		const result = generator.throw( new Error( 'Lookup failed' ) );
+
+		expect( result.value ).toEqual( {
+			type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS_EXISTING,
+			accounts: null,
+		} );
+		expect( handleApiError ).not.toHaveBeenCalled();
+	} );
+
+	it( 'distinguishes an empty list from an invalid response', () => {
+		const empty = fetchExistingGoogleAdsAccounts();
+		empty.next();
+		expect( empty.next( [] ).value.accounts ).toEqual( [] );
+
+		const invalid = fetchExistingGoogleAdsAccounts();
+		invalid.next();
+		expect( invalid.next( {} ).value.accounts ).toBeNull();
 	} );
 } );
 

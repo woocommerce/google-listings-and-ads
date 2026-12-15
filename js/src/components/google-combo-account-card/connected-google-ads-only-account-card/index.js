@@ -16,6 +16,7 @@ import ConnectedAdsAccountDetail from '../connected-ads-account-detail';
 import Indicator from './indicator';
 import getAccountCreationTexts from '../getAccountCreationTexts';
 import SpinnerCard from '~/components/spinner-card';
+import AdsAccountsError from '~/components/google-ads-account-card/ads-accounts-error';
 import useAutoCreateAdsAccount from '~/hooks/useAutoCreateAdsAccount';
 import useExistingGoogleAdsAccounts from '~/hooks/useExistingGoogleAdsAccounts';
 import AppButton from '~/components/app-button';
@@ -33,8 +34,10 @@ const ConnectedGoogleAdsOnlyAccountCard = () => {
 	const [ editMode, setEditMode ] = useState( false );
 	const { hasDetermined, creatingWhich } = useAutoCreateAdsAccount();
 	const { text, subText } = getAccountCreationTexts( creatingWhich );
-	const { existingAccounts: existingGoogleAdsAccounts } =
-		useExistingGoogleAdsAccounts();
+	const {
+		existingAccounts: existingGoogleAdsAccounts,
+		hasError: hasAdsAccountsError,
+	} = useExistingGoogleAdsAccounts();
 	const { invalidateResolution } = useAppDispatch();
 	const { googleAdsAccount, hasGoogleAdsConnection } = useGoogleAdsAccount();
 	const { hasAccess, step } = useGoogleAdsAccountStatus();
@@ -81,7 +84,7 @@ const ConnectedGoogleAdsOnlyAccountCard = () => {
 		}
 	}, [ editMode, hasGoogleAdsConnection ] );
 
-	if ( ! hasDetermined ) {
+	if ( ! hasDetermined && ! hasAdsAccountsError ) {
 		return <SpinnerCard />;
 	}
 
@@ -153,6 +156,8 @@ const ConnectedGoogleAdsOnlyAccountCard = () => {
 				}
 				expandedDetail
 			/>
+
+			{ hasAdsAccountsError && <AdsAccountsError /> }
 
 			{ showConnectAds && (
 				<ConnectAds

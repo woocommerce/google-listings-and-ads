@@ -1198,6 +1198,35 @@ test.describe( 'Set up accounts', () => {
 			} );
 		} );
 
+		test( 'keeps Edit usable after an Ads lookup failure and retries the lookup', async () => {
+			await setUpAccountsPage
+				.withFulfillTimes( 1 )
+				.fulfillAdsAccounts( { message: 'Lookup failed' }, 500, [
+					'GET',
+				] );
+			await setUpAccountsPage.goto();
+
+			const retry = page.getByRole( 'button', { name: 'Try again' } );
+			await expect( retry ).toBeVisible();
+			await setUpAccountsPage.getEditButton().click();
+
+			await expect(
+				setUpAccountsPage.getGoogleAdsAccountCard()
+			).toBeVisible();
+			await expect(
+				setUpAccountsPage.getCreateNewAdsAccountButton()
+			).not.toBeVisible();
+			await expect(
+				setUpAccountsPage.getConnectDifferentAdsAccountButton()
+			).not.toBeVisible();
+
+			await retry.click();
+			await expect( retry ).not.toBeVisible();
+			await expect(
+				setUpAccountsPage.getConnectDifferentAdsAccountButton()
+			).toBeVisible();
+		} );
+
 		test.describe( 'clicking "Edit" when an Ads account is being claimed', async () => {
 			test( 'should let you connect to a different account', async () => {
 				await setUpAccountsPage.mockAdsStatusNotClaimed();
