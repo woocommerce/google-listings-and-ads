@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\API\Site\Contro
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\Ads\AssetImageProxyController;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\RESTControllerUnitTest;
 use ReflectionMethod;
+use Spy_REST_Server;
 use WP_Error;
 use WP_REST_Request as Request;
 use WP_REST_Response as Response;
@@ -322,20 +323,143 @@ class AssetImageProxyControllerTest extends RESTControllerUnitTest {
 	}
 
 	/**
-	 * Test that requests with valid nonce can access the endpoint.
-	 *
-	 * Uses a subscriber-level user: logged in (user ID > 0) but without manage_woocommerce,
-	 * so can_manage() fails and the nonce path is exercised.
+	 * Test that a logged-in user without manage_woocommerce is rejected, even with their own REST nonce.
 	 */
-	public function test_valid_nonce_allows_access(): void {
+	public function test_user_without_capability_rejected(): void {
 		$subscriber_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		wp_set_current_user( $subscriber_id );
 
+		$fetched = false;
+		add_filter(
+			'pre_http_request',
+			function () use ( &$fetched ) {
+				$fetched = true;
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => base64_decode( '/9j/4AAQSkZJRg==' ),
+					'headers'  => [ 'content-type' => 'image/jpeg' ],
+				];
+			}
+		);
+
+		$params   = [
+			'url'      => self::VALID_IMAGE_URL,
+			'_wpnonce' => wp_create_nonce( 'wp_rest' ),
+		];
+		$response = $this->do_request( self::ROUTE_IMAGE_PROXY, 'GET', $params );
+
+		$this->assertEquals( 403, $response->get_status(), 'User without manage_woocommerce should be rejected' );
+		$this->assertEquals( 'rest_forbidden', $response->get_data()['code'] );
+		$this->assertFalse( $fetched, 'No remote request should be made for a rejected user' );
+	}
+
+	/**
+	 * Data provider for cookie-authenticated shop manager requests, as made by image tags.
+	 *
+	 * @return array[]
+	 */
+	public function data_cookie_authenticated_shop_manager(): array {
+		return [
+			'with query nonce'    => [ true, 200 ],
+			'without query nonce' => [ false, 403 ],
+		];
+	}
+
+	/**
+	 * Test that a cookie-authenticated shop manager can load an image through an image tag.
+	 *
+	 * Image tags can't send the X-WP-Nonce header, so the nonce travels in the `_wpnonce`
+	 * query parameter. Core's REST cookie authentication validates it and keeps the shop
+	 * manager logged in; without it, core treats the request as logged out.
+	 *
+	 * @dataProvider data_cookie_authenticated_shop_manager
+	 *
+	 * @param bool $with_nonce      Whether the request carries the `_wpnonce` query parameter.
+	 * @param int  $expected_status The expected response status.
+	 */
+	public function test_cookie_authenticated_shop_manager( bool $with_nonce, int $expected_status ): void {
+		global $wp_rest_auth_cookie, $wp_rest_server;
+
+		$shop_manager_id = self::factory()->user->create( [ 'role' => 'shop_manager' ] );
+		wp_set_current_user( $shop_manager_id );
+
+		add_filter(
+			'pre_http_request',
+			function () {
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => base64_decode( '/9j/4AAQSkZJRg==' ),
+					'headers'  => [ 'content-type' => 'image/jpeg' ],
+				];
+			}
+		);
+
+		$params = [ 'url' => self::VALID_IMAGE_URL ];
+		if ( $with_nonce ) {
+			$params['_wpnonce']   = wp_create_nonce( 'wp_rest' );
+			$_REQUEST['_wpnonce'] = $params['_wpnonce'];
+		}
+
+		$previous_auth_cookie = $wp_rest_auth_cookie;
+		$previous_server      = $wp_rest_server;
+		$wp_rest_auth_cookie  = true;
+
+		try {
+			// The test server dispatches without running REST authentication, so run it as
+			// WP_REST_Server::serve_request() would. Core's spy server records the refreshed
+			// nonce header that a successful cookie check sends, instead of sending it.
+			$wp_rest_server = new Spy_REST_Server();
+			$auth_result    = apply_filters( 'rest_authentication_errors', null );
+			$wp_rest_server = $previous_server;
+
+			$response = $this->do_request( self::ROUTE_IMAGE_PROXY, 'GET', $params );
+		} finally {
+			$wp_rest_auth_cookie = $previous_auth_cookie;
+			$wp_rest_server      = $previous_server;
+			unset( $_REQUEST['_wpnonce'] );
+		}
+
+		$this->assertTrue( $auth_result );
+		$this->assertEquals( $expected_status, $response->get_status() );
+	}
+
+	/**
+	 * Test that a response cut off at the size cap is rejected, even when the kept body
+	 * decodes to less than the maximum (as with chunked encoding on some transports).
+	 */
+	public function test_response_cut_off_at_size_cap_rejected(): void {
+		add_filter(
+			'pre_http_request',
+			function () {
+				// Simulate the transport reporting body blocks that run past the cap.
+				do_action( 'requests-request.progress', str_repeat( 'x', MB_IN_BYTES ), 11 * MB_IN_BYTES - 10 ); // phpcs:ignore WordPress.NamingConventions.ValidHookName.UseUnderscores
+
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => str_repeat( 'x', 9 * MB_IN_BYTES ),
+					'headers'  => [ 'content-type' => 'image/jpeg' ],
+				];
+			}
+		);
+
+		$response = $this->do_request( self::ROUTE_IMAGE_PROXY, 'GET', [ 'url' => self::VALID_IMAGE_URL ] );
+
+		$this->assertEquals( 413, $response->get_status() );
+		$this->assertEquals( 'image_too_large', $response->get_data()['code'] );
+		$this->assertFalse( has_action( 'requests-request.progress' ), 'The transfer watcher should be removed after the fetch' );
+	}
+
+	/**
+	 * Test that a response within the size cap is served even when the transport reports progress.
+	 */
+	public function test_response_within_size_cap_served(): void {
 		$image_data = base64_decode( '/9j/4AAQSkZJRg==' ); // Minimal valid JPEG header.
 
 		add_filter(
 			'pre_http_request',
 			function () use ( $image_data ) {
+				do_action( 'requests-request.progress', $image_data, 0 ); // phpcs:ignore WordPress.NamingConventions.ValidHookName.UseUnderscores
+
 				return [
 					'response' => [ 'code' => 200 ],
 					'body'     => $image_data,
@@ -344,16 +468,37 @@ class AssetImageProxyControllerTest extends RESTControllerUnitTest {
 			}
 		);
 
-		// Create a valid nonce for the subscriber user.
-		$nonce = wp_create_nonce( 'wp_rest' );
+		$response = $this->do_request( self::ROUTE_IMAGE_PROXY, 'GET', [ 'url' => self::VALID_IMAGE_URL ] );
 
-		$params   = [
-			'url'      => self::VALID_IMAGE_URL,
-			'_wpnonce' => $nonce,
-		];
-		$response = $this->do_request( self::ROUTE_IMAGE_PROXY, 'GET', $params );
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( $image_data, $response->get_data() );
+	}
 
-		$this->assertEquals( 200, $response->get_status(), 'Logged-in user with valid nonce should access endpoint' );
+	/**
+	 * Test that the remote fetch caps the response size, timeout and redirects.
+	 */
+	public function test_fetch_limits_response_size_timeout_and_redirects(): void {
+		$request_args = null;
+		add_filter(
+			'pre_http_request',
+			function ( $preempt, $args ) use ( &$request_args ) {
+				$request_args = $args;
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => base64_decode( '/9j/4AAQSkZJRg==' ),
+					'headers'  => [ 'content-type' => 'image/jpeg' ],
+				];
+			},
+			10,
+			2
+		);
+
+		$this->do_request( self::ROUTE_IMAGE_PROXY, 'GET', [ 'url' => self::VALID_IMAGE_URL ] );
+
+		$this->assertIsArray( $request_args );
+		$this->assertSame( 11 * MB_IN_BYTES, $request_args['limit_response_size'], 'Kept body should be capped 1 MB above the 10 MB maximum' );
+		$this->assertSame( 10, $request_args['timeout'] );
+		$this->assertSame( 2, $request_args['redirection'] );
 	}
 
 	/**

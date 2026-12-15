@@ -1109,7 +1109,7 @@ trait GoogleAdsClientTrait {
 						if ( 'asset_operation' === $operation->getOperation() ) {
 							$asset_operation = $operation->getAssetOperation();
 							$this->assertEquals( $type, $asset_operation->getOperation() );
-							$this->assertEquals( $asset['content'], $this->get_asset_content( $asset_operation->getCreate(), $asset['field_type'] ) );
+							$this->assertEquals( $this->get_expected_asset_content( $asset ), $this->get_asset_content( $asset_operation->getCreate(), $asset['field_type'] ) );
 						}
 					}
 
@@ -1142,6 +1142,24 @@ trait GoogleAdsClientTrait {
 				);
 			}
 		);
+	}
+
+	/**
+	 * Returns the content get_asset_content() reads back for an asset. Image assets are named after the image URL's file name.
+	 *
+	 * @param array $asset The asset data, with field_type and content.
+	 *
+	 * @return string
+	 */
+	protected function get_expected_asset_content( array $asset ): string {
+		switch ( $asset['field_type'] ) {
+			case AssetFieldType::LOGO:
+			case AssetFieldType::MARKETING_IMAGE:
+			case AssetFieldType::SQUARE_MARKETING_IMAGE:
+				return basename( $asset['content'] );
+			default:
+				return (string) $asset['content'];
+		}
 	}
 
 	/**

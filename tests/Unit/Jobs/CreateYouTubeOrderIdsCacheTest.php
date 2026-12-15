@@ -78,7 +78,7 @@ class CreateYouTubeOrderIdsCacheTest extends UnitTest {
 		$order_ids = [ 100, 101, 102 ];
 
 		$this->youtube_orders->expects( $this->once() )
-			->method( 'find_orders' )
+			->method( 'find_report_orders' )
 			->with( self::TEST_DATE, 100, 0 )
 			->willReturn( $order_ids );
 
