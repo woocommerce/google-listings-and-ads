@@ -4,35 +4,35 @@ const consentMap = {
 };
 
 const setCurrentConsentState = () => {
-	// eslint-disable-next-line camelcase -- `wp_has_consent` is defined by the WP Consent API plugin.
-	if ( typeof wp_has_consent === 'function' ) {
-		if ( window.wp_consent_type === undefined ) {
-			window.wp_consent_type = 'optin';
+	if ( typeof window.wp_has_consent !== 'function' ) {
+		return;
+	}
+
+	const consentType =
+		window.wp_consent_type ?? window.wp_fallback_consent_type;
+	const consentState = {};
+
+	for ( const [ category, types ] of Object.entries( consentMap ) ) {
+		const choice = window.consent_api_get_cookie(
+			window.consent_api.cookie_prefix + '_' + category
+		);
+		if ( choice === '' ) {
+			continue;
 		}
 
-		const consentState = {};
+		// Without a consent type, wp_has_consent returns true even for a stored
+		// denial. Honor the cookie locally without changing consent for other plugins.
+		const allowed = consentType
+			? window.wp_has_consent( category )
+			: choice === 'allow';
 
-		for ( const [ category, types ] of Object.entries( consentMap ) ) {
-			if (
-				// eslint-disable-next-line camelcase, no-undef -- `consent_api_get_cookie` is defined by the WP Consent API plugin.
-				consent_api_get_cookie(
-					window.consent_api.cookie_prefix + '_' + category
-				) !== ''
-			) {
-				// eslint-disable-next-line camelcase, no-undef -- `wp_has_consent` is defined by the WP Consent API plugin.
-				const hasConsent = wp_has_consent( category )
-					? 'granted'
-					: 'denied';
+		types.forEach( ( type ) => {
+			consentState[ type ] = allowed ? 'granted' : 'denied';
+		} );
+	}
 
-				types.forEach( ( type ) => {
-					consentState[ type ] = hasConsent;
-				} );
-			}
-		}
-
-		if ( Object.keys( consentState ).length > 0 ) {
-			window.gtag( 'consent', 'update', consentState );
-		}
+	if ( Object.keys( consentState ).length > 0 ) {
+		window.gtag( 'consent', 'update', consentState );
 	}
 };
 

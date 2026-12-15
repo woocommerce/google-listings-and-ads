@@ -43,7 +43,13 @@ add_filter(
 add_filter(
 	'wp_get_consent_type',
 	function () {
-		return 'optin';
+		// Allow tests to simulate an opt-out store or a store without a banner.
+		$type = sanitize_key( wp_unslash( $_GET['consent_type'] ?? 'optin' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( 'none' === $type ) {
+			return '';
+		}
+
+		return 'optout' === $type ? 'optout' : 'optin';
 	}
 );
 

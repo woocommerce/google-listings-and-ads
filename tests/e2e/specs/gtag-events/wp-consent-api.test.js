@@ -21,11 +21,42 @@ test.describe( 'WP Consent API Integration', () => {
 		await clearConversionID();
 	} );
 
-	test( 'window.wp_consent_type is set to `optin`', async ( { page } ) => {
+	for ( const type of [ 'optin', 'optout', '' ] ) {
+		test( `Preserves WP Consent API decisions with ${ type || 'no consent type' } and no stored choice`, async ( {
+			page,
+		} ) => {
+			await page.goto( `shop?consent_type=${ type || 'none' }` );
+
+			const consent = await page.evaluate( () => ( {
+				type: window.wp_consent_type,
+				fallback: window.wp_fallback_consent_type,
+				statistics: window.wp_has_consent( 'statistics' ),
+				marketing: window.wp_has_consent( 'marketing' ),
+				updates: window.dataLayer.filter(
+					( entry ) =>
+						entry[ 0 ] === 'consent' && entry[ 1 ] === 'update'
+				),
+			} ) );
+
+			expect( consent.type ).toBeUndefined();
+			expect( consent.fallback ).toBe( type );
+			expect( consent.statistics ).toBe( type !== 'optin' );
+			expect( consent.marketing ).toBe( type !== 'optin' );
+			expect( consent.updates ).toHaveLength( 0 );
+		} );
+	}
+
+	test( 'Preserves a consent type set by a banner in the browser', async ( {
+		page,
+	} ) => {
+		await page.addInitScript( () => {
+			window.wp_consent_type = 'optout';
+		} );
 		await page.goto( 'shop' );
 
-		const consentType = await page.evaluate( () => window.wp_consent_type );
-		await expect( consentType ).toEqual( 'optin' );
+		expect( await page.evaluate( () => window.wp_consent_type ) ).toBe(
+			'optout'
+		);
 	} );
 
 	test( 'Consent update granting `analytics_storage` is sent when WP Consent API `statistics` category is `allowed`', async ( {
@@ -185,14 +216,18 @@ test.describe( 'WP Consent API Integration', () => {
 		} );
 	} );
 
-	test( 'Consent state is sent as update when page is loaded if the default is set to `granted`', async ( {
+	test( 'A stored statistics denial overrides the granted Google default without a consent type', async ( {
 		page,
 	} ) => {
-		await page.goto( 'shop' );
+		await page.goto( 'shop?consent_type=none' );
 		await page.evaluate( () =>
 			window.wp_set_consent( 'statistics', 'deny' )
 		);
-		await page.goto( 'shop' );
+		await page.reload();
+
+		expect(
+			await page.evaluate( () => window.wp_consent_type )
+		).toBeUndefined();
 
 		const dataLayer = await page.evaluate( () => window.dataLayer );
 		const consentState = dataLayer.filter( ( i ) => i[ 0 ] === 'consent' );
