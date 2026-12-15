@@ -73,6 +73,29 @@ test.describe( 'Google Customer Reviews Badge Widget', () => {
 		);
 	} );
 
+	test( 'should respect a stored marketing denial when the store declares no consent type', async ( {
+		browser,
+	} ) => {
+		const context = await browser.newContext();
+		const shopPage = await context.newPage();
+		const badgeScript = shopPage.locator( '#merchantWidgetScript' );
+
+		// Control the gate's grace-period timer, so an absent script means
+		// the gate blocked it rather than that the timer has not fired yet.
+		await shopPage.clock.install();
+
+		await shopPage.goto( 'shop?consent_type=none' );
+		await shopPage.clock.runFor( 1000 );
+		await expect( badgeScript ).toHaveCount( 1 );
+
+		await denyMarketingConsent( shopPage );
+		await shopPage.reload();
+		await shopPage.clock.runFor( 1000 );
+		await expect( badgeScript ).toHaveCount( 0 );
+
+		await context.close();
+	} );
+
 	test( 'should not fetch the badge widget script when marketing consent is denied and the consent API script is missing from the page', async () => {
 		await denyMarketingConsent( page );
 

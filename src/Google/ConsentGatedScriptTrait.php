@@ -61,7 +61,11 @@ trait ConsentGatedScriptTrait {
 	 * default first. A `false` reading is still acted on immediately — there's no correctness
 	 * risk in *not* loading yet, only in loading too eagerly.
 	 *
-	 * **Still no automated coverage of this branching logic, deliberately, not by oversight.**
+	 * A stored marketing denial always blocks loading. When no consent type is declared,
+	 * wp_has_consent() returns true whatever the shopper chose, so the stored choice is read
+	 * as well, matching WP::has_consent() on the PHP side.
+	 *
+	 * **Still no unit coverage of this branching logic, deliberately, not by oversight.**
 	 * Extracting it into a real webpack module would let it run under Jest, but would also
 	 * require `wp_enqueue_script()`-registering it unconditionally on every front-end page —
 	 * reintroducing the exact risk this trait was originally built to avoid instead of
@@ -82,9 +86,12 @@ trait ConsentGatedScriptTrait {
 		return sprintf(
 			'<script>(function(){function gclCheck(){' .
 			'var gclLoaded=false;function gclLoad(){if(gclLoaded)return;gclLoaded=true;%1$s}' .
+			'function gclDenied(){return "function"===typeof consent_api_get_cookie&&!!window.consent_api&&' .
+			'"deny"===consent_api_get_cookie(window.consent_api.cookie_prefix+"_marketing");}' .
+			'function gclAllowed(){return wp_has_consent("marketing")&&!gclDenied();}' .
 			'function gclEvaluate(){if("function"!==typeof wp_has_consent){return false;}' .
-			'if(wp_has_consent("marketing")){setTimeout(function(){' .
-			'if(!gclLoaded&&wp_has_consent("marketing")){gclLoad();}},%2$d);}return true;}' .
+			'if(gclAllowed()){setTimeout(function(){' .
+			'if(!gclLoaded&&gclAllowed()){gclLoad();}},%2$d);}return true;}' .
 			'document.addEventListener("wp_listen_for_consent_change",function(e){' .
 			'if(e.detail&&"allow"===e.detail.marketing){gclLoad();}});' .
 			'if(!gclEvaluate()){if(%3$s){gclLoad();}' .

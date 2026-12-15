@@ -458,11 +458,27 @@ class WP {
 	 * Returns true (fails open) when that plugin isn't installed, since there's no consent
 	 * framework governing the site to check against.
 	 *
+	 * A stored denial always counts as no consent. Without a declared consent type,
+	 * wp_has_consent() returns true whatever the visitor chose.
+	 *
 	 * @param string $type Consent type, e.g. 'marketing'.
 	 *
 	 * @return bool
 	 */
 	public function has_consent( string $type ): bool {
-		return ! function_exists( 'wp_has_consent' ) || wp_has_consent( $type );
+		if ( ! function_exists( 'wp_has_consent' ) ) {
+			return true;
+		}
+
+		// Filter owned by the WP Consent API plugin, which names its cookies with it.
+		$prefix = apply_filters( 'wp_consent_cookie_prefix', 'wp_consent' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		$prefix = is_string( $prefix ) ? $prefix : 'wp_consent';
+		$choice = sanitize_text_field( wp_unslash( $_COOKIE[ "{$prefix}_{$type}" ] ?? '' ) );
+
+		if ( 'deny' === $choice ) {
+			return false;
+		}
+
+		return wp_has_consent( $type );
 	}
 }
