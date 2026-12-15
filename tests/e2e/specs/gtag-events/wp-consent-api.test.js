@@ -216,41 +216,100 @@ test.describe( 'WP Consent API Integration', () => {
 		} );
 	} );
 
-	test( 'A stored statistics denial overrides the granted Google default without a consent type', async ( {
+	test( 'A stored marketing allowance is sent on page load without a consent type', async ( {
 		page,
 	} ) => {
-		await page.goto( 'shop?consent_type=none' );
+		await page.goto( 'shop?consent_type=none&consent_default=denied' );
+		await page.evaluate( () =>
+			window.wp_set_consent( 'marketing', 'allow' )
+		);
+		await page.reload();
+
+		const updates = await page.evaluate( () =>
+			window.dataLayer.filter(
+				( entry ) => entry[ 0 ] === 'consent' && entry[ 1 ] === 'update'
+			)
+		);
+
+		expect( updates ).toEqual( [
+			{
+				0: 'consent',
+				1: 'update',
+				2: {
+					ad_storage: 'granted',
+					ad_user_data: 'granted',
+					ad_personalization: 'granted',
+				},
+			},
+		] );
+	} );
+
+	test( 'A stored denial is sent as denied when a banner sets an empty consent type over the server type', async ( {
+		page,
+	} ) => {
+		await page.addInitScript( () => {
+			window.wp_consent_type = '';
+		} );
+		await page.goto( 'shop?consent_type=optin' );
 		await page.evaluate( () =>
 			window.wp_set_consent( 'statistics', 'deny' )
 		);
 		await page.reload();
 
-		expect(
-			await page.evaluate( () => window.wp_consent_type )
-		).toBeUndefined();
+		const updates = await page.evaluate( () =>
+			window.dataLayer.filter(
+				( entry ) => entry[ 0 ] === 'consent' && entry[ 1 ] === 'update'
+			)
+		);
 
-		const dataLayer = await page.evaluate( () => window.dataLayer );
-		const consentState = dataLayer.filter( ( i ) => i[ 0 ] === 'consent' );
-
-		await expect( consentState.length ).toEqual( 2 );
-
-		await expect( consentState[ 0 ] ).toEqual( {
-			0: 'consent',
-			1: 'default',
-			2: expect.objectContaining( {
-				ad_storage: 'granted',
-				ad_user_data: 'granted',
-				ad_personalization: 'granted',
-				analytics_storage: 'granted',
-			} ),
-		} );
-
-		await expect( consentState[ 1 ] ).toEqual( {
-			0: 'consent',
-			1: 'update',
-			2: {
-				analytics_storage: 'denied',
+		expect( updates ).toEqual( [
+			{
+				0: 'consent',
+				1: 'update',
+				2: { analytics_storage: 'denied' },
 			},
-		} );
+		] );
 	} );
+
+	for ( const type of [ 'optin', 'none' ] ) {
+		test( `A stored statistics denial overrides the granted Google default with consent type: ${ type }`, async ( {
+			page,
+		} ) => {
+			await page.goto( `shop?consent_type=${ type }` );
+			await page.evaluate( () =>
+				window.wp_set_consent( 'statistics', 'deny' )
+			);
+			await page.reload();
+
+			expect(
+				await page.evaluate( () => window.wp_consent_type )
+			).toBeUndefined();
+
+			const dataLayer = await page.evaluate( () => window.dataLayer );
+			const consentState = dataLayer.filter(
+				( i ) => i[ 0 ] === 'consent'
+			);
+
+			await expect( consentState.length ).toEqual( 2 );
+
+			await expect( consentState[ 0 ] ).toEqual( {
+				0: 'consent',
+				1: 'default',
+				2: expect.objectContaining( {
+					ad_storage: 'granted',
+					ad_user_data: 'granted',
+					ad_personalization: 'granted',
+					analytics_storage: 'granted',
+				} ),
+			} );
+
+			await expect( consentState[ 1 ] ).toEqual( {
+				0: 'consent',
+				1: 'update',
+				2: {
+					analytics_storage: 'denied',
+				},
+			} );
+		} );
+	}
 } );

@@ -8,8 +8,6 @@ const setCurrentConsentState = () => {
 		return;
 	}
 
-	const consentType =
-		window.wp_consent_type ?? window.wp_fallback_consent_type;
 	const consentState = {};
 
 	for ( const [ category, types ] of Object.entries( consentMap ) ) {
@@ -20,14 +18,12 @@ const setCurrentConsentState = () => {
 			continue;
 		}
 
-		// Without a consent type, wp_has_consent returns true even for a stored
-		// denial. Honor the cookie locally without changing consent for other plugins.
-		const allowed = consentType
-			? window.wp_has_consent( category )
-			: choice === 'allow';
+		// Read the stored choice directly: without a consent type,
+		// wp_has_consent returns true even for a stored denial.
+		const consent = choice === 'allow' ? 'granted' : 'denied';
 
 		types.forEach( ( type ) => {
-			consentState[ type ] = allowed ? 'granted' : 'denied';
+			consentState[ type ] = consent;
 		} );
 	}
 
