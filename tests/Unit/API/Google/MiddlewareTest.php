@@ -315,6 +315,7 @@ class MiddlewareTest extends UnitTest {
 			'angle bracket'            => [ 'Shop <3', 'Shop 3' ],
 			'angle brackets in a name' => [ "Tom's <fancy> store", "Tom's fancy store" ],
 			'spaced angle bracket'     => [ 'Shop < 3', 'Shop 3' ],
+			'zero left after cleanup'  => [ '<0>', '0' ],
 			'entity typed by merchant' => [ 'Caf&eacute;', 'Café' ],
 			'decoded only once'        => [ 'Tom &amp;lt; Jerry', 'Tom &lt; Jerry' ],
 			'no special characters'    => [ 'Plain Store', 'Plain Store' ],

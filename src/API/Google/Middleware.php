@@ -549,7 +549,7 @@ class Middleware implements ContainerAwareInterface, OptionsAwareInterface {
 		$site_name = str_replace( [ '<', '>' ], '', SiteInfoUtility::get_site_name() );
 		$site_name = trim( preg_replace( '/ {2,}/', ' ', $site_name ) );
 
-		return ! empty( $site_name ) ? $site_name : $this->default_account_name();
+		return '' !== $site_name ? $site_name : $this->default_account_name();
 	}
 
 	/**
