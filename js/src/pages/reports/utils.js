@@ -212,11 +212,14 @@ export function getComparisonChartData(
  */
 export function generateDateRange( start, end ) {
 	const dates = [];
-	// Parse as local dates. `new Date( 'YYYY-MM-DD' )` is UTC midnight, which formats as
-	// the previous day in timezones behind UTC.
+	// Parse as local dates at noon. `new Date( 'YYYY-MM-DD' )` is UTC midnight, which formats
+	// as the previous day in timezones behind UTC. Local midnight doesn't work either: where
+	// daylight saving time starts at midnight (e.g. America/Santiago), that midnight doesn't
+	// exist, so the date moves to 01:00 and the last day of the range is dropped. No timezone
+	// changes its clocks at noon.
 	const toLocalDate = ( value ) => {
 		const [ year, month, day ] = value.split( '-' ).map( Number );
-		return new Date( year, month - 1, day );
+		return new Date( year, month - 1, day, 12 );
 	};
 	const current = toLocalDate( start );
 	const endDate = toLocalDate( end );
