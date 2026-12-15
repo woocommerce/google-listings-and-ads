@@ -302,7 +302,8 @@ class MiddlewareTest extends UnitTest {
 
 	/**
 	 * Site titles as a merchant saves them, and the plain text Google should receive.
-	 * WordPress stores each title with its HTML entities encoded.
+	 * WordPress stores each title with its HTML entities encoded. Angle brackets are
+	 * left out, because Merchant Center rejects account names that contain them.
 	 *
 	 * @return array<string, array{0: string, 1: string}>
 	 */
@@ -311,7 +312,9 @@ class MiddlewareTest extends UnitTest {
 			'apostrophe'               => [ "Tom's fancy store", "Tom's fancy store" ],
 			'ampersand'                => [ 'Salt & Pepper', 'Salt & Pepper' ],
 			'double quotes'            => [ 'Say "Cheese"', 'Say "Cheese"' ],
-			'angle bracket'            => [ 'Shop <3', 'Shop <3' ],
+			'angle bracket'            => [ 'Shop <3', 'Shop 3' ],
+			'angle brackets in a name' => [ "Tom's <fancy> store", "Tom's fancy store" ],
+			'spaced angle bracket'     => [ 'Shop < 3', 'Shop 3' ],
 			'entity typed by merchant' => [ 'Caf&eacute;', 'Café' ],
 			'decoded only once'        => [ 'Tom &amp;lt; Jerry', 'Tom &lt; Jerry' ],
 			'no special characters'    => [ 'Plain Store', 'Plain Store' ],
@@ -328,6 +331,11 @@ class MiddlewareTest extends UnitTest {
 			'empty site title'      => [
 				function () {
 					update_option( 'blogname', '' );
+				},
+			],
+			'only angle brackets'   => [
+				function () {
+					update_option( 'blogname', '< >' );
 				},
 			],
 			'non-string site title' => [

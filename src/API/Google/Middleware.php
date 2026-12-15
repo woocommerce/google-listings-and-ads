@@ -545,7 +545,10 @@ class Middleware implements ContainerAwareInterface, OptionsAwareInterface {
 	 * @return string
 	 */
 	protected function new_account_name(): string {
-		$site_name = SiteInfoUtility::get_site_name();
+		// Merchant Center rejects account names that contain angle brackets.
+		$site_name = str_replace( [ '<', '>' ], '', SiteInfoUtility::get_site_name() );
+		$site_name = trim( preg_replace( '/ {2,}/', ' ', $site_name ) );
+
 		return ! empty( $site_name ) ? $site_name : $this->default_account_name();
 	}
 
