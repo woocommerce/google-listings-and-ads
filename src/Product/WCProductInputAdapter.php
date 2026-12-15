@@ -10,12 +10,14 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\AttributeMapping\AttributeMappingHelper;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use DateInterval;
 use WC_DateTime;
 use WC_Product;
 use WC_Product_Variable;
 use WC_Product_Variation;
 use WC_Tax;
+use WP_Term;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -499,14 +501,14 @@ class WCProductInputAdapter {
 			unset( $gallery_image_ids[0] );
 		}
 
-		$image_link = wp_get_attachment_image_url( $image_id, self::IMAGE_SIZE_FULL, false );
+		$image_link = ImageUtility::encode_image_url( wp_get_attachment_image_url( $image_id, self::IMAGE_SIZE_FULL, false ) );
 		if ( ! empty( $image_link ) ) {
 			$this->attributes['imageLink'] = $image_link;
 		}
 
 		$gallery_links = array_map(
 			function ( $gallery_image_id ) {
-				return wp_get_attachment_image_url( $gallery_image_id, self::IMAGE_SIZE_FULL, false );
+				return ImageUtility::encode_image_url( wp_get_attachment_image_url( $gallery_image_id, self::IMAGE_SIZE_FULL, false ) );
 			},
 			$gallery_image_ids
 		);
@@ -1032,7 +1034,7 @@ class WCProductInputAdapter {
 			return true;
 		}
 
-		$categories   = explode( ',', (string) ( $rule['categories'] ?? '' ) );
+		$categories   = $this->with_category_ids_in_current_language( explode( ',', (string) ( $rule['categories'] ?? '' ) ) );
 		$category_ids = array_map( 'strval', $this->product_category_ids );
 		$contains     = ! empty( array_intersect( $categories, $category_ids ) );
 
@@ -1041,6 +1043,31 @@ class WCProductInputAdapter {
 		}
 
 		return ! $contains;
+	}
+
+	/**
+	 * Get the category IDs of a mapping rule, with what each of them is in the current language.
+	 *
+	 * A rule stores the IDs of the categories it was saved with. With WPML's "Adjust IDs for
+	 * multilingual functionality" setting, a term lookup answers with the translation in the
+	 * current language, which is the product's language while the product is adapted. So a rule
+	 * on a category also covers the products in a translation of that category. Without WPML,
+	 * or with that setting off, the lookup answers with the same term.
+	 *
+	 * @param string[] $category_ids The category IDs stored in the rule.
+	 *
+	 * @return string[]
+	 */
+	private function with_category_ids_in_current_language( array $category_ids ): array {
+		$ids = $category_ids;
+		foreach ( $category_ids as $category_id ) {
+			$term = is_numeric( $category_id ) ? get_term( (int) $category_id, 'product_cat' ) : null;
+			if ( $term instanceof WP_Term ) {
+				$ids[] = (string) $term->term_id;
+			}
+		}
+
+		return array_values( array_unique( $ids ) );
 	}
 
 	/**

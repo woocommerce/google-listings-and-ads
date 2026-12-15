@@ -24,6 +24,7 @@ interface OptionsInterface {
 	public const ADS_CONVERSION_ACTION                     = 'ads_conversion_action';
 	public const ADS_EU_POLITICAL_DECLARATIONS_COMPLETE    = 'ads_eu_political_declarations_complete';
 	public const ADS_SETUP_COMPLETED_AT                    = 'ads_setup_completed_at';
+	public const BUSINESS_PROFILE                          = 'business_profile';
 	public const CAMPAIGN_CONVERT_STATUS                   = 'campaign_convert_status';
 	public const CLAIMED_URL_HASH                          = 'claimed_url_hash';
 	public const CONTACT_INFO_SETUP                        = 'contact_info_setup';
@@ -41,11 +42,14 @@ interface OptionsInterface {
 	public const MAPI_FAILED_DATA_SOURCES                  = 'mapi_failed_data_sources';
 	public const MAPI_RECREATED_DATA_SOURCES               = 'mapi_recreated_data_sources';
 	public const MC_SETUP_COMPLETED_AT                     = 'mc_setup_completed_at';
+	public const MERCHANT_ACCESS_DENIED_AT                 = 'merchant_access_denied_at';
 	public const MERCHANT_ACCOUNT_STATE                    = 'merchant_account_state';
 	public const MERCHANT_CENTER                           = 'merchant_center';
 	public const MERCHANT_ID                               = 'merchant_id';
 	public const MARKETS                                   = 'markets';
 	public const REDIRECT_TO_ONBOARDING                    = 'redirect_to_onboarding';
+	public const SEARCH_CONSOLE                            = 'search_console';
+	public const SEARCH_CONSOLE_DATA_LAST_UPDATED          = 'search_console_data_last_updated';
 	public const SHIPPING_RATES                            = 'shipping_rates';
 	public const SHIPPING_SYNC_FAILURE                     = 'shipping_sync_failure';
 	public const SHIPPING_TIMES                            = 'shipping_times';
@@ -53,6 +57,7 @@ interface OptionsInterface {
 	public const SYNCABLE_PRODUCTS_COUNT                   = 'syncable_products_count';
 	public const SYNCABLE_PRODUCTS_COUNT_INTERMEDIATE_DATA = 'syncable_products_count_intermediate_data';
 	public const PRODUCT_STATUSES_COUNT_INTERMEDIATE_DATA  = 'product_statuses_count_intermediate_data';
+	public const TAG_MANAGER                               = 'tag_manager';
 	public const FEED_ISSUE_TRACKING                       = 'feed_issue_tracking';
 	public const FEED_ISSUE_SUMMARY                        = 'feed_issue_summary';
 	public const TARGET_AUDIENCE                           = 'target_audience';
@@ -63,6 +68,7 @@ interface OptionsInterface {
 	public const YOUTUBE_ORDER_IDS_CACHE                   = 'youtube_export_order_ids';
 	public const YOUTUBE_EXPORT_FILES                      = 'youtube_export_files';
 	public const YOUTUBE_THIRD_PARTY_LINK                  = 'youtube_third_party_link';
+	public const YOUTUBE_THIRD_PARTY_LINK_FAILURE          = 'youtube_third_party_link_failure';
 	public const YOUTUBE_REPORT_CLEANUP_FILES              = 'youtube_report_cleanup_files';
 	public const ONBOARDING_COMPLETED_AT                   = 'onboarding_completed_at';
 	public const NOTIFICATIONS_SITE_STATE                  = 'notifications_site_state';
@@ -84,6 +90,7 @@ interface OptionsInterface {
 		self::ADS_CONVERSION_ACTION                     => true,
 		self::ADS_EU_POLITICAL_DECLARATIONS_COMPLETE    => true,
 		self::ADS_SETUP_COMPLETED_AT                    => true,
+		self::BUSINESS_PROFILE                          => true,
 		self::CAMPAIGN_CONVERT_STATUS                   => true,
 		self::CLAIMED_URL_HASH                          => true,
 		self::CONTACT_INFO_SETUP                        => true,
@@ -100,6 +107,7 @@ interface OptionsInterface {
 		self::MAPI_FAILED_DATA_SOURCES                  => true,
 		self::MAPI_RECREATED_DATA_SOURCES               => true,
 		self::MC_SETUP_COMPLETED_AT                     => true,
+		self::MERCHANT_ACCESS_DENIED_AT                 => true,
 		self::MERCHANT_ACCOUNT_STATE                    => true,
 		self::MERCHANT_CENTER                           => true,
 		self::MERCHANT_ID                               => true,
@@ -109,10 +117,13 @@ interface OptionsInterface {
 		self::SHIPPING_SYNC_FAILURE                     => true,
 		self::SHIPPING_TIMES                            => true,
 		self::REDIRECT_TO_ONBOARDING                    => true,
+		self::SEARCH_CONSOLE                            => true,
+		self::SEARCH_CONSOLE_DATA_LAST_UPDATED          => true,
 		self::SITE_VERIFICATION                         => true,
 		self::SYNCABLE_PRODUCTS_COUNT                   => true,
 		self::SYNCABLE_PRODUCTS_COUNT_INTERMEDIATE_DATA => true,
 		self::PRODUCT_STATUSES_COUNT_INTERMEDIATE_DATA  => true,
+		self::TAG_MANAGER                               => true,
 		self::FEED_ISSUE_TRACKING                       => true,
 		self::FEED_ISSUE_SUMMARY                        => true,
 		self::TARGET_AUDIENCE                           => true,
@@ -123,6 +134,7 @@ interface OptionsInterface {
 		self::YOUTUBE_ORDER_IDS_CACHE                   => true,
 		self::YOUTUBE_EXPORT_FILES                      => true,
 		self::YOUTUBE_THIRD_PARTY_LINK                  => true,
+		self::YOUTUBE_THIRD_PARTY_LINK_FAILURE          => true,
 		self::YOUTUBE_REPORT_CLEANUP_FILES              => true,
 		self::ONBOARDING_COMPLETED_AT                   => true,
 		self::NOTIFICATIONS_SITE_STATE                  => true,

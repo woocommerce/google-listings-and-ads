@@ -628,6 +628,57 @@ class WCProductInputAdapterTest extends UnitTest {
 		$this->assertArrayNotHasKey( 'additionalImageLinks', $attrs );
 	}
 
+	public function test_encodes_image_names_with_symbols() {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $this->generate_mock_image_attachment( $product->get_id(), 'Sample™-Product.jpg' ) );
+		$product->set_gallery_image_ids(
+			[
+				$this->generate_mock_image_attachment( $product->get_id(), '600-×-300.png' ),
+				$this->generate_mock_image_attachment( $product->get_id(), 'plain-name.jpg' ),
+			]
+		);
+		$product->save();
+
+		$attrs = ( new WCProductInputAdapter( $product, 'US' ) )->get_product_input()->get_attributes();
+
+		$this->assertStringEndsWith( '/Sample%E2%84%A2-Product.jpg', $attrs['imageLink'] );
+		$this->assertCount( 2, $attrs['additionalImageLinks'] );
+		$this->assertStringEndsWith( '/600-%C3%97-300.png', $attrs['additionalImageLinks'][0] );
+		$this->assertStringEndsWith( '/plain-name.jpg', $attrs['additionalImageLinks'][1] );
+	}
+
+	public function test_skips_gallery_images_without_a_url() {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $this->generate_mock_image_attachment( $product->get_id(), 'plain-name.jpg' ) );
+		$product->set_gallery_image_ids( [ $this->generate_mock_image_attachment( $product->get_id(), 'Peak’s.png' ), PHP_INT_MAX ] );
+		$product->save();
+
+		$attrs = ( new WCProductInputAdapter( $product, 'US' ) )->get_product_input()->get_attributes();
+
+		$this->assertCount( 1, $attrs['additionalImageLinks'] );
+		$this->assertStringEndsWith( '/Peak%E2%80%99s.png', $attrs['additionalImageLinks'][0] );
+	}
+
+	public function test_image_link_from_attribute_values_filter_is_used_as_given() {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $this->generate_mock_image_attachment( $product->get_id(), 'plain-name.jpg' ) );
+		$product->save();
+
+		$override = static function ( array $overrides ): array {
+			$overrides['imageLink']            = 'https://example.com/Sample™.jpg';
+			$overrides['additionalImageLinks'] = [ 'https://example.com/600-×-300.png' ];
+			return $overrides;
+		};
+		add_filter( 'woocommerce_gla_product_attribute_values', $override );
+
+		$attrs = ( new WCProductInputAdapter( $product, 'US' ) )->get_product_input()->get_attributes();
+
+		remove_filter( 'woocommerce_gla_product_attribute_values', $override );
+
+		$this->assertSame( 'https://example.com/Sample™.jpg', $attrs['imageLink'] );
+		$this->assertSame( [ 'https://example.com/600-×-300.png' ], $attrs['additionalImageLinks'] );
+	}
+
 	public function test_adds_shipping_entry_for_feed_label_country() {
 		$product = WC_Helper_Product::create_simple_product();
 		$product->save();

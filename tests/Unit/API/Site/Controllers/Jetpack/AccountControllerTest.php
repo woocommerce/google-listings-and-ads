@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\RESTControllerUnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
 use WP_Error;
+use WP_REST_Request as Request;
 
 /**
  * Class AccountControllerTest
@@ -65,7 +66,7 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			->method( 'get_authorization_url' )
 			->willReturn( $auth_url );
 
-		$response = $this->do_request( self::ROUTE_CONNECT, 'GET' );
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
 
 		$this->assertEquals(
 			[
@@ -85,7 +86,7 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			->method( 'register' )
 			->willReturn( new WP_Error( 'error', 'Error message' ) );
 
-		$response = $this->do_request( self::ROUTE_CONNECT, 'GET' );
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
 
 		$this->assertEquals(
 			[
@@ -122,9 +123,9 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			)
 			->willReturn( $auth_url );
 
-		$response = $this->do_request(
+		$response = $this->do_interactive_request(
 			self::ROUTE_CONNECT,
-			'GET',
+			'POST',
 			[
 				'referrer_type' => 'notification',
 				'referrer_id'   => '123',
@@ -160,9 +161,9 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			)
 			->willReturn( $auth_url );
 
-		$response = $this->do_request(
+		$response = $this->do_interactive_request(
 			self::ROUTE_CONNECT,
-			'GET',
+			'POST',
 			[
 				'referrer_type' => '<b>notification</b>',
 				'referrer_id'   => ' 123 ',
@@ -197,19 +198,20 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			)
 			->willReturn( $auth_url );
 
-		$response = $this->do_request( self::ROUTE_CONNECT, 'GET' );
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
 
 		$this->assertEquals( 200, $response->get_status() );
 	}
 
-	public function test_reconnect() {
+	public function test_reconnect_when_blog_token_is_broken() {
 		$auth_url          = 'https://domain.test?auth=1';
 		$expected_auth_url = $auth_url . '&from=google-listings-and-ads';
 
-		$this->manager->expects( $this->once() )
-			->method( 'is_connected' )
-			->willReturn( true );
+		$this->manager->method( 'is_connected' )->willReturn( true );
+		$this->tokens->method( 'validate_blog_token' )->willReturn( false );
+		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
 
+		$this->manager->expects( $this->never() )->method( 'register' );
 		$this->manager->expects( $this->once() )
 			->method( 'reconnect' )
 			->willReturn( true );
@@ -218,7 +220,7 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			->method( 'get_authorization_url' )
 			->willReturn( $auth_url );
 
-		$response = $this->do_request( self::ROUTE_CONNECT, 'GET' );
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
 
 		$this->assertEquals(
 			[
@@ -227,6 +229,97 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			$response->get_data()
 		);
 		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	public function test_connect_does_not_reconnect_a_healthy_connection() {
+		$auth_url          = 'https://domain.test?auth=1';
+		$expected_auth_url = $auth_url . '&from=google-listings-and-ads';
+
+		$this->manager->method( 'is_connected' )->willReturn( true );
+		$this->tokens->method( 'validate_blog_token' )->willReturn( true );
+		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
+
+		$this->manager->expects( $this->never() )->method( 'register' );
+		$this->manager->expects( $this->never() )->method( 'reconnect' );
+		$this->manager->expects( $this->once() )
+			->method( 'get_authorization_url' )
+			->willReturn( $auth_url );
+
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
+
+		$this->assertEquals( [ 'url' => $expected_auth_url ], $response->get_data() );
+		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	public function test_connect_refuses_non_interactive_requests() {
+		$this->manager->expects( $this->never() )->method( 'register' );
+		$this->manager->expects( $this->never() )->method( 'reconnect' );
+		$this->manager->expects( $this->never() )->method( 'get_authorization_url' );
+
+		// No auth cookie and no nonce, as with a REST API key or application password.
+		$response = $this->do_request( self::ROUTE_CONNECT, 'POST' );
+
+		$this->assertEquals( 'gla_rest_missing_session', $response->get_data()['code'] );
+		// The test user is logged in, as an API key or application password user would be.
+		$this->assertEquals( 403, $response->get_status() );
+	}
+
+	public function test_connect_accepts_the_nonce_as_a_query_arg() {
+		global $wp_rest_auth_cookie;
+		$wp_rest_auth_cookie = true;
+
+		$this->manager->expects( $this->once() )->method( 'is_connected' )->willReturn( false );
+		$this->manager->expects( $this->once() )->method( 'register' )->willReturn( true );
+		$this->manager->method( 'get_authorization_url' )->willReturn( 'https://domain.test?auth=1' );
+
+		// Core's cookie check reads `_wpnonce` from the query string, so send it there, as a browser would.
+		$request = new Request( 'POST', self::ROUTE_CONNECT );
+		$request->set_query_params( [ '_wpnonce' => wp_create_nonce( 'wp_rest' ) ] );
+		$response = $this->server->dispatch_request( $request );
+
+		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	public function test_connect_refuses_a_nonce_without_an_auth_cookie() {
+		$this->manager->expects( $this->never() )->method( 'register' );
+
+		$response = $this->do_request( self::ROUTE_CONNECT, 'POST', [], [ 'X-WP-Nonce' => wp_create_nonce( 'wp_rest' ) ] );
+
+		$this->assertEquals( 'gla_rest_missing_session', $response->get_data()['code'] );
+	}
+
+	public function test_connect_refuses_an_invalid_nonce() {
+		global $wp_rest_auth_cookie;
+		$wp_rest_auth_cookie = true;
+
+		$this->manager->expects( $this->never() )->method( 'register' );
+
+		$response = $this->do_request( self::ROUTE_CONNECT, 'POST', [], [ 'X-WP-Nonce' => 'invalid' ] );
+
+		$this->assertEquals( 'gla_rest_missing_session', $response->get_data()['code'] );
+	}
+
+	public function test_connect_refuses_users_who_cannot_manage_woocommerce() {
+		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'subscriber' ] ) );
+
+		$this->manager->expects( $this->never() )->method( 'register' );
+
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
+
+		$this->assertEquals( 'rest_forbidden', $response->get_data()['code'] );
+	}
+
+	public function test_connect_does_not_accept_get() {
+		global $wp_rest_auth_cookie;
+		$wp_rest_auth_cookie = true;
+
+		$this->manager->expects( $this->never() )->method( 'register' );
+		$this->manager->expects( $this->never() )->method( 'reconnect' );
+
+		$response = $this->do_request( self::ROUTE_CONNECT, 'GET', [], [ 'X-WP-Nonce' => wp_create_nonce( 'wp_rest' ) ] );
+
+		$this->assertEquals( 404, $response->get_status() );
+		$this->assertEquals( 'rest_no_route', $response->get_data()['code'] );
 	}
 
 	public function test_disconnect() {
@@ -274,7 +367,7 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			->method( 'get_connected_user_data' )
 			->willReturn( $user_data );
 
-		$response = $this->do_request( self::ROUTE_CONNECTED, 'GET' );
+		$response = $this->do_interactive_request( self::ROUTE_CONNECTED, 'GET' );
 
 		$this->assertEquals(
 			[
@@ -351,5 +444,56 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			$response->get_data()
 		);
 		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	public function test_connected_does_not_log_tos_for_non_interactive_requests() {
+		$this->manager->method( 'has_connected_owner' )->willReturn( true );
+		$this->manager->method( 'is_connected' )->willReturn( true );
+		$this->tokens->method( 'validate_blog_token' )->willReturn( true );
+		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
+		$this->manager->method( 'is_connection_owner' )->willReturn( true );
+
+		$this->middleware->expects( $this->never() )->method( 'mark_tos_accepted' );
+
+		$response = $this->do_request( self::ROUTE_CONNECTED, 'GET' );
+
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 'yes', $response->get_data()['active'] );
+	}
+
+	public function test_connected_does_not_write_unchanged_connection_state() {
+		$this->manager->method( 'has_connected_owner' )->willReturn( true );
+		$this->manager->method( 'is_connected' )->willReturn( true );
+		$this->tokens->method( 'validate_blog_token' )->willReturn( true );
+		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
+		$this->manager->method( 'is_connection_owner' )->willReturn( true );
+
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[ OptionsInterface::WP_TOS_ACCEPTED, null, true ],
+				[ OptionsInterface::JETPACK_CONNECTED, null, true ],
+			]
+		);
+		$this->options->expects( $this->never() )->method( 'update' );
+
+		$response = $this->do_interactive_request( self::ROUTE_CONNECTED, 'GET' );
+
+		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	public function test_connected_writes_changed_connection_state() {
+		$this->manager->method( 'has_connected_owner' )->willReturn( false );
+		$this->manager->method( 'is_connection_owner' )->willReturn( false );
+
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[ OptionsInterface::JETPACK_CONNECTED, null, true ],
+			]
+		);
+		$this->options->expects( $this->once() )
+			->method( 'update' )
+			->with( OptionsInterface::JETPACK_CONNECTED, false );
+
+		$this->do_request( self::ROUTE_CONNECTED, 'GET' );
 	}
 }

@@ -75,7 +75,7 @@ jobs:
             --working-dir="$RUNNER_TEMP/qit" \
             --no-interaction \
             --no-progress \
-            woocommerce/qit-cli:1.3.1
+            woocommerce/qit-cli:1.3.4
           echo "QIT_BIN=$RUNNER_TEMP/qit/vendor/bin/qit" >> "$GITHUB_ENV"
 
       - name: Add QIT partner

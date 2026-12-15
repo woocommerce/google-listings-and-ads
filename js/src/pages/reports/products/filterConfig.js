@@ -13,7 +13,11 @@ import {
 	REPORT_SOURCE_FREE,
 	REPORT_SOURCE_DEFAULT,
 } from '~/constants';
-import { getProductLabels, getVariationLabels } from './asyncRequests';
+import {
+	getProductLabels,
+	getVariationLabels,
+	isSingleProductId,
+} from './asyncRequests';
 
 // XXX: Should we register those filters somewhere?
 // XXX: Or maybe YAGNI?
@@ -97,9 +101,11 @@ const productsFilterConfig = {
 
 const variationsConfig = {
 	// XXX: Why can we get `is-variable` as we do get labels: `getProductLabels`?
+	// WooCommerce's variations autocompleter builds its REST path from the raw `products` URL value,
+	// so only show these filters for a single numeric product ID.
 	showFilters: ( query ) =>
 		query.filter === 'single-product' &&
-		!! query.products &&
+		isSingleProductId( query.products ) &&
 		query[ 'is-variable' ],
 	staticParams: [
 		'filter',
@@ -200,6 +206,34 @@ const reportSourceConfig = {
 	],
 	showFilters: ( { hasPaidSource } ) => hasPaidSource,
 };
+
+/**
+ * Build the query passed to `ReportFilters` for the Products report.
+ *
+ * `ReportFilters` renders the "Compare Variations" card whenever `filter-variations` is `compare-…`,
+ * without checking `showFilters`, and that card's search uses WooCommerce's variations autocompleter,
+ * which puts the raw `products` URL value into a REST path. So variation filters are only kept for a
+ * single numeric product ID that is known to be variable.
+ *
+ * @param {Object} query The report query from the URL.
+ * @param {Object} extra Extra query values.
+ * @param {boolean} extra.isVariable Whether the selected single product is variable.
+ * @param {boolean} extra.hasPaidSource Whether the paid data source is available.
+ * @return {Object} The query for `ReportFilters`.
+ */
+export function getFiltersQuery( query, { isVariable, hasPaidSource } ) {
+	const filtersQuery = {
+		...query,
+		'is-variable': isVariable,
+		hasPaidSource,
+	};
+
+	if ( ! isVariable || ! isSingleProductId( query.products ) ) {
+		delete filtersQuery[ variationsConfig.param ];
+	}
+
+	return filtersQuery;
+}
 
 export const productsFilter = applyFilters( PRODUCTS_REPORT_FILTERS_FILTER, [
 	productsFilterConfig,

@@ -169,7 +169,7 @@ abstract class AbstractShippingSettingsAdapter {
 		do_action(
 			'woocommerce_gla_error',
 			sprintf(
-				'Skipping the %1$s shipping service for country %2$s: the shipping amounts cannot be converted into that currency. Its Merchant Center shipping service is left out of the sync until currency conversion is available.',
+				'Skipping the %1$s shipping service for country %2$s: the shipping amounts cannot be converted into that currency. Its Merchant Center shipping service is left out of the sync until the market has a fixed exchange rate, or WooCommerce Multilingual & Multicurrency can convert into that currency.',
 				$currency,
 				$country
 			),

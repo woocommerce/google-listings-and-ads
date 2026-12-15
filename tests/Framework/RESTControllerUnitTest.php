@@ -54,10 +54,13 @@ abstract class RESTControllerUnitTest extends UnitTest {
 	public function setUp(): void {
 		parent::setUp();
 
-		global $wp_rest_server;
+		global $wp_rest_server, $wp_rest_auth_cookie;
 		$wp_rest_server = new WP_Test_Spy_REST_Server();
 		$this->server   = new RESTServer( $wp_rest_server );
 		wp_set_current_user( self::$user );
+
+		// Start every test without a cookie-authenticated session; `do_interactive_request` sets one.
+		$wp_rest_auth_cookie = null;
 	}
 
 	/**
@@ -65,9 +68,27 @@ abstract class RESTControllerUnitTest extends UnitTest {
 	 */
 	public function tearDown(): void {
 		parent::tearDown();
-		global $wp_rest_server;
-		$wp_rest_server = null;
+		global $wp_rest_server, $wp_rest_auth_cookie;
+		$wp_rest_server      = null;
+		$wp_rest_auth_cookie = null;
 		unset( $this->server );
+	}
+
+	/**
+	 * Perform a request as an interactive admin session: cookie-authenticated
+	 * with a valid `wp_rest` nonce in the `X-WP-Nonce` header.
+	 *
+	 * @param string $endpoint Endpoint to hit.
+	 * @param string $type     Type of request e.g GET or POST.
+	 * @param array  $params   Request body or query.
+	 *
+	 * @return Response
+	 */
+	protected function do_interactive_request( string $endpoint, string $type = 'GET', array $params = [] ): object {
+		global $wp_rest_auth_cookie;
+		$wp_rest_auth_cookie = true;
+
+		return $this->do_request( $endpoint, $type, $params, [ 'X-WP-Nonce' => wp_create_nonce( 'wp_rest' ) ] );
 	}
 
 	/**

@@ -54,13 +54,19 @@ CREATE TABLE `{$this->get_sql_safe_name()}` (
 	/**
 	 * Delete stale issue records.
 	 *
-	 * @param DateTime $created_before Delete all records created before this.
+	 * Records created at the given time are stale too. The issues of a refresh are
+	 * stamped with the time the MerchantStatuses service was created, and the service
+	 * is shared for the whole request. A refresh that restarts in the same request
+	 * stamps its issues with the same time as the failed attempt, so a strict cut-off
+	 * would keep the failed attempt's account and pre-sync issues next to the new ones.
+	 *
+	 * @param DateTime $created_before Delete all records created at or before this time.
 	 */
 	public function delete_stale( DateTime $created_before ): void {
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- $this->wpdb is the injected wpdb instance and the query is prepared inline.
 		$this->wpdb->query(
 			$this->wpdb->prepare(
-				'DELETE FROM %i WHERE `created_at` < %s',
+				'DELETE FROM %i WHERE `created_at` <= %s',
 				$this->get_sql_safe_name(),
 				$created_before->format( 'Y-m-d H:i:s' )
 			)
@@ -154,6 +160,78 @@ CREATE TABLE `{$this->get_sql_safe_name()}` (
 
 		// The NOT IN-list placeholders are generated locally from the severity count.
 		return $this->to_count( $this->wpdb->get_var( $this->wpdb->prepare( $query, $values ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+	}
+
+	/**
+	 * Get the codes of the stored account issues from the given source.
+	 *
+	 * @since 3.12.0
+	 *
+	 * @param string $source Issue source, e.g. 'filter'.
+	 *
+	 * @return string[]|null The codes, or null when the query fails.
+	 */
+	public function get_account_issue_codes( string $source ): ?array {
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- $this->wpdb is the injected wpdb instance and the query is prepared inline.
+		$codes = $this->wpdb->get_col(
+			$this->wpdb->prepare(
+				"SELECT `code` FROM %i WHERE `type` = 'account' AND `source` = %s",
+				$this->get_sql_safe_name(),
+				$source
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+
+		// get_col() returns an empty array when the query fails.
+		return $this->wpdb->last_error || ! is_array( $codes ) ? null : array_map( 'strval', $codes );
+	}
+
+	/**
+	 * Get the most common product issue codes from the given source, with the number of products having each.
+	 *
+	 * A variation is counted as its parent product. Codes are normalized before grouping: an
+	 * `[n]` index suffix is dropped, and md5 fallback pre-sync codes share one
+	 * `presync_error_other` bucket.
+	 *
+	 * @since 3.12.0
+	 *
+	 * @param string   $source              Issue source, e.g. 'mc' or 'pre-sync'.
+	 * @param string[] $excluded_severities Severities to leave out.
+	 * @param int      $limit               Maximum number of codes to return.
+	 *
+	 * @return int[]|null Product counts keyed by code, most common first (ties by code), or null when the query fails.
+	 */
+	public function get_top_issue_codes( string $source, array $excluded_severities = [], int $limit = 5 ): ?array {
+		// MerchantStatuses::parse_presync_issue_text() emits 'presync_error_attrib_' . md5( $text ) for unparsed text.
+		// INSTR/SUBSTR rather than SUBSTRING_INDEX, which the SQLite integration (Studio, Playground) lacks.
+		$query  = "SELECT CASE WHEN i.`code` REGEXP %s THEN 'presync_error_other' WHEN INSTR( i.`code`, '[' ) > 0 THEN SUBSTR( i.`code`, 1, INSTR( i.`code`, '[' ) - 1 ) ELSE i.`code` END AS issue_code,
+				COUNT( DISTINCT IF( p.`post_type` = 'product_variation' AND p.`post_parent` > 0, p.`post_parent`, i.`product_id` ) ) AS product_count
+			FROM %i i LEFT JOIN %i p ON p.`ID` = i.`product_id`
+			WHERE i.`type` = 'product' AND i.`source` = %s";
+		$values = [ '^presync_error_attrib_[0-9a-f]{32}$', $this->get_sql_safe_name(), $this->wpdb->posts, $source ];
+
+		if ( ! empty( $excluded_severities ) ) {
+			$query .= ' AND i.`severity` NOT IN (' . implode( ',', array_fill( 0, count( $excluded_severities ), '%s' ) ) . ')';
+			$values = [ ...$values, ...$excluded_severities ];
+		}
+
+		$query   .= ' GROUP BY issue_code ORDER BY product_count DESC, issue_code ASC LIMIT %d';
+		$values[] = $limit;
+
+		// The NOT IN-list placeholders are generated locally from the severity count.
+		$rows = $this->wpdb->get_results( $this->wpdb->prepare( $query, $values ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		// get_results() returns an empty array when the query fails.
+		if ( $this->wpdb->last_error || ! is_array( $rows ) ) {
+			return null;
+		}
+
+		$codes = [];
+		foreach ( $rows as $row ) {
+			$codes[ $row['issue_code'] ] = (int) $row['product_count'];
+		}
+
+		return $codes;
 	}
 
 	/**
