@@ -53,6 +53,27 @@ class WPTest extends UnitTest {
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
 	 */
+	public function test_has_consent_coerces_a_non_bool_filtered_value() {
+		require_once dirname( __DIR__, 2 ) . '/data/wp-consent-api-functions.php';
+		$wp       = new WP();
+		$filtered = null;
+		add_filter(
+			'wp_has_consent',
+			function () use ( &$filtered ) {
+				return $filtered;
+			}
+		);
+
+		$this->assertFalse( $wp->has_consent( 'marketing' ) );
+
+		$filtered = 1;
+		$this->assertTrue( $wp->has_consent( 'marketing' ) );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
 	public function test_has_consent_uses_the_filtered_cookie_prefix() {
 		require_once dirname( __DIR__, 2 ) . '/data/wp-consent-api-functions.php';
 		add_filter(

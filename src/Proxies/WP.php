@@ -479,6 +479,7 @@ class WP {
 			return false;
 		}
 
-		return wp_has_consent( $type );
+		// WP Consent API 1.x returns its filtered value as is, which may not be a bool.
+		return (bool) wp_has_consent( $type );
 	}
 }
