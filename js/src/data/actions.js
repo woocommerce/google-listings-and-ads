@@ -654,7 +654,8 @@ export function* fetchGoogleAdsAccountBillingStatus() {
  *
  * When the request fails or doesn't return a list, the stored value is left as is. It stays `null`
  * after a failed first load, so the account cards can show an inline error with a retry action,
- * and a failed refetch doesn't discard a list that has already been loaded.
+ * and a failed refetch doesn't discard a list that has already been loaded. In the latter case there
+ * is no inline error, so a notice is shown instead.
  *
  * @return {Object|undefined} Action object to receive the existing Google Ads accounts, or nothing when no list was loaded.
  */
@@ -671,7 +672,22 @@ export function* fetchExistingGoogleAdsAccounts() {
 			};
 		}
 	} catch ( error ) {
-		logError( error );
+		const loadedAccounts = yield controls.select(
+			STORE_KEY,
+			'getExistingGoogleAdsAccounts'
+		);
+
+		if ( loadedAccounts ) {
+			handleApiError(
+				error,
+				__(
+					'There was an error getting your Google Ads accounts.',
+					'google-listings-and-ads'
+				)
+			);
+		} else {
+			logError( error );
+		}
 	}
 
 	return undefined;

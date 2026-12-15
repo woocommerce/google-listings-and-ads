@@ -38,6 +38,7 @@ import './connected-google-combo-account-card.scss';
  */
 const ConnectedGoogleComboAccountCard = () => {
 	const [ editMode, setEditMode ] = useState( false );
+	const [ hasBeenShown, setHasBeenShown ] = useState( false );
 
 	// We use a single instance of the hook to create a MC (Merchant Center) account,
 	// ensuring consistent results across both the main component (ConnectedGoogleComboAccountCard) and its child component (ConnectMC).
@@ -134,10 +135,18 @@ const ConnectedGoogleComboAccountCard = () => {
 
 	// An Ads lookup failure can leave auto-creation pending until retry.
 	// Keep waiting for the Merchant Center list before exposing its editor.
-	if (
-		! hasDetermined &&
-		( ! hasAdsAccountsError || ! hasResolvedMCAccounts )
-	) {
+	const canBeShown =
+		hasDetermined || ( hasAdsAccountsError && hasResolvedMCAccounts );
+
+	// Once the card has been shown, don't fall back to the spinner while retrying the Ads lookup or
+	// reloading the Merchant Center list. It would unmount ConnectMC and lose the merchant's progress.
+	useEffect( () => {
+		if ( canBeShown ) {
+			setHasBeenShown( true );
+		}
+	}, [ canBeShown ] );
+
+	if ( ! canBeShown && ! hasBeenShown ) {
 		return <SpinnerCard />;
 	}
 

@@ -99,18 +99,43 @@ describe( 'fetchExistingGoogleAdsAccounts', () => {
 		} );
 	} );
 
-	it( 'logs a failed request and keeps the stored list, without showing a generic notice', () => {
+	it( 'only logs a failed first load, as the account cards show an inline error', () => {
 		const error = new Error( 'Lookup failed' );
 		const generator = fetchExistingGoogleAdsAccounts();
 		generator.next();
+		generator.throw( error );
 
-		expect( generator.throw( error ) ).toEqual( {
+		// No list has been loaded yet.
+		expect( generator.next( null ) ).toEqual( {
 			done: true,
 			value: undefined,
 		} );
 		expect( logError ).toHaveBeenCalledWith( error );
 		expect( handleApiError ).not.toHaveBeenCalled();
 	} );
+
+	it.each( [
+		[ 'a populated list', [ { id: 123, name: 'Account one' } ] ],
+		[ 'an empty list', [] ],
+	] )(
+		'shows a notice and keeps %s when it fails to be refreshed',
+		( _, loadedAccounts ) => {
+			const error = new Error( 'Lookup failed' );
+			const generator = fetchExistingGoogleAdsAccounts();
+			generator.next();
+			generator.throw( error );
+
+			expect( generator.next( loadedAccounts ) ).toEqual( {
+				done: true,
+				value: undefined,
+			} );
+			expect( handleApiError ).toHaveBeenCalledTimes( 1 );
+			expect( handleApiError ).toHaveBeenCalledWith(
+				error,
+				'There was an error getting your Google Ads accounts.'
+			);
+		}
+	);
 
 	it.each( [ [ {} ], [ 'text' ], [ null ], [ undefined ] ] )(
 		'keeps the stored list when the response is %p instead of a list',
