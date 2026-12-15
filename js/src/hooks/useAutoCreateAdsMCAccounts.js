@@ -65,7 +65,9 @@ const useAutoCreateAdsMCAccounts = ( createMCAccount ) => {
 
 	useEffect( () => {
 		if (
-			// Wait for all determinations to be ready
+			// Wait for all determinations to be ready. If the existing Ads accounts failed to load,
+			// this also holds back creating the Merchant Center account until a retry succeeds, so that
+			// no account is created while it's unknown which ones the merchant already has.
 			shouldCreateMC === null ||
 			shouldCreateAds === null ||
 			// Avoid repeated calls

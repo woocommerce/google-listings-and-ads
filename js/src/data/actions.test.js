@@ -10,6 +10,7 @@ import {
 import TYPES from './action-types';
 import { API_NAMESPACE } from './constants';
 import { handleApiError } from '~/utils/handleError';
+import { logError } from '~/utils/console';
 
 jest.mock( '~/utils/handleError', () => ( {
 	handleApiError: jest.fn(),
@@ -81,28 +82,48 @@ describe( 'createMarket', () => {
 } );
 
 describe( 'fetchExistingGoogleAdsAccounts', () => {
-	it( 'clears the list on failure without adding a second notice', () => {
-		handleApiError.mockClear();
+	beforeEach( () => {
+		jest.clearAllMocks();
+	} );
+
+	it.each( [
+		[ 'a populated list', [ { id: 123, name: 'Account one' } ] ],
+		[ 'an empty list', [] ],
+	] )( 'receives %s', ( _, accounts ) => {
 		const generator = fetchExistingGoogleAdsAccounts();
 		generator.next();
-		const result = generator.throw( new Error( 'Lookup failed' ) );
 
-		expect( result.value ).toEqual( {
+		expect( generator.next( accounts ).value ).toEqual( {
 			type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS_EXISTING,
-			accounts: null,
+			accounts,
 		} );
+	} );
+
+	it( 'logs a failed request and keeps the stored list, without showing a generic notice', () => {
+		const error = new Error( 'Lookup failed' );
+		const generator = fetchExistingGoogleAdsAccounts();
+		generator.next();
+
+		expect( generator.throw( error ) ).toEqual( {
+			done: true,
+			value: undefined,
+		} );
+		expect( logError ).toHaveBeenCalledWith( error );
 		expect( handleApiError ).not.toHaveBeenCalled();
 	} );
 
-	it( 'distinguishes an empty list from an invalid response', () => {
-		const empty = fetchExistingGoogleAdsAccounts();
-		empty.next();
-		expect( empty.next( [] ).value.accounts ).toEqual( [] );
+	it.each( [ [ {} ], [ 'text' ], [ null ], [ undefined ] ] )(
+		'keeps the stored list when the response is %p instead of a list',
+		( response ) => {
+			const generator = fetchExistingGoogleAdsAccounts();
+			generator.next();
 
-		const invalid = fetchExistingGoogleAdsAccounts();
-		invalid.next();
-		expect( invalid.next( {} ).value.accounts ).toBeNull();
-	} );
+			expect( generator.next( response ) ).toEqual( {
+				done: true,
+				value: undefined,
+			} );
+		}
+	);
 } );
 
 describe( 'fetchGoogleBusinessProfileAccount', () => {

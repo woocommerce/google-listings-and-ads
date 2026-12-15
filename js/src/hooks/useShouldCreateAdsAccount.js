@@ -7,7 +7,9 @@ import useExistingGoogleAdsAccounts from './useExistingGoogleAdsAccounts';
 /**
  * Determines whether a Google Ads account should be created.
  *
- * @return {boolean|null} True if an Ads account should be created, false if not, or null if still determining.
+ * @return {boolean|null} True if an Ads account should be created, false if not, or null if it can't be determined,
+ *                        either because the data is still loading or because the existing accounts failed to load.
+ *                        In the latter case, it stays null until a retry loads them.
  */
 const useShouldCreateAdsAccount = () => {
 	const {

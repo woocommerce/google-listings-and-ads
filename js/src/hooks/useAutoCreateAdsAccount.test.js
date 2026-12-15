@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -44,6 +44,36 @@ describe( 'useAutoCreateAdsAccount hook', () => {
 				expect( result.current.creatingWhich ).toBe( 'ads' );
 			} );
 
+			expect( upsertAdsAccount ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'waits for a successful lookup before creating an account', async () => {
+			useUpsertAdsAccount.mockReturnValue( [
+				upsertAdsAccount,
+				{ loading: true },
+			] );
+			useExistingGoogleAdsAccounts.mockReturnValue( {
+				hasFinishedResolution: true,
+				existingAccounts: null,
+			} );
+
+			const { result, rerender } = renderHook( () =>
+				useAutoCreateAdsAccount()
+			);
+
+			expect( result.current.hasDetermined ).toBe( false );
+			expect( upsertAdsAccount ).not.toHaveBeenCalled();
+
+			useExistingGoogleAdsAccounts.mockReturnValue( {
+				hasFinishedResolution: true,
+				existingAccounts: [],
+			} );
+			rerender();
+			await waitFor( () =>
+				expect( result.current.creatingWhich ).toBeNull()
+			);
+
+			expect( result.current.hasDetermined ).toBe( true );
 			expect( upsertAdsAccount ).toHaveBeenCalledTimes( 1 );
 		} );
 	} );

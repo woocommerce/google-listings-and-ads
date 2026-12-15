@@ -649,21 +649,32 @@ export function* fetchGoogleAdsAccountBillingStatus() {
 	}
 }
 
+/**
+ * Fetch the existing Google Ads accounts.
+ *
+ * When the request fails or doesn't return a list, the stored value is left as is. It stays `null`
+ * after a failed first load, so the account cards can show an inline error with a retry action,
+ * and a failed refetch doesn't discard a list that has already been loaded.
+ *
+ * @return {Object|undefined} Action object to receive the existing Google Ads accounts, or nothing when no list was loaded.
+ */
 export function* fetchExistingGoogleAdsAccounts() {
-	let accounts = null;
 	try {
-		accounts = yield apiFetch( {
+		const accounts = yield apiFetch( {
 			path: `${ API_NAMESPACE }/ads/accounts`,
 		} );
+
+		if ( Array.isArray( accounts ) ) {
+			return {
+				type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS_EXISTING,
+				accounts,
+			};
+		}
 	} catch ( error ) {
-		// The account card shows an inline error with a retry action.
 		logError( error );
 	}
 
-	return {
-		type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS_EXISTING,
-		accounts: Array.isArray( accounts ) ? accounts : null,
-	};
+	return undefined;
 }
 
 export function receiveGoogleMCContactInformation( data ) {
