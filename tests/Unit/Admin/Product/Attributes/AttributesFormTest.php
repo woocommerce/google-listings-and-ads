@@ -264,6 +264,41 @@ class AttributesFormTest extends ContainerAwareUnitTest {
 		);
 	}
 
+	/**
+	 * @dataProvider mpn_view_data_provider
+	 *
+	 * @param string|null $mpn_value
+	 * @param bool        $shown_with_core_mpn
+	 */
+	public function test_get_view_data_hides_empty_read_only_mpn( ?string $mpn_value, bool $shown_with_core_mpn ) {
+		$attribute_types = $this->attribute_manager->get_attribute_types_for_product_types( [ 'simple' ] );
+		$data            = null === $mpn_value ? [] : [ 'mpn' => $mpn_value ];
+
+		$view_data = ( new AttributesForm( $attribute_types, $data ) )->get_view_data();
+
+		if ( method_exists( \WC_Product::class, 'get_mpn' ) ) {
+			$this->assertSame( $shown_with_core_mpn, isset( $view_data['children']['mpn'] ) );
+		} else {
+			$this->assertArrayHasKey( 'mpn', $view_data['children'] );
+		}
+	}
+
+	public function mpn_view_data_provider(): array {
+		return [
+			'no MPN'         => [ null, false ],
+			'empty MPN'      => [ '', false ],
+			'whitespace MPN' => [ '  ', false ],
+			'MPN with value' => [ 'MPN-123', true ],
+		];
+	}
+
+	public function test_get_view_data_keeps_empty_editable_mpn() {
+		$form = new AttributesForm( [] );
+		$form->add( ( new Text() )->set_id( 'mpn' )->set_name( 'mpn' ) );
+
+		$this->assertArrayHasKey( 'mpn', $form->get_view_data()['children'] );
+	}
+
 	public function test_get_view_data() {
 		add_filter(
 			'woocommerce_gla_attribute_hidden_product_types_isBundle',
@@ -275,7 +310,8 @@ class AttributesFormTest extends ContainerAwareUnitTest {
 
 		$attribute_types = $this->attribute_manager->get_attribute_types_for_product_types( [ 'simple' ] );
 
-		$form = new AttributesForm( $attribute_types );
+		// An MPN value keeps the read-only MPN field in the view when WooCommerce has a core MPN field.
+		$form = new AttributesForm( $attribute_types, [ 'mpn' => 'MPN-123' ] );
 		$form->set_name( 'attributes' );
 
 		$view_data = $form->get_view_data();

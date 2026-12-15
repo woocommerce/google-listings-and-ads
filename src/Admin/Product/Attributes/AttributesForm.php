@@ -14,6 +14,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\Input\M
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\ValidateInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\MPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\WithValueOptionsInterface;
 
 defined( 'ABSPATH' ) || exit;
@@ -53,6 +54,13 @@ class AttributesForm extends Form {
 	 */
 	public function get_view_data(): array {
 		$view_data = parent::get_view_data();
+
+		// Don't show the read-only MPN field when it's empty, as there is no value to see or migrate.
+		$mpn_input = $this->get_children()[ MPN::get_id() ] ?? null;
+		$mpn_value = $mpn_input instanceof Input ? $mpn_input->get_value() : null;
+		if ( $mpn_input instanceof Input && $mpn_input->is_readonly() && ( ! is_scalar( $mpn_value ) || '' === trim( (string) $mpn_value ) ) ) {
+			unset( $view_data['children'][ MPN::get_id() ] );
+		}
 
 		// add classes to hide/display attributes based on product type
 		foreach ( $view_data['children'] as $index => $input ) {

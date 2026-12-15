@@ -340,7 +340,7 @@ class AttributeInputCollectionTest extends UnitTest {
 		if ( version_compare( WC_VERSION, '9.2', '>=' ) ) {
 			$description               = 'The Global Trade Item Number (GTIN) for your item can now be entered on the "Inventory" tab';
 			$data['description']       = $description;
-			$data['custom_attributes'] = [ 'readonly' => 'readonly' ];
+			$data['custom_attributes'] = [ 'disabled' => 'disabled' ];
 		}
 
 		$input = new GTINInput();
@@ -496,9 +496,9 @@ class AttributeInputCollectionTest extends UnitTest {
 
 		// Without the install WooCommerce version, a store with the core MPN field gets a read-only field.
 		if ( method_exists( \WC_Product::class, 'get_mpn' ) ) {
-			$description                  = 'Enter the MPN in the product\'s inventory settings. Google for WooCommerce sends that value first.';
+			$description                  = 'WooCommerce now has its own MPN field, so this one can\'t be edited. Enter the MPN in the product\'s inventory settings. Google for WooCommerce sends that value first.';
 			$data['description']          = $description;
-			$data['custom_attributes']    = [ 'readonly' => 'readonly' ];
+			$data['custom_attributes']    = [ 'disabled' => 'disabled' ];
 			$block_attributes['tooltip']  = $description;
 			$block_attributes['disabled'] = true;
 		}

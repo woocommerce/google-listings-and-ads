@@ -44,7 +44,7 @@ class MPNInput extends Text {
 				$this->set_hidden( true );
 			} else {
 				$this->set_readonly( true );
-				$this->set_description( __( 'Enter the MPN in the product\'s inventory settings. Google for WooCommerce sends that value first.', 'google-listings-and-ads' ) );
+				$this->set_description( __( 'WooCommerce now has its own MPN field, so this one can\'t be edited. Enter the MPN in the product\'s inventory settings. Google for WooCommerce sends that value first.', 'google-listings-and-ads' ) );
 			}
 		}
 	}
