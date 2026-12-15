@@ -260,6 +260,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_site_kit_gtag_is_reused_when_already_printed() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		$this->options->method( 'get' )->willReturnMap(
 			[ [ OptionsInterface::ADS_ENHANCED_CONVERSIONS_ENABLED, null, true ] ]
 		);
@@ -1479,6 +1481,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_null_when_no_customer_data() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Setup empty customer data.
 		$this->wc->expects( $this->once() )
 			->method( 'get_customer_details' )
@@ -1494,6 +1498,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_set_with_customer_email() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Setup test customer with email address only.
 		$email      = 'test@mail.test';
 		$email_hash = hash( 'sha256', strtolower( trim( $email ) ) );
@@ -1513,6 +1519,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_set_with_customer_phone() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Test GB phone number with hashed e614 format.
 		$phone      = '01629 582299';
 		$phone_hash = hash( 'sha256', strtolower( trim( '+441629582299' ) ) );
@@ -1538,6 +1546,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_empty_when_only_customer_phone_available() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Test GB phone number with hashed e614 format.
 		$phone      = '01629 582299';
 		$phone_hash = hash( 'sha256', strtolower( trim( '+441629582299' ) ) );
@@ -1561,6 +1571,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_set_with_customer_address() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Test GB address with hashed names.
 		$first      = 'Test';
 		$last       = 'Customer';
@@ -1593,6 +1605,70 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->assertStringContainsString( $first_hash, $gtag );
 		$this->assertStringContainsString( $last_hash, $gtag );
 		$this->assertStringContainsString( $postcode, $gtag );
+	}
+
+	public function test_enhanced_conversion_data_is_not_printed_outside_order_received_page() {
+		// Session data printed on a cacheable page can be served to other visitors by a full-page cache.
+		add_filter( 'woocommerce_is_order_received_page', '__return_false' );
+
+		$this->wc->expects( $this->never() )->method( 'get_customer_details' );
+		$this->options->method( 'get' )->willReturn( true );
+
+		$this->assertEmpty( $this->tag->get_enhanced_conversion_tag() );
+	}
+
+	public function test_global_site_tag_omits_user_data_outside_order_received_page() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_false' );
+
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[
+					OptionsInterface::ADS_CONVERSION_ACTION,
+					null,
+					[
+						'conversion_id'    => self::TEST_CONVERSION_ID,
+						'conversion_label' => self::TEST_CONVERSION_LABEL,
+					],
+				],
+				[ OptionsInterface::ADS_ENHANCED_CONVERSIONS_ENABLED, null, true ],
+			]
+		);
+		$this->wc->method( 'get_customer_details' )->willReturn( [ 'email' => 'customer@example.com' ] );
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( false );
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'gtag("config"', $output );
+		$this->assertStringNotContainsString( 'user_data', $output );
+	}
+
+	public function test_global_site_tag_includes_user_data_on_order_received_page() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[
+					OptionsInterface::ADS_CONVERSION_ACTION,
+					null,
+					[
+						'conversion_id'    => self::TEST_CONVERSION_ID,
+						'conversion_label' => self::TEST_CONVERSION_LABEL,
+					],
+				],
+				[ OptionsInterface::ADS_ENHANCED_CONVERSIONS_ENABLED, null, true ],
+			]
+		);
+		$this->wc->method( 'get_customer_details' )->willReturn( [ 'email' => 'customer@example.com' ] );
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( false );
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'gtag("set", "user_data"', $output );
+		$this->assertStringContainsString( hash( 'sha256', 'customer@example.com' ), $output );
 	}
 
 	public function test_register_wires_up_view_item_hook_for_a_tag_manager_only_connection() {

@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Options that can be read directly from the database, bypassing request caches.
  *
- * @since n.e.x.t
+ * @since 3.12.0
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Options
  */

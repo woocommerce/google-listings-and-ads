@@ -24,7 +24,6 @@ import {
 	CONTEXT_EXTENSION_ONBOARDING,
 	recordGlaEvent,
 } from '~/utils/tracks';
-import { useAppDispatch } from '~/data';
 import {
 	GUIDE_NAMES,
 	GOOGLE_ADS_BILLING_STATUS,
@@ -37,6 +36,7 @@ import clientSession from './clientSession';
 import AppSpinner from '~/components/app-spinner';
 import useEuPoliticalDeclarationContext from '~/hooks/useEuPoliticalDeclarationContext';
 import useApplyCYOIncentive from '~/hooks/useApplyCYOIncentive';
+import queueSettingsSync from '~/utils/queueSettingsSync';
 
 /**
  * Clicking on the "Complete setup" button to complete the onboarding flow with paid ads.
@@ -71,7 +71,6 @@ export default function SetupPaidAds() {
 	const { data: countryCodes } = useTargetAudienceFinalCountryCodes();
 	const [ handleSetupComplete ] = useAdsSetupCompleteCallback();
 	const { billingStatus } = useGoogleAdsAccountBillingStatus();
-	const { syncSettings } = useAppDispatch();
 	const { handleError: handleEuPoliticalDeclarationError } =
 		useEuPoliticalDeclarationContext();
 	const { applyIncentive, loading: incentiveLoading } =
@@ -85,7 +84,7 @@ export default function SetupPaidAds() {
 
 	const finishOnboardingSetup = async ( onBeforeFinish = noop ) => {
 		try {
-			await syncSettings();
+			await queueSettingsSync();
 			await onBeforeFinish();
 		} catch ( e ) {
 			handleEuPoliticalDeclarationError( e );

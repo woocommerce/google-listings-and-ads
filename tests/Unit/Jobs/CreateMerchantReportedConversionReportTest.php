@@ -42,6 +42,9 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 	/** @var CreateMerchantReportedConversionReport $job */
 	protected $job;
 
+	/** @var array $options_store Options kept in memory by use_options_store(). */
+	protected $options_store = [];
+
 	protected const TEST_DATE = '2026-01-07';
 
 	/**
@@ -79,6 +82,36 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 	public function tearDown(): void {
 		remove_all_filters( 'woocommerce_gla_youtube_order_ids_job_date' );
 		parent::tearDown();
+	}
+
+	/**
+	 * Create an order whose payment has been recorded.
+	 *
+	 * @param string $source Attribution source.
+	 *
+	 * @return \WC_Order
+	 */
+	protected function create_paid_order( string $source = 'youtube' ): \WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->update_meta_data( '_wc_order_attribution_utm_source', $source );
+		$order->set_status( 'processing' );
+		$order->set_date_paid( time() );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Create a YouTube-attributed order that hasn't been paid.
+	 *
+	 * @return \WC_Order
+	 */
+	protected function create_unpaid_order(): \WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->update_meta_data( '_wc_order_attribution_utm_source', 'youtube' );
+		$order->save();
+
+		return $order;
 	}
 
 	public function test_get_batch_returns_order_ids_from_cache() {
@@ -134,7 +167,7 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 
 		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'process_items' );
 		$method->setAccessible( true );
-		$method->invoke( $this->job, [] );
+		$method->invoke( $this->job, [ $this->create_paid_order()->get_id() ] );
 
 		// The subfolder is saved before the first file is created.
 		$this->assertMatchesRegularExpression( '/^[0-9a-f]{32}$/', $saved_states[0][ self::TEST_DATE ]['subfolder'] );
@@ -192,7 +225,7 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 				}
 			);
 
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_paid_order();
 
 		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'process_items' );
 		$method->setAccessible( true );
@@ -263,7 +296,7 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 			}
 		);
 
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_paid_order();
 
 		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'process_items' );
 		$method->setAccessible( true );
@@ -336,7 +369,7 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 
 		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'process_items' );
 		$method->setAccessible( true );
-		$method->invoke( $this->job, [] );
+		$method->invoke( $this->job, [ $this->create_paid_order()->get_id() ] );
 
 		$state = $saved_state[ self::TEST_DATE ];
 		$this->assertEquals( $subfolder, $state['subfolder'] );
@@ -361,6 +394,7 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 				'files'        => $file_paths,
 				'current_file' => $file_paths[1],
 				'current_part' => 1,
+				'paid_only'    => true,
 				'subfolder'    => '0123456789abcdef0123456789abcdef',
 			],
 		];
@@ -431,6 +465,7 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 				'files'        => $file_paths,
 				'current_file' => $file_paths[0],
 				'current_part' => 0,
+				'paid_only'    => true,
 				'subfolder'    => '0123456789abcdef0123456789abcdef',
 			],
 		];
@@ -481,6 +516,7 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 				'files'        => $file_paths,
 				'current_file' => $file_paths[1],
 				'current_part' => 1,
+				'paid_only'    => true,
 				'subfolder'    => '0123456789abcdef0123456789abcdef',
 			],
 		];
@@ -589,7 +625,7 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 	}
 
 	public function test_process_items_logs_error_on_exception() {
-		$order_ids = [ 100 ];
+		$order_ids = [ $this->create_paid_order()->get_id() ];
 
 		// Set up empty export state.
 		$this->options->method( 'get' )
@@ -633,7 +669,7 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 	}
 
 	public function test_process_items_logs_error_when_options_update_fails() {
-		$order_ids = [ 100 ];
+		$order_ids = [ $this->create_paid_order()->get_id() ];
 
 		// Make options->get work initially.
 		$this->options->method( 'get' )
@@ -671,5 +707,382 @@ class CreateMerchantReportedConversionReportTest extends UnitTest {
 			$this->assertTrue( $error_logged, 'Options update error should be logged' );
 			remove_all_actions( 'woocommerce_gla_error' );
 		}
+	}
+
+	/**
+	 * Refund one item of an order.
+	 *
+	 * @param \WC_Order $order Order to refund.
+	 *
+	 * @return \WC_Order_Refund
+	 */
+	protected function refund_first_item( \WC_Order $order ): \WC_Order_Refund {
+		$item_id = array_key_first( $order->get_items() );
+
+		return wc_create_refund(
+			[
+				'order_id'   => $order->get_id(),
+				'amount'     => 1,
+				'line_items' => [
+					$item_id => [
+						'qty'          => 1,
+						'refund_total' => 1,
+					],
+				],
+			]
+		);
+	}
+
+	/**
+	 * Keep options in memory, so a test can follow the state the job saves.
+	 *
+	 * @param array $store Initial options. The job's saves land in $this->options_store.
+	 */
+	protected function use_options_store( array $store ): void {
+		$this->options_store = $store;
+
+		$this->options->method( 'get' )->willReturnCallback(
+			function ( $key, $default_value = null ) {
+				return $this->options_store[ $key ] ?? $default_value;
+			}
+		);
+		$this->options->method( 'update' )->willReturnCallback(
+			function ( $key, $value ) {
+				$this->options_store[ $key ] = $value;
+				return true;
+			}
+		);
+	}
+
+	public function test_process_items_skips_a_batch_with_nothing_to_report() {
+		$on_hold = $this->create_unpaid_order();
+		$on_hold->set_status( 'on-hold' );
+		$on_hold->save();
+
+		$this->writer->expects( $this->never() )->method( 'create_file' );
+		$this->writer->expects( $this->never() )->method( 'append_row' );
+		$this->options->expects( $this->never() )->method( 'update' );
+
+		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'process_items' );
+		$method->setAccessible( true );
+		$method->invoke( $this->job, [ $on_hold->get_id(), 999999 ] );
+	}
+
+	public function test_process_items_writes_only_paid_orders_and_refunds_of_paid_orders() {
+		$unpaid              = $this->create_unpaid_order();
+		$paid                = $this->create_paid_order();
+		$paid_then_cancelled = $this->create_paid_order();
+		$paid_then_cancelled->set_status( 'cancelled' );
+		$paid_then_cancelled->save();
+		$refund_of_paid   = $this->refund_first_item( $this->create_paid_order() );
+		$refund_of_unpaid = $this->refund_first_item( $this->create_unpaid_order() );
+
+		$this->use_options_store( [] );
+		$this->writer->method( 'create_file' )->willReturn( '/path/to/report.csv' );
+		$this->writer->method( 'get_file_size' )->willReturn( 0 );
+
+		$built_for = [];
+		$this->row_builder->method( 'build_row' )->willReturnCallback(
+			function ( $item ) use ( &$built_for ) {
+				$built_for[] = $item->get_order_id();
+				return [ 'column' => 'value' ];
+			}
+		);
+
+		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'process_items' );
+		$method->setAccessible( true );
+		$method->invoke(
+			$this->job,
+			[ $unpaid->get_id(), $paid->get_id(), $paid_then_cancelled->get_id(), $refund_of_paid->get_id(), $refund_of_unpaid->get_id() ]
+		);
+
+		$this->assertEquals(
+			[ $paid->get_id(), $paid_then_cancelled->get_id(), $refund_of_paid->get_id() ],
+			array_values( array_unique( $built_for ) )
+		);
+	}
+
+	public function test_process_items_writes_only_orders_and_refunds_attributed_exactly_to_youtube() {
+		$youtube = $this->create_paid_order();
+		$other   = $this->create_paid_order( 'google' );
+		$variant = $this->create_paid_order( 'YouTube' );
+
+		$youtube_refund = $this->refund_first_item( $this->create_paid_order() );
+
+		$this->use_options_store( [] );
+		$this->writer->method( 'create_file' )->willReturn( '/path/to/report.csv' );
+		$this->writer->method( 'get_file_size' )->willReturn( 0 );
+
+		$built_for = [];
+		$this->row_builder->method( 'build_row' )->willReturnCallback(
+			function ( $item ) use ( &$built_for ) {
+				$built_for[] = $item->get_order_id();
+				return [ 'column' => 'value' ];
+			}
+		);
+
+		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'process_items' );
+		$method->setAccessible( true );
+		$method->invoke(
+			$this->job,
+			[
+				$youtube->get_id(),
+				$other->get_id(),
+				$variant->get_id(),
+				$youtube_refund->get_id(),
+				$this->refund_first_item( $other )->get_id(),
+				$this->refund_first_item( $variant )->get_id(),
+			]
+		);
+
+		$this->assertEquals( [ $youtube->get_id(), $youtube_refund->get_id() ], array_values( array_unique( $built_for ) ) );
+	}
+
+	public function test_process_items_ignores_a_filtered_payment_date() {
+		$unpaid = $this->create_unpaid_order();
+
+		$this->writer->expects( $this->never() )->method( 'create_file' );
+
+		add_filter( 'woocommerce_order_get_date_paid', '__return_true' );
+
+		try {
+			$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'process_items' );
+			$method->setAccessible( true );
+			$method->invoke( $this->job, [ $unpaid->get_id() ] );
+		} finally {
+			remove_filter( 'woocommerce_order_get_date_paid', '__return_true' );
+		}
+	}
+
+	public function test_handle_complete_rebuilds_a_report_started_by_an_earlier_version() {
+		$paid        = $this->create_paid_order();
+		$unpaid      = $this->create_unpaid_order();
+		$subfolder   = str_repeat( 'c', 32 );
+		$legacy_file = "/path/to/gla-exports/{$subfolder}/youtube-merchant-conversion-report-" . self::TEST_DATE . '.csv';
+		$new_file    = null;
+
+		$this->use_options_store(
+			[
+				OptionsInterface::YOUTUBE_EXPORT_FILES    => [
+					self::TEST_DATE => [
+						'files'        => [ $legacy_file ],
+						'current_file' => $legacy_file,
+						'current_part' => 0,
+						'subfolder'    => $subfolder,
+					],
+				],
+				OptionsInterface::YOUTUBE_ORDER_IDS_CACHE => [
+					self::TEST_DATE => [ $unpaid->get_id(), $paid->get_id() ],
+				],
+			]
+		);
+
+		$deleted = [];
+		$this->writer->method( 'delete_file' )->willReturnCallback(
+			function ( $file_path ) use ( &$deleted ) {
+				$deleted[] = $file_path;
+				return true;
+			}
+		);
+		$deleted_directories = [];
+		$this->writer->method( 'delete_directory' )->willReturnCallback(
+			function ( $directory ) use ( &$deleted_directories ) {
+				$deleted_directories[] = $directory;
+				return true;
+			}
+		);
+
+		// The rebuilt file goes in a new subfolder, so a legacy file that remains is never reused.
+		$this->writer->expects( $this->once() )
+			->method( 'create_file' )
+			->with( 'youtube-merchant-conversion-report-' . self::TEST_DATE, $this->logicalNot( $this->equalTo( $subfolder ) ) )
+			->willReturnCallback(
+				function ( $filename, $new_subfolder ) use ( &$new_file ) {
+					$new_file = "/path/to/gla-exports/{$new_subfolder}/{$filename}.csv";
+					return $new_file;
+				}
+			);
+		$this->writer->method( 'get_file_size' )->willReturn( 0 );
+
+		$built_for = [];
+		$this->row_builder->method( 'build_row' )->willReturnCallback(
+			function ( $item ) use ( &$built_for ) {
+				$built_for[] = $item->get_order_id();
+				return [ 'column' => 'value' ];
+			}
+		);
+
+		$uploaded = [];
+		$this->connection->expects( $this->once() )
+			->method( 'upload_reports' )
+			->willReturnCallback(
+				function ( $file_paths, $date ) use ( &$uploaded ) {
+					$uploaded[ $date ] = $file_paths;
+					return [
+						'success'  => true,
+						'uploaded' => 1,
+						'failed'   => 0,
+						'errors'   => [],
+					];
+				}
+			);
+
+		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'handle_complete' );
+		$method->setAccessible( true );
+		$method->invoke( $this->job, 1 );
+
+		$this->assertEquals( [ $paid->get_id() ], array_values( array_unique( $built_for ) ) );
+		$this->assertEquals( [ self::TEST_DATE => [ $new_file ] ], $uploaded );
+		$this->assertEquals( [ $legacy_file, $new_file ], $deleted );
+		$this->assertEquals( [ $subfolder, basename( dirname( $new_file ) ) ], $deleted_directories );
+		$this->assertArrayNotHasKey( self::TEST_DATE, $this->options_store[ OptionsInterface::YOUTUBE_EXPORT_FILES ] );
+		$this->assertArrayNotHasKey( self::TEST_DATE, $this->options_store[ OptionsInterface::YOUTUBE_ORDER_IDS_CACHE ] );
+	}
+
+	public function test_handle_complete_starts_over_a_rebuild_that_failed_partway() {
+		$first       = $this->create_paid_order();
+		$second      = $this->create_paid_order();
+		$legacy_file = '/path/to/gla-exports/' . str_repeat( 'e', 32 ) . '/youtube-merchant-conversion-report-' . self::TEST_DATE . '.csv';
+
+		$this->use_options_store(
+			[
+				OptionsInterface::YOUTUBE_EXPORT_FILES    => [
+					self::TEST_DATE => [
+						'files'        => [ $legacy_file ],
+						'current_file' => $legacy_file,
+						'current_part' => 0,
+						'subfolder'    => str_repeat( 'e', 32 ),
+					],
+				],
+				OptionsInterface::YOUTUBE_ORDER_IDS_CACHE => [
+					self::TEST_DATE => [ $first->get_id(), $second->get_id() ],
+				],
+			]
+		);
+
+		add_filter( 'woocommerce_gla_batched_job_size', [ $this, 'one_item_batches' ] );
+
+		$this->writer->method( 'create_file' )->willReturnCallback(
+			function ( $filename, $subfolder ) {
+				return "/path/to/gla-exports/{$subfolder}/{$filename}.csv";
+			}
+		);
+		$this->writer->method( 'get_file_size' )->willReturn( 0 );
+
+		// The second batch of the first rebuild fails after the first batch wrote its file.
+		$fail_for  = $second->get_id();
+		$built_for = [];
+		$this->row_builder->method( 'build_row' )->willReturnCallback(
+			function ( $item ) use ( &$fail_for, &$built_for ) {
+				if ( $item->get_order_id() === $fail_for ) {
+					$fail_for = null;
+					throw new \Exception( 'Write failed' );
+				}
+				$built_for[] = $item->get_order_id();
+				return [ 'column' => 'value' ];
+			}
+		);
+
+		$uploaded = [];
+		$this->connection->method( 'upload_reports' )->willReturnCallback(
+			function ( $file_paths ) use ( &$uploaded ) {
+				$uploaded[] = $file_paths;
+				return [
+					'success'  => true,
+					'uploaded' => 1,
+					'failed'   => 0,
+					'errors'   => [],
+				];
+			}
+		);
+
+		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'handle_complete' );
+		$method->setAccessible( true );
+
+		try {
+			try {
+				$method->invoke( $this->job, 1 );
+				$this->fail( 'The failed rebuild should throw.' );
+			} catch ( \Exception $e ) {
+				$this->assertSame( 'Write failed', $e->getMessage() );
+			}
+
+			$this->assertSame( [], $uploaded );
+
+			$built_for = [];
+			$method->invoke( $this->job, 1 );
+		} finally {
+			remove_filter( 'woocommerce_gla_batched_job_size', [ $this, 'one_item_batches' ] );
+		}
+
+		// The next attempt writes every cached order again before uploading.
+		$this->assertEquals( [ $first->get_id(), $second->get_id() ], array_values( array_unique( $built_for ) ) );
+		$this->assertCount( 1, $uploaded );
+		$this->assertArrayNotHasKey( self::TEST_DATE, $this->options_store[ OptionsInterface::YOUTUBE_EXPORT_FILES ] );
+	}
+
+	/**
+	 * Batch size filter callback that makes every batch hold one item.
+	 *
+	 * @return int
+	 */
+	public function one_item_batches(): int {
+		return 1;
+	}
+
+	public function test_handle_complete_with_empty_file_state_clears_date_and_uploads_nothing() {
+		$this->use_options_store(
+			[
+				OptionsInterface::YOUTUBE_EXPORT_FILES    => [
+					self::TEST_DATE => [
+						'files'        => [],
+						'current_file' => '',
+						'current_part' => 0,
+						'subfolder'    => str_repeat( 'd', 32 ),
+						'paid_only'    => true,
+					],
+				],
+				OptionsInterface::YOUTUBE_ORDER_IDS_CACHE => [
+					self::TEST_DATE => [ 100 ],
+				],
+			]
+		);
+
+		$this->connection->expects( $this->never() )->method( 'upload_reports' );
+
+		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'handle_complete' );
+		$method->setAccessible( true );
+		$method->invoke( $this->job, 1 );
+
+		$this->assertSame( [], $this->options_store[ OptionsInterface::YOUTUBE_EXPORT_FILES ] );
+		$this->assertSame( [], $this->options_store[ OptionsInterface::YOUTUBE_ORDER_IDS_CACHE ] );
+	}
+
+	public function test_handle_complete_without_files_clears_date_and_uploads_nothing() {
+		$other_date = '2026-01-06';
+
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[ OptionsInterface::YOUTUBE_EXPORT_FILES, [], [] ],
+				[
+					OptionsInterface::YOUTUBE_ORDER_IDS_CACHE,
+					[],
+					[
+						self::TEST_DATE => [ 100, 101 ],
+						$other_date     => [ 102 ],
+					],
+				],
+			]
+		);
+
+		$this->connection->expects( $this->never() )->method( 'upload_reports' );
+
+		$this->options->expects( $this->once() )
+			->method( 'update' )
+			->with( OptionsInterface::YOUTUBE_ORDER_IDS_CACHE, [ $other_date => [ 102 ] ] );
+
+		$method = new \ReflectionMethod( CreateMerchantReportedConversionReport::class, 'handle_complete' );
+		$method->setAccessible( true );
+		$method->invoke( $this->job, 1 );
 	}
 }

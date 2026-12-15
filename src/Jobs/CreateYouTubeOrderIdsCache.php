@@ -95,7 +95,7 @@ class CreateYouTubeOrderIdsCache extends AbstractBatchedActionSchedulerJob imple
 	 * @return int[]
 	 */
 	public function get_batch( int $batch_number ): array {
-		return $this->youtube_orders->find_orders( $this->get_date(), $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
+		return $this->youtube_orders->find_report_orders( $this->get_date(), $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
 	}
 
 	/**

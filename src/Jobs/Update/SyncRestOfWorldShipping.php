@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
  * for it. When it runs, it only schedules the shipping settings sync if that sync can run and reads WooCommerce's
  * shipping zones.
  *
- * @since x.x.x
+ * @since 3.12.0
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update
  */
 class SyncRestOfWorldShipping extends AbstractActionSchedulerJob {

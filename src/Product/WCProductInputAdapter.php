@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\AttributeMapping\AttributeMappingHelper;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\CoreMpnUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ProductDescriptionUtility;
 use DateInterval;
@@ -18,6 +19,7 @@ use WC_Product;
 use WC_Product_Variable;
 use WC_Product_Variation;
 use WC_Tax;
+use WP_Term;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -329,10 +331,11 @@ class WCProductInputAdapter {
 		$this->map_shipping();
 		$this->map_product_types();
 
-		// Order matters: per-product values override rules, gtin overrides those, the override filter wins.
+		// Order matters: per-product values override rules, core gtin/mpn override those, the override filter wins.
 		$this->map_attribute_mapping_rules();
 		$this->map_gla_attributes();
 		$this->map_gtin();
+		$this->map_mpn();
 		$this->override_attributes();
 
 		// availability, condition, gender, ageGroup and sizeType (remapped to the plural
@@ -1037,7 +1040,7 @@ class WCProductInputAdapter {
 			return true;
 		}
 
-		$categories   = explode( ',', (string) ( $rule['categories'] ?? '' ) );
+		$categories   = $this->with_category_ids_in_current_language( explode( ',', (string) ( $rule['categories'] ?? '' ) ) );
 		$category_ids = array_map( 'strval', $this->product_category_ids );
 		$contains     = ! empty( array_intersect( $categories, $category_ids ) );
 
@@ -1046,6 +1049,31 @@ class WCProductInputAdapter {
 		}
 
 		return ! $contains;
+	}
+
+	/**
+	 * Get the category IDs of a mapping rule, with what each of them is in the current language.
+	 *
+	 * A rule stores the IDs of the categories it was saved with. With WPML's "Adjust IDs for
+	 * multilingual functionality" setting, a term lookup answers with the translation in the
+	 * current language, which is the product's language while the product is adapted. So a rule
+	 * on a category also covers the products in a translation of that category. Without WPML,
+	 * or with that setting off, the lookup answers with the same term.
+	 *
+	 * @param string[] $category_ids The category IDs stored in the rule.
+	 *
+	 * @return string[]
+	 */
+	private function with_category_ids_in_current_language( array $category_ids ): array {
+		$ids = $category_ids;
+		foreach ( $category_ids as $category_id ) {
+			$term = is_numeric( $category_id ) ? get_term( (int) $category_id, 'product_cat' ) : null;
+			if ( $term instanceof WP_Term ) {
+				$ids[] = (string) $term->term_id;
+			}
+		}
+
+		return array_values( array_unique( $ids ) );
 	}
 
 	/**
@@ -1349,6 +1377,18 @@ class WCProductInputAdapter {
 		$gtin = preg_replace( '/[^0-9]/', '', (string) $this->wc_product->get_global_unique_id() );
 		if ( ! empty( $gtin ) ) {
 			$this->attributes['gtins'] = [ $gtin ];
+		}
+	}
+
+	/**
+	 * Map the WooCommerce core MPN when available. Mirrors WCProductAdapter::map_mpn().
+	 *
+	 * @since x.x.x
+	 */
+	protected function map_mpn(): void {
+		$mpn = CoreMpnUtility::get_core_mpn( $this->wc_product );
+		if ( null !== $mpn ) {
+			$this->attributes['mpn'] = $mpn;
 		}
 	}
 
