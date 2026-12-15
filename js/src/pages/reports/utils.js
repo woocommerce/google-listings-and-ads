@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { format } from '@wordpress/date';
-import { getCurrentDates } from '@woocommerce/date';
 
 /**
  * Internal dependencies
@@ -10,6 +9,7 @@ import { getCurrentDates } from '@woocommerce/date';
 import {
 	paidFields,
 	fieldsToPerformance,
+	getQueryDateRange,
 	MISSING_FREE_LISTINGS_DATA,
 } from '~/data/utils';
 
@@ -241,9 +241,7 @@ export function generateDateRange( start, end ) {
  * @return {string[]} Dates in YYYY-MM-DD format.
  */
 export function getChartDates( intervals, query ) {
-	const { primary } = getCurrentDates( query );
-	const after = format( 'Y-m-d', primary.after );
-	const before = format( 'Y-m-d', primary.before );
+	const { after, before } = getQueryDateRange( query, 'primary' );
 	const firstInterval = intervals[ 0 ].interval;
 	const lastInterval = intervals[ intervals.length - 1 ].interval;
 

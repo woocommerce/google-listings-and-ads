@@ -2,6 +2,8 @@
  * Internal dependencies
  */
 import {
+	getQueryDateRange,
+	getPerformanceQuery,
 	getReportQuery,
 	getReportKey,
 	calculateDelta,
@@ -26,6 +28,42 @@ function forAnyCategoryAndDateReference( callback ) {
 		}
 	}
 }
+
+describe( 'getQueryDateRange', () => {
+	const query = {
+		period: 'custom',
+		compare: 'previous_year',
+		after: '2026-10-01',
+		before: '2026-10-04',
+	};
+
+	it( 'returns the primary date range', () => {
+		expect( getQueryDateRange( query, 'primary' ) ).toEqual( {
+			after: '2026-10-01',
+			before: '2026-10-04',
+		} );
+	} );
+
+	it( 'returns the secondary date range to compare with', () => {
+		expect( getQueryDateRange( query, 'secondary' ) ).toEqual( {
+			after: '2025-10-01',
+			before: '2025-10-04',
+		} );
+	} );
+
+	it.each( [ 'primary', 'secondary' ] )(
+		'gives the %s report request the same date range',
+		( dateReference ) => {
+			expect(
+				getPerformanceQuery( 'paid', query, dateReference )
+			).toEqual(
+				expect.objectContaining(
+					getQueryDateRange( query, dateReference )
+				)
+			);
+		}
+	);
+} );
 
 describe( 'getReportQuery', () => {
 	test( "should forward the `orderby` query parameter if it's one of supported fields for given type", () => {
