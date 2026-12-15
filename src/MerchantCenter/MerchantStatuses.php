@@ -113,7 +113,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * Keys of the issue codes and counts saved beside FEED_ISSUE_SUMMARY_FIELDS when a status check completes.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	public const FEED_ISSUE_DETAIL_FIELDS = [
 		'feed_issue_summary_checked_at',
@@ -130,7 +130,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * GLA's own account issue codes, added through the `woocommerce_gla_custom_merchant_issues` filter,
 	 * that the feed issue summary reports when present. Codes other extensions add stay out.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	public const PLUGIN_ACCOUNT_ISSUE_CODES = [
 		'missing_contact_information',
@@ -143,14 +143,14 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * Merchant API also returns them for programs such as Display ads and YouTube, which would skew it.
 	 * An issue or status that names no reporting context is counted, since it can't be ruled out.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	private const FEED_ISSUE_REPORTING_CONTEXTS = [ 'SHOPPING_ADS', 'FREE_LISTINGS' ];
 
 	/**
 	 * Account issue severities from lowest to highest, for picking the highest one.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	private const ACCOUNT_ISSUE_SEVERITY_RANK = [
 		'suggestion'         => 1,
@@ -161,7 +161,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * CLDR region code for the World, which the Merchant API uses for an issue that applies to every country.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	private const WORLD_REGION_CODE = '001';
 
@@ -608,7 +608,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * Whether a product issue blocks Shopping ads or free listings, so the feed issue summary counts it.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param ItemLevelIssue $issue
 	 *
@@ -624,7 +624,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * Drop an `[n]` index suffix from an issue code, as MerchantIssueTable::get_top_issue_codes() does.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param string $code
 	 *
@@ -744,7 +744,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * that lists no destinations, is critical in the World region (every country). When no impact
 	 * gives a severity, the issue's overall severity applies to every country its impacts list.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param array $issue AccountIssue resource, decoded as an array.
 	 *
@@ -806,7 +806,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * Get the higher of two account issue severities.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param string $a Severity, or '' for none.
 	 * @param string $b Severity, or '' for none.
@@ -820,7 +820,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * Apply the issue overrides to a Shopping ads and free listings account issue and keep only what the feed issue summary reads.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param array $issue `code`, `issue`, `severity` and `critical_countries`.
 	 *
@@ -1395,7 +1395,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * Get the top-level product IDs of the given products on the current page, counting a variation as its parent.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param int[] $product_ids WooCommerce product IDs.
 	 *
@@ -1560,7 +1560,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * Only codes, counts, an enum and a timestamp are returned. A failed read leaves its own keys null,
 	 * and any error leaves every key null, so a failure here never discards the feed issue counts.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param array              $tracking       Feed issue tracking of the completed check.
 	 * @param array[]            $account_issues Shopping ads and free listings account issues of the check.
@@ -1618,7 +1618,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * Get the most common product issue codes, with the number of products having each.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param array[] $issue_codes Issue codes keyed by top-level product ID, as `[ product ID => [ code => true ] ]`.
 	 * @param int     $limit       Maximum number of codes to return.
@@ -1657,7 +1657,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 *
 	 * Gives the critical count, the blocking codes and the critical coverage of the target countries.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param array[] $issues Issues with `code`, `severity` and `critical_countries`, from finalize_feed_account_issue().
 	 *
@@ -1713,7 +1713,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * The target countries are those of every market that syncs products: the primary market's
 	 * target audience and each participating secondary market's country.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param bool     $covers_all        Whether a critical issue applies to every country.
 	 * @param string[] $covered_countries Countries where the critical issues are critical.
@@ -1744,7 +1744,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	/**
 	 * Replace any character outside [A-Za-z0-9_] in an issue code with `_` and cap it at 64 characters.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @param string $code
 	 *

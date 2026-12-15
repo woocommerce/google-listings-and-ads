@@ -24,6 +24,7 @@ interface OptionsInterface {
 	public const ADS_CONVERSION_ACTION                     = 'ads_conversion_action';
 	public const ADS_EU_POLITICAL_DECLARATIONS_COMPLETE    = 'ads_eu_political_declarations_complete';
 	public const ADS_SETUP_COMPLETED_AT                    = 'ads_setup_completed_at';
+	public const BUSINESS_PROFILE                          = 'business_profile';
 	public const CAMPAIGN_CONVERT_STATUS                   = 'campaign_convert_status';
 	public const CLAIMED_URL_HASH                          = 'claimed_url_hash';
 	public const CONTACT_INFO_SETUP                        = 'contact_info_setup';
@@ -69,6 +70,7 @@ interface OptionsInterface {
 	public const YOUTUBE_ORDER_IDS_CACHE                   = 'youtube_export_order_ids';
 	public const YOUTUBE_EXPORT_FILES                      = 'youtube_export_files';
 	public const YOUTUBE_THIRD_PARTY_LINK                  = 'youtube_third_party_link';
+	public const YOUTUBE_THIRD_PARTY_LINK_FAILURE          = 'youtube_third_party_link_failure';
 	public const YOUTUBE_REPORT_CLEANUP_FILES              = 'youtube_report_cleanup_files';
 	public const ONBOARDING_COMPLETED_AT                   = 'onboarding_completed_at';
 	public const NOTIFICATIONS_SITE_STATE                  = 'notifications_site_state';
@@ -90,6 +92,7 @@ interface OptionsInterface {
 		self::ADS_CONVERSION_ACTION                     => true,
 		self::ADS_EU_POLITICAL_DECLARATIONS_COMPLETE    => true,
 		self::ADS_SETUP_COMPLETED_AT                    => true,
+		self::BUSINESS_PROFILE                          => true,
 		self::CAMPAIGN_CONVERT_STATUS                   => true,
 		self::CLAIMED_URL_HASH                          => true,
 		self::CONTACT_INFO_SETUP                        => true,
@@ -135,6 +138,7 @@ interface OptionsInterface {
 		self::YOUTUBE_ORDER_IDS_CACHE                   => true,
 		self::YOUTUBE_EXPORT_FILES                      => true,
 		self::YOUTUBE_THIRD_PARTY_LINK                  => true,
+		self::YOUTUBE_THIRD_PARTY_LINK_FAILURE          => true,
 		self::YOUTUBE_REPORT_CLEANUP_FILES              => true,
 		self::ONBOARDING_COMPLETED_AT                   => true,
 		self::NOTIFICATIONS_SITE_STATE                  => true,

@@ -30,7 +30,7 @@ const REPORT_INTERVAL = 'day';
 const UNSUPPORTED_INTERVALS = [ 'hour' ];
 
 /**
- * @typedef {import('~/data/types.js').GoogleSearchConsoleOverviewReport} GoogleSearchConsoleOverviewReport
+ * @typedef {import('~/data/types.js').GoogleSearchConsoleOverviewInterval} GoogleSearchConsoleOverviewInterval
  * @typedef {import('~/data/utils').PerformanceData} PerformanceData
  */
 
@@ -44,8 +44,8 @@ const UNSUPPORTED_INTERVALS = [ 'hour' ];
  * @return {{
  *   hasFinishedResolution: boolean,
  *   totals: PerformanceData,
- *   intervals: GoogleSearchConsoleOverviewReport['intervals'],
- *   comparisonIntervals: GoogleSearchConsoleOverviewReport['intervals'],
+ *   intervals: Array<GoogleSearchConsoleOverviewInterval>,
+ *   comparisonIntervals: Array<GoogleSearchConsoleOverviewInterval>,
  *   intervalUnit: string,
  *   allowedIntervals: Array<string>,
  *   labels: { primary: string, secondary: string }

@@ -28,8 +28,8 @@ import AppDocumentationLink from '~/components/app-documentation-link';
 import { handleApiError } from '~/utils/handleError';
 import { CONTEXT_MARKETING_OVERVIEW } from '~/utils/tracks';
 import {
-	getDashboardUrl,
 	getAccountsSettingsUrl,
+	getDashboardUrl,
 	getProductFeedUrl,
 	getSettingsUrl,
 	getSetupAdsUrl,
@@ -76,6 +76,9 @@ const searchConsoleConnectUrl = getAccountsSettingsUrl( {
 const wcTrackingSettingsUrl = getWCTrackingSettingsUrl();
 const onboardingUrl = getOnboardingUrl();
 const wcCouponsUrl = getWCCouponsUrl();
+const businessProfileConnectUrl = getAccountsSettingsUrl( {
+	[ FOCUS_ACCOUNT_CARD_PARAM ]: GOOGLE_SERVICE.BUSINESS_PROFILE,
+} );
 const reconnectGoogleAccountUrl = getReconnectAccountUrl(
 	API_RESPONSE_CODES.GOOGLE_DISCONNECTED
 );
@@ -276,6 +279,23 @@ const STATIC_MAP = {
 			{
 				id: 'connect-tag-manager',
 				href: tagManagerConnectUrl,
+				children: __( 'Connect now', 'google-listings-and-ads' ),
+			},
+		],
+	},
+	'business-profile-available': {
+		title: __(
+			'Share your WordPress posts on Google',
+			'google-listings-and-ads'
+		),
+		description: __(
+			'Connect your Google Business Profile to publish WordPress posts to your selected business location on Google.',
+			'google-listings-and-ads'
+		),
+		actions: [
+			{
+				id: 'connect-business-profile',
+				href: businessProfileConnectUrl,
 				children: __( 'Connect now', 'google-listings-and-ads' ),
 			},
 		],

@@ -99,7 +99,7 @@ class ZoneLocationsParser implements Service {
 	 *
 	 * @return ShippingLocation|null The location, or null if the country is not supported by Merchant Center.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 */
 	public function create_location_for_country( string $country_code ): ?ShippingLocation {
 		if ( ! $this->google_helper->is_country_supported( $country_code ) ) {

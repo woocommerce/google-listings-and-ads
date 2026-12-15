@@ -234,7 +234,7 @@ class MerchantMetrics implements OptionsAwareInterface {
 	 * so paused, ended, pending, and suspended campaigns are not counted.
 	 * Cached for 12 hours, together with the campaign count from the same query.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @return int|null Number of serving campaigns, 0 if no Ads account is connected, or null if the query failed.
 	 */
@@ -258,7 +258,7 @@ class MerchantMetrics implements OptionsAwareInterface {
 	/**
 	 * Query the non-removed campaigns of the connected Ads account and cache their counts for 12 hours.
 	 *
-	 * @since x.x.x
+	 * @since 3.12.0
 	 *
 	 * @return array {
 	 *     @type int $total   Number of campaigns that are not removed.

@@ -117,11 +117,62 @@ class WPML implements IntegrationInterface {
 		} finally {
 			remove_filter( 'posts_where', $where_filter, 10 );
 
-			// WPML 5.0+ nests language switches and only `null` closes one; naming the
-			// previous language would open a second scope. WPML 4.x keeps a single slot,
-			// so it restores the language that was active before the switch.
-			do_action( 'wpml_switch_language', $this->has_scoped_language_switch() ? null : $previous_language );
+			$this->end_language_switch( $previous_language );
 		}
+	}
+
+	/**
+	 * Runs the given callback with WPML switched to one language.
+	 *
+	 * Outside wp-admin screens, WPML's "Adjust IDs for multilingual functionality" setting
+	 * answers a permalink or term lookup with the translation in the current language. Data
+	 * read for a post in another language (its link, its category names) then belongs to that
+	 * translation, so build such data inside this method, in the post's own language.
+	 *
+	 * The callback runs without a switch when WPML is inactive, when the language is empty or
+	 * already the current one, or when it is not one of WPML's active languages (WPML ignores
+	 * a switch to those).
+	 *
+	 * @since x.x.x
+	 *
+	 * @template T
+	 *
+	 * @param string       $language WPML language code to switch to, such as `fr`.
+	 * @param callable():T $callback The work to run in that language.
+	 *
+	 * @return T The callback's return value.
+	 */
+	public function run_in_language( string $language, callable $callback ) {
+		if ( '' === $language || ! $this->is_active() ) {
+			return $callback();
+		}
+
+		$previous_language = apply_filters( 'wpml_current_language', null );
+
+		if ( $language === $previous_language || ! in_array( $language, $this->get_active_language_codes(), true ) ) {
+			return $callback();
+		}
+
+		do_action( 'wpml_switch_language', $language );
+
+		try {
+			return $callback();
+		} finally {
+			$this->end_language_switch( $previous_language );
+		}
+	}
+
+	/**
+	 * Ends a language switch made through the `wpml_switch_language` action.
+	 *
+	 * WPML 5.0+ nests language switches and only `null` closes one; naming the previous
+	 * language would open a second scope. WPML 4.x keeps a single slot, so it restores the
+	 * language that was active before the switch.
+	 *
+	 * @param mixed $previous_language The `wpml_current_language` value read before the switch.
+	 */
+	private function end_language_switch( $previous_language ): void {
+		do_action( 'wpml_switch_language', $this->has_scoped_language_switch() ? null : $previous_language );
 	}
 
 	/**
@@ -308,6 +359,31 @@ class WPML implements IntegrationInterface {
 	 * @return string The language code, or empty string when WPML is inactive or no language is recorded.
 	 */
 	public function get_post_language( int $post_id ): string {
+		return $this->get_post_language_detail( $post_id, 'language_code' );
+	}
+
+	/**
+	 * Returns the WPML regional locale for a given post ID (e.g. `es_ES`, `zh_TW`) -- the fuller
+	 * form of {@see self::get_post_language()}'s bare language code (e.g. `es`, `zh`), preserving
+	 * a region or script distinction where WPML has one configured for that language.
+	 *
+	 * @param int $post_id The post ID.
+	 *
+	 * @return string The locale, or empty string when WPML is inactive or no language is recorded.
+	 */
+	public function get_post_locale( int $post_id ): string {
+		return $this->get_post_language_detail( $post_id, 'locale' );
+	}
+
+	/**
+	 * Returns one value from WPML's per-post language details.
+	 *
+	 * @param int    $post_id The post ID.
+	 * @param string $key     The `wpml_post_language_details` key to read, such as `language_code` or `locale`.
+	 *
+	 * @return string The value, or empty string when WPML is inactive, has no language recorded, or the key is missing.
+	 */
+	private function get_post_language_detail( int $post_id, string $key ): string {
 		if ( ! $this->is_active() ) {
 			return '';
 		}
@@ -318,9 +394,9 @@ class WPML implements IntegrationInterface {
 			return '';
 		}
 
-		$code = $details['language_code'] ?? '';
+		$value = $details[ $key ] ?? '';
 
-		return is_string( $code ) ? $code : '';
+		return is_string( $value ) ? $value : '';
 	}
 
 	/**
