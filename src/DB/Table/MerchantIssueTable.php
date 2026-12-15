@@ -54,13 +54,19 @@ CREATE TABLE `{$this->get_sql_safe_name()}` (
 	/**
 	 * Delete stale issue records.
 	 *
-	 * @param DateTime $created_before Delete all records created before this.
+	 * Records created at the given time are stale too. The issues of a refresh are
+	 * stamped with the time the MerchantStatuses service was created, and the service
+	 * is shared for the whole request. A refresh that restarts in the same request
+	 * stamps its issues with the same time as the failed attempt, so a strict cut-off
+	 * would keep the failed attempt's account and pre-sync issues next to the new ones.
+	 *
+	 * @param DateTime $created_before Delete all records created at or before this time.
 	 */
 	public function delete_stale( DateTime $created_before ): void {
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- $this->wpdb is the injected wpdb instance and the query is prepared inline.
 		$this->wpdb->query(
 			$this->wpdb->prepare(
-				'DELETE FROM %i WHERE `created_at` < %s',
+				'DELETE FROM %i WHERE `created_at` <= %s',
 				$this->get_sql_safe_name(),
 				$created_before->format( 'Y-m-d H:i:s' )
 			)
