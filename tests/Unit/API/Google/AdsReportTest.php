@@ -881,6 +881,48 @@ class AdsReportTest extends UnitTest {
 		];
 	}
 
+	/**
+	 * Google Ads weeks run Monday to Sunday, so the week count must not depend on the site's
+	 * start_of_week option.
+	 *
+	 * @dataProvider start_of_week_provider
+	 *
+	 * @param int $start_of_week Site's first day of the week, 0 (Sunday) to 6 (Saturday).
+	 */
+	public function test_get_interval_count_counts_monday_to_sunday_weeks( int $start_of_week ) {
+		update_option( 'start_of_week', $start_of_week );
+
+		$weeks = function ( string $after, string $before ): int {
+			return AdsReport::get_interval_count(
+				[
+					'interval' => 'week',
+					'after'    => new DateTime( $after ),
+					'before'   => new DateTime( $before ),
+				]
+			);
+		};
+
+		// Sunday to Saturday touches two Monday-to-Sunday weeks.
+		$this->assertSame( 2, $weeks( '2026-12-13', '2026-12-19' ) );
+		// Monday to Sunday is exactly one week.
+		$this->assertSame( 1, $weeks( '2026-12-14', '2026-12-20' ) );
+		// A single day is one week.
+		$this->assertSame( 1, $weeks( '2026-12-13', '2026-12-13' ) );
+		// A leap year, Monday 1 January 2024 to Tuesday 31 December 2024.
+		$this->assertSame( 53, $weeks( '2024-01-01', '2024-12-31' ) );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function start_of_week_provider(): array {
+		return [
+			'week starts on Sunday'   => [ 0 ],
+			'week starts on Monday'   => [ 1 ],
+			'week starts on Saturday' => [ 6 ],
+		];
+	}
+
 	public function test_get_report_data_truncated_when_table_has_more_results() {
 		$report_args = [
 			'fields'   => [ 'clicks' ],

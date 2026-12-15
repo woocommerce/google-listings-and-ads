@@ -392,6 +392,15 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 			return 0;
 		}
 
+		// Google Ads weeks (segments.week) always run Monday to Sunday, but WooCommerce counts
+		// weeks from the site's start_of_week option. Count the Google Ads weeks instead.
+		if ( 'week' === $args['interval'] ) {
+			$first_monday = ( clone $after )->modify( 'monday this week' );
+			$last_monday  = ( clone $before )->modify( 'monday this week' );
+
+			return intdiv( $first_monday->diff( $last_monday )->days, 7 ) + 1;
+		}
+
 		return max( 0, (int) TimeInterval::intervals_between( $after, $before, $args['interval'] ) );
 	}
 
