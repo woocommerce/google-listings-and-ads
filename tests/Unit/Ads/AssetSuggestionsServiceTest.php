@@ -790,4 +790,53 @@ class AssetSuggestionsServiceTest extends UnitTest {
 
 			$this->assertEquals( array_merge( $this->get_suggestions_common_fields( [] ), $expected ), $this->asset_suggestions->get_assets_suggestions( $this->post->ID, 'post' ) );
 	}
+
+	/**
+	 * @dataProvider final_url_type_provider
+	 *
+	 * @param string $type Type of the final URL the assets are suggested for.
+	 */
+	public function test_site_title_and_tagline_are_suggested_as_plain_text( string $type ) {
+		$site_title = 'Tom\'s "Salt & Pepper"';
+		$tagline    = "Tom's <best> deals";
+
+		update_option( 'blogname', $site_title );
+		update_option( 'blogdescription', $tagline );
+
+		$ids    = [
+			'post'     => $this->post->ID,
+			'term'     => $this->term->term_id,
+			'homepage' => self::HOMEPAGE_KEY_ID,
+		];
+		$titles = [
+			'post'     => $this->post->post_title,
+			'term'     => $this->term->name,
+			'homepage' => 'Homepage',
+		];
+
+		$assets = $this->asset_suggestions->get_assets_suggestions( $ids[ $type ], $type );
+
+		$this->assertSame( $site_title, $assets[ AssetFieldType::BUSINESS_NAME ] );
+		$this->assertSame( [ $site_title . ': ' . $titles[ $type ] ], $assets[ AssetFieldType::LONG_HEADLINE ] );
+		$this->assertContains( $tagline, $assets[ AssetFieldType::DESCRIPTION ] );
+	}
+
+	/**
+	 * @return array<string, array{0: string}>
+	 */
+	public function final_url_type_provider(): array {
+		return [
+			'post'     => [ 'post' ],
+			'term'     => [ 'term' ],
+			'homepage' => [ 'homepage' ],
+		];
+	}
+
+	public function test_non_string_tagline_is_left_out_of_suggested_descriptions() {
+		add_filter( 'pre_option_blogdescription', '__return_empty_array' );
+
+		$assets = $this->asset_suggestions->get_assets_suggestions( self::HOMEPAGE_KEY_ID, 'homepage' );
+
+		$this->assertSame( [ 'Homepage' ], $assets[ AssetFieldType::DESCRIPTION ] );
+	}
 }
