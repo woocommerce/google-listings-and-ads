@@ -29,6 +29,7 @@ use WC_DateTime;
 use WC_Product;
 use WC_Product_Variable;
 use WC_Product_Variation;
+use WP_Term;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -1268,7 +1269,7 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 			return false;
 		}
 
-		$categories                = explode( ',', $rule['categories'] );
+		$categories                = $this->with_category_ids_in_current_language( explode( ',', $rule['categories'] ) );
 		$contains_rules_categories = ! empty( array_intersect( $categories, $this->product_category_ids ) );
 
 		if ( $category_condition_type === AttributeMappingHelper::CATEGORY_CONDITION_TYPE_ONLY ) {
@@ -1276,6 +1277,31 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 		}
 
 		return ! $contains_rules_categories;
+	}
+
+	/**
+	 * Get the category IDs of a mapping rule, with what each of them is in the current language.
+	 *
+	 * A rule stores the IDs of the categories it was saved with. With WPML's "Adjust IDs for
+	 * multilingual functionality" setting, a term lookup answers with the translation in the
+	 * current language, which is the product's language while the product is adapted. So a rule
+	 * on a category also covers the products in a translation of that category. Without WPML,
+	 * or with that setting off, the lookup answers with the same term.
+	 *
+	 * @param string[] $category_ids The category IDs stored in the rule.
+	 *
+	 * @return string[]
+	 */
+	private function with_category_ids_in_current_language( array $category_ids ): array {
+		$ids = $category_ids;
+		foreach ( $category_ids as $category_id ) {
+			$term = is_numeric( $category_id ) ? get_term( (int) $category_id, 'product_cat' ) : null;
+			if ( $term instanceof WP_Term ) {
+				$ids[] = (string) $term->term_id;
+			}
+		}
+
+		return array_values( array_unique( $ids ) );
 	}
 
 	/**

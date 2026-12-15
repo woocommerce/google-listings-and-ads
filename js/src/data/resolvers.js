@@ -47,6 +47,8 @@ import {
 	fetchTargetAudience,
 	fetchMCSetup,
 	fetchYouTubeAccount,
+	fetchGoogleBusinessProfileAccount,
+	fetchGoogleBusinessProfileLocations,
 	fetchGoogleTagManagerAccount,
 	fetchExistingGoogleTagManagerAccounts,
 	fetchGoogleTagManagerContainers,
@@ -992,6 +994,21 @@ getExistingGoogleTagManagerAccounts.shouldInvalidate = ( action ) => {
 	);
 };
 
+export function* getGoogleBusinessProfileAccount() {
+	yield fetchGoogleBusinessProfileAccount();
+}
+
+export function* getGoogleBusinessProfileLocations() {
+	yield fetchGoogleBusinessProfileLocations();
+}
+
+getGoogleBusinessProfileLocations.shouldInvalidate = ( action ) => {
+	return (
+		action.type === TYPES.DISCONNECT_ACCOUNTS_GOOGLE_BUSINESS_PROFILE &&
+		action.invalidateRelatedState
+	);
+};
+
 export function* getGoogleTagManagerContainers() {
 	yield fetchGoogleTagManagerContainers();
 }
@@ -1061,5 +1078,10 @@ export function* getNotifications() {
 }
 
 getNotifications.shouldInvalidate = ( action ) => {
-	return action.type === TYPES.DISMISS_NOTIFICATION;
+	return (
+		action.type === TYPES.DISMISS_NOTIFICATION ||
+		action.type === TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS ||
+		action.type === TYPES.DISCONNECT_ACCOUNTS_GOOGLE_ADS ||
+		action.type === TYPES.RECEIVE_ADS_ENHANCED_CONVERSIONS
+	);
 };

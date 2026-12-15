@@ -22,6 +22,8 @@ import {
  * @typedef {import('~/data/actions').CountryCode} CountryCode
  * @typedef {import('~/data/types.js').GeneralState} GeneralState
  * @typedef {import('~/data/types.js').AssetEntityGroup} AssetEntityGroup
+ * @typedef {import('~/data/types.js').GoogleBusinessProfileConnection} GoogleBusinessProfileConnection
+ * @typedef {import('~/data/types.js').GoogleBusinessProfileLocation} GoogleBusinessProfileLocation
  * @typedef {import('~/data/types.js').GoogleTagManagerConnection} GoogleTagManagerConnection
  * @typedef {import('~/data/types.js').GoogleTagManagerAccount} GoogleTagManagerAccount
  * @typedef {import('~/data/types.js').GoogleTagManagerContainer} GoogleTagManagerContainer
@@ -137,10 +139,28 @@ export const getYouTubeAccount = ( state ) => {
 
 /**
  * @param {Object} state The root state.
+ * @return {GoogleBusinessProfileConnection|null} The Google Business Profile connection state. Returns `null` before the data has been fetched, or when the request failed.
+ */
+export const getGoogleBusinessProfileAccount = ( state ) => {
+	return state.accounts.google_business_profile;
+};
+
+/**
+ * @param {Object} state The root state.
  * @return {GoogleTagManagerConnection|null} The Google Tag Manager connection state. Returns `null` before the data has been fetched.
  */
 export const getGoogleTagManagerAccount = ( state ) => {
 	return state.accounts.google_tag_manager;
+};
+
+/**
+ * @param {Object} state The root state.
+ * @return {GoogleBusinessProfileLocation[]|null} The Google Business Profile locations available
+ *   to the connected Google user. Returns `null` before the data has been fetched, or when the
+ *   request failed.
+ */
+export const getGoogleBusinessProfileLocations = ( state ) => {
+	return state.google_business_profile.locations;
 };
 
 /**
