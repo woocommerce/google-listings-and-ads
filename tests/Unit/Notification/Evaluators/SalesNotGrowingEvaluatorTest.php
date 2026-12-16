@@ -45,6 +45,10 @@ class SalesNotGrowingEvaluatorTest extends UnitTest {
 		$this->assertEquals( NotificationSnoozeDurations::SALES_NOT_GROWING, $this->evaluator->get_snooze_duration() );
 	}
 
+	public function test_get_suppressed_by() {
+		$this->assertEquals( [ 'campaign-no-sales' ], $this->evaluator->get_suppressed_by() );
+	}
+
 	public function test_should_show_when_current_gmv_is_less_than_prior_year_gmv() {
 		$evaluator = $this->create_evaluator( $this->years_ago( 2 ), 100.0, 250.0 );
 
