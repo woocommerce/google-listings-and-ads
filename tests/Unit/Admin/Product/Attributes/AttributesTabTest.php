@@ -219,12 +219,14 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 			$product = WC_Helper_Product::create_simple_product();
 			$this->attribute_manager->update( $product, new GTIN( $stored ) );
 
-			$_POST['gla_attributes'] = $this->read_only_select_submission( 'gtin', $stored ) + [ 'brand' => 'Google' ];
-			do_action( 'woocommerce_admin_process_product_object', $product );
+			foreach ( $this->read_only_select_submissions( 'gtin', $stored ) as $submission ) {
+				$_POST['gla_attributes'] = $submission + [ 'brand' => 'Google' ];
+				do_action( 'woocommerce_admin_process_product_object', $product );
 
-			$saved = wc_get_product( $product->get_id() );
-			$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, GTIN::get_id() ) );
-			$this->assertEquals( 'Google', $this->attribute_manager->get_value( $saved, Brand::get_id() ) );
+				$saved = wc_get_product( $product->get_id() );
+				$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, GTIN::get_id() ) );
+				$this->assertEquals( 'Google', $this->attribute_manager->get_value( $saved, Brand::get_id() ) );
+			}
 		}
 	}
 
@@ -237,12 +239,14 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 			$variation_id = $variable->get_children()[0];
 			$this->attribute_manager->update( wc_get_product( $variation_id ), new GTIN( $stored ) );
 
-			$_POST['gla_variation_attributes'] = [ 0 => $this->read_only_select_submission( 'gtin', $stored ) + [ 'color' => 'Red' ] ];
-			do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
+			foreach ( $this->read_only_select_submissions( 'gtin', $stored ) as $submission ) {
+				$_POST['gla_variation_attributes'] = [ 0 => $submission + [ 'color' => 'Red' ] ];
+				do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
 
-			$saved = wc_get_product( $variation_id );
-			$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, GTIN::get_id() ) );
-			$this->assertEquals( 'Red', $this->attribute_manager->get_value( $saved, Color::get_id() ) );
+				$saved = wc_get_product( $variation_id );
+				$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, GTIN::get_id() ) );
+				$this->assertEquals( 'Red', $this->attribute_manager->get_value( $saved, Color::get_id() ) );
+			}
 		}
 	}
 
@@ -267,12 +271,14 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 			$product = WC_Helper_Product::create_simple_product();
 			$this->attribute_manager->update( $product, new MPN( $stored ) );
 
-			$_POST['gla_attributes'] = $this->read_only_select_submission( 'mpn', $stored ) + [ 'brand' => 'Google' ];
-			do_action( 'woocommerce_admin_process_product_object', $product );
+			foreach ( $this->read_only_select_submissions( 'mpn', $stored ) as $submission ) {
+				$_POST['gla_attributes'] = $submission + [ 'brand' => 'Google' ];
+				do_action( 'woocommerce_admin_process_product_object', $product );
 
-			$saved = wc_get_product( $product->get_id() );
-			$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, MPN::get_id() ) );
-			$this->assertEquals( 'Google', $this->attribute_manager->get_value( $saved, Brand::get_id() ) );
+				$saved = wc_get_product( $product->get_id() );
+				$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, MPN::get_id() ) );
+				$this->assertEquals( 'Google', $this->attribute_manager->get_value( $saved, Brand::get_id() ) );
+			}
 		}
 	}
 
@@ -286,16 +292,21 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 			$variation_id = $variable->get_children()[0];
 			$this->attribute_manager->update( wc_get_product( $variation_id ), new MPN( $stored ) );
 
-			$_POST['gla_variation_attributes'] = [ 0 => $this->read_only_select_submission( 'mpn', $stored ) + [ 'color' => 'Red' ] ];
-			do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
+			foreach ( $this->read_only_select_submissions( 'mpn', $stored ) as $submission ) {
+				$_POST['gla_variation_attributes'] = [ 0 => $submission + [ 'color' => 'Red' ] ];
+				do_action( 'woocommerce_save_product_variation', $variation_id, 0 );
 
-			$saved = wc_get_product( $variation_id );
-			$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, MPN::get_id() ) );
-			$this->assertEquals( 'Red', $this->attribute_manager->get_value( $saved, Color::get_id() ) );
+				$saved = wc_get_product( $variation_id );
+				$this->assertEquals( $stored, $this->attribute_manager->get_value( $saved, MPN::get_id() ) );
+				$this->assertEquals( 'Red', $this->attribute_manager->get_value( $saved, Color::get_id() ) );
+			}
 		}
 	}
 
-	public function test_saves_keep_a_hidden_mpn() {
+	/**
+	 * A hidden MPN isn't added to the form, so a value submitted for it is ignored on save.
+	 */
+	public function test_saves_ignore_a_value_submitted_for_a_hidden_mpn() {
 		$this->skip_without_core_mpn();
 		$this->options->update( OptionsInterface::INSTALL_WC_VERSION, '11.4.0' );
 		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
@@ -341,18 +352,22 @@ class AttributesTabTest extends ContainerAwareUnitTest {
 	}
 
 	/**
-	 * What a browser submits for a read-only select with a custom text input: the select is
-	 * disabled and so not submitted, only the read-only text input is.
+	 * Submissions for a read-only select with a custom text input. A browser submits nothing for
+	 * it, since the select and the text input are both disabled. A crafted request can still send
+	 * the custom text value, which reads as the select's default option and would clear the value.
 	 *
 	 * @param string $attribute_id
 	 * @param string $stored       The stored value the field was rendered with.
 	 *
-	 * @return array
+	 * @return array[] The submitted values for the attribute, keyed by attribute ID.
 	 */
-	private function read_only_select_submission( string $attribute_id, string $stored ): array {
+	private function read_only_select_submissions( string $attribute_id, string $stored ): array {
 		$custom_value = 'yoast_seo' === $stored ? '' : $stored;
 
-		return [ $attribute_id => [ SelectWithTextInput::CUSTOM_INPUT_KEY => $custom_value ] ];
+		return [
+			'browser' => [],
+			'crafted' => [ $attribute_id => [ SelectWithTextInput::CUSTOM_INPUT_KEY => $custom_value ] ],
+		];
 	}
 
 	private function skip_without_core_mpn(): void {

@@ -3,10 +3,12 @@
  */
 import { renderHook, act, waitFor } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
+import { dispatch } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
+import { STORE_KEY } from '~/data/constants';
 import useMPNMigrationStatus from './useMPNMigrationStatus';
 
 jest.mock( '@wordpress/api-fetch', () => {
@@ -16,6 +18,13 @@ jest.mock( '@wordpress/api-fetch', () => {
 } );
 
 describe( 'useMPNMigrationStatus', () => {
+	beforeEach( () => {
+		// Each test reads the status from its own mocked response.
+		dispatch( STORE_KEY ).invalidateResolutionForStoreSelector(
+			'getMpnMigrationStatus'
+		);
+	} );
+
 	it( 'reads the status, and reads it again after starting the migration', async () => {
 		let status = 'ready';
 		apiFetch.mockImplementation( ( { method } ) => {
@@ -48,5 +57,42 @@ describe( 'useMPNMigrationStatus', () => {
 			} )
 		);
 		await waitFor( () => expect( result.current[ 0 ] ).toBe( 'started' ) );
+	} );
+
+	it( 'rejects with the response body and keeps the status when the migration cannot be scheduled', async () => {
+		const body = {
+			status: 'error',
+			message: 'The MPN copy can not be scheduled.',
+		};
+		apiFetch.mockImplementation( ( { method } ) => {
+			if ( method === 'POST' ) {
+				// apiFetch rejects with the response for a 400.
+				const response = {
+					status: 400,
+					json: () => Promise.resolve( body ),
+				};
+				response.clone = () => response;
+				return Promise.reject( response );
+			}
+			return Promise.resolve( { status: 'ready' } );
+		} );
+
+		const { result } = renderHook( () => useMPNMigrationStatus() );
+		await waitFor( () => expect( result.current[ 0 ] ).toBe( 'ready' ) );
+		const readCount = apiFetch.mock.calls.filter(
+			( [ { method } ] ) => method !== 'POST'
+		).length;
+
+		await act( async () => {
+			await expect( result.current[ 2 ]() ).rejects.toEqual( body );
+		} );
+
+		expect( result.current[ 0 ] ).toBe( 'ready' );
+		expect( result.current[ 1 ] ).toBe( false );
+		expect(
+			apiFetch.mock.calls.filter(
+				( [ { method } ] ) => method !== 'POST'
+			)
+		).toHaveLength( readCount );
 	} );
 } );
