@@ -587,7 +587,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 	/**
 	 * Prepares an Exception to be thrown with Merchant data:
 	 * - Ensure it has the merchant_id value
-	 * - Default to a 400 error code
+	 * - Default to a 400 error code, also when the code isn't an error status (an invalid 200 response)
 	 *
 	 * @param string   $message
 	 * @param array    $data
@@ -602,7 +602,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 			$data['id'] = $merchant_id;
 		}
 
-		return new ExceptionWithResponseData( $message, $code ?: 400, null, $data );
+		return new ExceptionWithResponseData( $message, $code >= 400 ? $code : 400, null, $data );
 	}
 
 	/**

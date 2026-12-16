@@ -557,6 +557,31 @@ class AccountServiceTest extends UnitTest {
 		$this->account->setup_account( 0 );
 	}
 
+	public function test_setup_account_invalid_success_response_is_an_error() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
+		$this->state->expects( $this->any() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'link' => [ 'status' => MerchantAccountState::STEP_PENDING ],
+				]
+			);
+
+		// Middleware throws with the upstream status code, which is 200 for an invalid body.
+		$this->middleware->expects( $this->once() )
+			->method( 'link_merchant_to_mca' )
+			->willThrowException( new Exception( 'Invalid response when linking merchant to MCA', 200 ) );
+
+		$this->expectException( ExceptionWithResponseData::class );
+		$this->expectExceptionMessage( 'Invalid response when linking merchant to MCA' );
+		$this->expectExceptionCode( 400 );
+
+		$this->account->setup_account( self::TEST_ACCOUNT_ID );
+	}
+
 	public function test_setup_account_step_verify() {
 		$this->options->expects( $this->any() )
 			->method( 'get_merchant_id' )
