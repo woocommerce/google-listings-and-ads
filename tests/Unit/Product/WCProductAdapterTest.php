@@ -12,6 +12,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\MPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\WCProductAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\DataTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductDescriptionBlocksTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Google\Service\ShoppingContent\ProductShipping;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\Mapping\ClassMetadata;
@@ -31,6 +32,7 @@ class WCProductAdapterTest extends UnitTest {
 	use ProductTrait;
 	use PluginHelper;
 	use DataTrait;
+	use ProductDescriptionBlocksTrait;
 
 	public function test_throws_exception_if_wc_product_not_provided() {
 		$this->expectException( InvalidValue::class );
@@ -2499,5 +2501,28 @@ class WCProductAdapterTest extends UnitTest {
 
 		// remove added shortcodes
 		remove_shortcode( 'wc_gla_sample_test_shortcode' );
+
+		$this->unregister_context_block();
+	}
+
+	/**
+	 * Gets the description the adapter builds for a product.
+	 *
+	 * @param WC_Product      $product        Product to adapt.
+	 * @param WC_Product|null $parent_product Parent product for a variation.
+	 *
+	 * @return string
+	 */
+	protected function get_adapted_description( WC_Product $product, ?WC_Product $parent_product = null ): string {
+		$args = [
+			'wc_product'    => $product,
+			'targetCountry' => 'US',
+		];
+
+		if ( $parent_product ) {
+			$args['parent_wc_product'] = $parent_product;
+		}
+
+		return ( new WCProductAdapter( $args ) )->getDescription();
 	}
 }

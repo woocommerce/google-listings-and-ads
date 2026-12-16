@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\API\YouTube;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\YouTube\Connection;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Client;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Exception\RequestException;
@@ -78,6 +79,32 @@ class ConnectionTest extends UnitTest {
 			self::CONNECT_SERVER_ROOT . 'google/youtube/shopping/report/conversion/',
 			$url
 		);
+	}
+
+	public function test_third_party_link_sends_site_title_as_plain_text() {
+		$site_title = 'Tom\'s "Salt & Pepper"';
+		update_option( 'blogname', $site_title );
+
+		$options = $this->createMock( OptionsInterface::class );
+		$options->method( 'get_merchant_id' )->willReturn( 12345 );
+		$this->connection->set_options_object( $options );
+
+		$captured_body = null;
+		$mock_handler  = new MockHandler(
+			[
+				function ( $request ) use ( &$captured_body ) {
+					$captured_body = json_decode( (string) $request->getBody(), true );
+					return new Response( 200, [], '{}' );
+				},
+			]
+		);
+		$handlers      = HandlerStack::create( $mock_handler );
+		$client        = new Client( [ 'handler' => $handlers ] );
+		$this->container->add( Client::class, $client );
+
+		$this->connection->third_party_link();
+
+		$this->assertSame( $site_title, $captured_body['snippet']['channelToStoreLink']['storeName'] );
 	}
 
 	public function test_upload_reports_returns_success_on_200() {
