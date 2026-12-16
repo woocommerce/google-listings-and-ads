@@ -208,9 +208,7 @@ class Settings implements ContainerAwareInterface {
 			}
 
 			$country = $market['country'] ?? null;
-			$rate    = isset( $market['exchange_rate'] ) && is_numeric( $market['exchange_rate'] )
-				? (float) $market['exchange_rate']
-				: 0.0;
+			$rate    = MarketService::get_exchange_rate( $market );
 
 			if ( $country && $rate > 0 ) {
 				$map[ $country ] = $rate;

@@ -12,7 +12,9 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\Condition;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeSystem;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeType;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AgeGroup;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\CoreMpnUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ProductDescriptionUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\GooglePriceConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\ImageUrlConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\Validatable;
@@ -141,6 +143,7 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 		$this->map_attribute_mapping_rules( $mapping_rules );
 		$this->map_gla_attributes( $gla_attributes );
 		$this->map_gtin();
+		$this->map_mpn();
 
 		// Allow users to override the product's attributes using a WordPress filter.
 		$this->override_attributes();
@@ -333,11 +336,15 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 			$this->wc_product->get_description() :
 			$this->wc_product->get_short_description();
 
+		// Render any blocks, such as synced patterns, so Merchant Center gets HTML instead of block markup.
+		$description = ProductDescriptionUtility::render_blocks( $description, $this->wc_product->get_id() );
+
 		// prepend the parent product description to the variation product
 		if ( $this->is_variation() ) {
 			$parent_description = ! empty( $this->parent_wc_product->get_description() ) && ! $use_short_description ?
 				$this->parent_wc_product->get_description() :
 				$this->parent_wc_product->get_short_description();
+			$parent_description = ProductDescriptionUtility::render_blocks( $parent_description, $this->parent_wc_product->get_id() );
 			$new_line           = ! empty( $description ) && ! empty( $parent_description ) ? PHP_EOL : '';
 			$description        = $parent_description . $new_line . $description;
 		}
@@ -1129,6 +1136,25 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 
 		if ( ! empty( $global_unique_id ) ) {
 			$this->setGtin( $global_unique_id );
+		}
+
+		return $this;
+	}
+
+	/**
+	 * Map the WooCommerce core MPN value if it's available.
+	 *
+	 * The core value takes precedence over the attribute mapping rules and the
+	 * Google for WooCommerce MPN attribute. The override filter still runs after it.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return $this
+	 */
+	protected function map_mpn(): WCProductAdapter {
+		$mpn = CoreMpnUtility::get_core_mpn( $this->wc_product );
+		if ( null !== $mpn ) {
+			$this->setMpn( $mpn );
 		}
 
 		return $this;

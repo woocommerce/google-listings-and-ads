@@ -1,7 +1,8 @@
 name: 'Bump Versions'
 
 # **What it does**: Checks out a release branch, bumps the version string in
-#   google-listings-and-ads.php, package.json, and readme.txt, then commits and pushes.
+#   google-listings-and-ads.php, package.json, and readme.txt, replaces `x.x.x`
+#   docblock version placeholders with the release version, then commits and pushes.
 # **Why we have it**: Called by release.yml as the first step after the release branch is created,
 #   so the version bump commit is visible in the release PR diff.
 
@@ -103,10 +104,48 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: 'sed -i "s/^Stable tag: .*/Stable tag: ${VERSION}/" readme.txt'
 
+      - name: Replace docblock version placeholders
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 - <<'PYEOF'
+          import os
+          import re
+
+          version = os.environ["VERSION"]
+
+          # Only an exact placeholder right after a version tag is replaced, so other
+          # "x.x.x" text and suffixed values such as "x.x.x-beta" are left alone.
+          # A sentence-ending period ("@deprecated x.x.x. Use ...") still counts as exact.
+          # "n.e.x.t" is the earlier spelling, still replaced so open PRs that use it are covered.
+          pattern = re.compile(r"@(since|version|deprecated)([ \t]+)(?:x\.x\.x|n\.e\.x\.t)(?![\w+-]|\.\w)")
+          extensions = (".php", ".js", ".jsx", ".ts", ".tsx")
+          # Third-party code keeps its own versions.
+          skip_dirs = {"vendor", "node_modules"}
+
+          paths = ["google-listings-and-ads.php", "uninstall.php"]
+          for root in ("src", "views", "js/src"):
+              for dirpath, dirnames, filenames in os.walk(root):
+                  dirnames[:] = [name for name in dirnames if name not in skip_dirs]
+                  paths.extend(os.path.join(dirpath, name) for name in filenames if name.endswith(extensions))
+
+          for path in paths:
+              # newline="" keeps each file's existing line endings.
+              with open(path, "r", encoding="utf-8", newline="") as f:
+                  content = f.read()
+
+              new_content, count = pattern.subn(lambda m: f"@{m.group(1)}{m.group(2)}{version}", content)
+
+              if count:
+                  with open(path, "w", encoding="utf-8", newline="") as f:
+                      f.write(new_content)
+                  print(f"{path}: replaced {count} placeholder(s)")
+          PYEOF
+
       - name: Commit and push
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          git add google-listings-and-ads.php package.json package-lock.json readme.txt
+          git add google-listings-and-ads.php uninstall.php package.json package-lock.json readme.txt src views js/src
           git commit -m "Release: Bump version to ${VERSION}."
           git push origin "${RELEASE_BRANCH}"
