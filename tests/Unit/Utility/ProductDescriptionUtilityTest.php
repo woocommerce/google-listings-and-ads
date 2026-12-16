@@ -1,0 +1,411 @@
+<?php
+declare( strict_types=1 );
+
+namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Utility;
+
+use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ProductDescriptionUtility;
+use Error;
+use RuntimeException;
+use WP_Block_Type_Registry;
+
+/**
+ * Class ProductDescriptionUtilityTest
+ *
+ * @package Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Utility
+ */
+class ProductDescriptionUtilityTest extends UnitTest {
+
+	protected const CONTEXT_BLOCK = 'gla-test/context-probe';
+
+	protected const RAW_MARKUP_BLOCK = 'gla-test/raw-markup';
+
+	protected const THROWING_BLOCK = 'gla-test/throws';
+
+	protected const ERROR_BLOCK = 'gla-test/errors';
+
+	/** @var array $logged_exceptions Exceptions sent to the exception action. */
+	protected $logged_exceptions = [];
+
+	/** @var array $logged_errors Messages sent to the error action. */
+	protected $logged_errors = [];
+
+	/** @var int $post_id */
+	protected $post_id;
+
+	/**
+	 * Runs before each test is executed.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+
+		$this->post_id = self::factory()->post->create( [ 'post_type' => 'product' ] );
+
+		register_block_type(
+			self::CONTEXT_BLOCK,
+			[
+				'uses_context'    => [ 'postId', 'postType' ],
+				'render_callback' => static function ( $attributes, $content, $block ) {
+					return sprintf( '<p>%s|%s</p>', $block->context['postId'] ?? '', $block->context['postType'] ?? '' );
+				},
+			]
+		);
+
+		register_block_type(
+			self::RAW_MARKUP_BLOCK,
+			[
+				'render_callback' => static function () {
+					return '<p>Text</p><!-- wp:paragraph {"a":1} --><!-- /wp:paragraph -->';
+				},
+			]
+		);
+
+		register_block_type(
+			self::THROWING_BLOCK,
+			[
+				'render_callback' => static function () {
+					throw new RuntimeException( 'Block render failed.' );
+				},
+			]
+		);
+
+		register_block_type(
+			self::ERROR_BLOCK,
+			[
+				'render_callback' => static function () {
+					throw new Error( 'Block render error.' );
+				},
+			]
+		);
+
+		$this->logged_exceptions = [];
+		$this->logged_errors     = [];
+		add_action( 'woocommerce_gla_exception', [ $this, 'log_exception' ] );
+		add_action( 'woocommerce_gla_error', [ $this, 'log_error' ] );
+	}
+
+	/**
+	 * Runs after each test is executed.
+	 */
+	public function tearDown(): void {
+		remove_action( 'woocommerce_gla_exception', [ $this, 'log_exception' ] );
+		remove_action( 'woocommerce_gla_error', [ $this, 'log_error' ] );
+
+		foreach ( [ self::CONTEXT_BLOCK, self::RAW_MARKUP_BLOCK, self::THROWING_BLOCK, self::ERROR_BLOCK ] as $block_name ) {
+			if ( WP_Block_Type_Registry::get_instance()->is_registered( $block_name ) ) {
+				unregister_block_type( $block_name );
+			}
+		}
+
+		parent::tearDown();
+	}
+
+	/**
+	 * Records an exception sent to the exception action.
+	 *
+	 * @param mixed $exception The logged exception.
+	 */
+	public function log_exception( $exception ): void {
+		$this->logged_exceptions[] = $exception;
+	}
+
+	/**
+	 * Records a message sent to the error action.
+	 *
+	 * @param mixed $message The logged message.
+	 */
+	public function log_error( $message ): void {
+		$this->logged_errors[] = $message;
+	}
+
+	/**
+	 * Create a synced pattern.
+	 *
+	 * @param string $content Pattern content.
+	 * @param string $status  Post status.
+	 *
+	 * @return int Pattern ID.
+	 */
+	protected function create_pattern( string $content, string $status = 'publish' ): int {
+		return self::factory()->post->create(
+			[
+				'post_type'    => 'wp_block',
+				'post_status'  => $status,
+				'post_content' => $content,
+			]
+		);
+	}
+
+	public function test_classic_content_is_unchanged() {
+		$content = "<p>Classic <strong>text</strong></p>\n<script>alert(1)</script> <!-- a comment -->";
+
+		$this->assertSame( $content, ProductDescriptionUtility::render_blocks( $content, $this->post_id ) );
+	}
+
+	public function test_paragraph_block_keeps_text_and_drops_delimiters() {
+		$content = "<!-- wp:paragraph -->\n<p>Paragraph text</p>\n<!-- /wp:paragraph -->";
+
+		// Newer WordPress versions add a class to the paragraph. The adapters remove attributes later with wp_kses().
+		$this->assertMatchesRegularExpression( '@^<p[^>]*>Paragraph text</p>$@', ProductDescriptionUtility::render_blocks( $content, $this->post_id ) );
+	}
+
+	public function test_synced_pattern_is_rendered() {
+		$pattern_id = $this->create_pattern( '<!-- wp:paragraph --><p>Pattern text</p><!-- /wp:paragraph -->' );
+
+		$rendered = ProductDescriptionUtility::render_blocks( sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id ), $this->post_id );
+
+		$this->assertStringContainsString( 'Pattern text', $rendered );
+		$this->assertStringNotContainsString( '<!-- wp:', $rendered );
+	}
+
+	public function test_nested_synced_pattern_is_rendered() {
+		$inner_id = $this->create_pattern( '<!-- wp:paragraph --><p>Inner text</p><!-- /wp:paragraph -->' );
+		$outer_id = $this->create_pattern(
+			sprintf( '<!-- wp:paragraph --><p>Outer text</p><!-- /wp:paragraph --><!-- wp:block {"ref":%d} /-->', $inner_id )
+		);
+
+		$rendered = ProductDescriptionUtility::render_blocks( sprintf( '<!-- wp:block {"ref":%d} /-->', $outer_id ), $this->post_id );
+
+		$this->assertStringContainsString( 'Outer text', $rendered );
+		$this->assertStringContainsString( 'Inner text', $rendered );
+		$this->assertStringNotContainsString( '<!-- wp:', $rendered );
+	}
+
+	public function test_self_referencing_synced_pattern_finishes() {
+		$pattern_id = $this->create_pattern( '' );
+		wp_update_post(
+			[
+				'ID'           => $pattern_id,
+				'post_content' => sprintf( '<!-- wp:paragraph --><p>Loop text</p><!-- /wp:paragraph --><!-- wp:block {"ref":%d} /-->', $pattern_id ),
+			]
+		);
+
+		$rendered = ProductDescriptionUtility::render_blocks( sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id ), $this->post_id );
+
+		$this->assertStringContainsString( 'Loop text', $rendered );
+		$this->assertStringNotContainsString( '<!-- wp:', $rendered );
+	}
+
+	public function test_draft_synced_pattern_renders_empty() {
+		$pattern_id = $this->create_pattern( '<!-- wp:paragraph --><p>Draft text</p><!-- /wp:paragraph -->', 'draft' );
+
+		$this->assertSame( '', ProductDescriptionUtility::render_blocks( sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id ), $this->post_id ) );
+	}
+
+	public function test_dynamic_block_gets_post_context() {
+		$rendered = ProductDescriptionUtility::render_blocks( '<!-- wp:gla-test/context-probe /-->', $this->post_id );
+
+		$this->assertSame( sprintf( '<p>%d|product</p>', $this->post_id ), $rendered );
+	}
+
+	public function test_dynamic_block_in_synced_pattern_gets_post_context() {
+		$pattern_id = $this->create_pattern( '<!-- wp:gla-test/context-probe /-->' );
+
+		$rendered = ProductDescriptionUtility::render_blocks( sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id ), $this->post_id );
+
+		$this->assertStringContainsString( sprintf( '<p>%d|product</p>', $this->post_id ), $rendered );
+	}
+
+	public function test_dynamic_block_ignores_global_post() {
+		global $post;
+		$previous_post = $post;
+		$post          = get_post( self::factory()->post->create() ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$rendered = ProductDescriptionUtility::render_blocks( '<!-- wp:gla-test/context-probe /-->', $this->post_id );
+
+		$post = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$this->assertSame( sprintf( '<p>%d|product</p>', $this->post_id ), $rendered );
+	}
+
+	public function test_context_filter_is_removed_after_rendering() {
+		$before = has_filter( 'render_block_context' );
+
+		ProductDescriptionUtility::render_blocks( '<!-- wp:gla-test/context-probe /-->', $this->post_id );
+
+		$this->assertSame( $before, has_filter( 'render_block_context' ) );
+	}
+
+	public function test_script_and_style_are_removed_from_block_content() {
+		$content = '<!-- wp:html --><p>Text</p><script>alert(1)</script><style>p{color:red}</style><!-- /wp:html -->';
+
+		$this->assertSame( '<p>Text</p>', ProductDescriptionUtility::render_blocks( $content, $this->post_id ) );
+	}
+
+	public function test_leftover_block_delimiters_are_removed() {
+		$this->assertSame( '<p>Text</p>', ProductDescriptionUtility::render_blocks( '<!-- wp:gla-test/raw-markup /-->', $this->post_id ) );
+	}
+
+	public function test_block_that_throws_renders_empty_and_is_logged() {
+		$callback = WP_Block_Type_Registry::get_instance()->get_registered( self::THROWING_BLOCK )->render_callback;
+		$before   = has_filter( 'render_block_context' );
+		$content  = '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph --><!-- wp:gla-test/throws /-->';
+
+		$rendered = ProductDescriptionUtility::render_blocks( $content, $this->post_id );
+
+		$this->assertMatchesRegularExpression( '@^<p[^>]*>Before</p>$@', $rendered );
+		$this->assertCount( 1, $this->logged_exceptions );
+		$this->assertInstanceOf( RuntimeException::class, $this->logged_exceptions[0] );
+		$this->assertSame( [], $this->logged_errors );
+		$this->assertSame( $before, has_filter( 'render_block_context' ) );
+		$this->assertSame( $callback, WP_Block_Type_Registry::get_instance()->get_registered( self::THROWING_BLOCK )->render_callback );
+	}
+
+	public function test_block_error_is_reported_through_error_action() {
+		$rendered = ProductDescriptionUtility::render_blocks( '<!-- wp:gla-test/errors /-->', $this->post_id );
+
+		$this->assertSame( '', $rendered );
+		$this->assertSame( [], $this->logged_exceptions );
+		$this->assertSame( [ 'Block render error.' ], $this->logged_errors );
+	}
+
+	public function test_synced_pattern_renders_again_after_inner_block_throws() {
+		$pattern_id = $this->create_pattern( '<!-- wp:paragraph --><p>Pattern text</p><!-- /wp:paragraph --><!-- wp:gla-test/throws /-->' );
+		$content    = sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id );
+
+		ProductDescriptionUtility::render_blocks( $content, $this->post_id );
+		$second = ProductDescriptionUtility::render_blocks( $content, $this->post_id );
+
+		$this->assertStringContainsString( 'Pattern text', $second );
+		$this->assertCount( 2, $this->logged_exceptions );
+	}
+
+	public function test_failure_outside_block_rendering_falls_back_to_original_content() {
+		$throw = static function () {
+			throw new RuntimeException( 'Parser failed.' );
+		};
+		add_filter( 'block_parser_class', $throw );
+
+		$rendered = ProductDescriptionUtility::render_blocks( '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->', $this->post_id );
+
+		remove_filter( 'block_parser_class', $throw );
+
+		$this->assertSame( '<p>Before</p>', $rendered );
+		$this->assertCount( 1, $this->logged_exceptions );
+	}
+
+	/**
+	 * @dataProvider block_rendering_filters
+	 *
+	 * @param string $hook_name Filter that throws.
+	 */
+	public function test_throwing_block_filter_is_skipped_and_logged( string $hook_name ) {
+		$throw = static function () {
+			throw new RuntimeException( 'Filter failed.' );
+		};
+		add_filter( $hook_name, $throw );
+
+		$rendered = ProductDescriptionUtility::render_blocks( '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph --><!-- wp:gla-test/context-probe /-->', $this->post_id );
+
+		$this->assertSame( 10, has_filter( $hook_name, $throw ) );
+		remove_filter( $hook_name, $throw );
+
+		// The dynamic block output shows rendering continued instead of falling back to the original content.
+		$this->assertMatchesRegularExpression( sprintf( '@^<p[^>]*>Before</p><p>%d\|product</p>$@', $this->post_id ), $rendered );
+		$this->assertNotEmpty( $this->logged_exceptions );
+		$this->assertInstanceOf( RuntimeException::class, $this->logged_exceptions[0] );
+	}
+
+	/**
+	 * Filters that run while each block renders.
+	 *
+	 * @return array
+	 */
+	public function block_rendering_filters(): array {
+		return [
+			'pre_render_block'     => [ 'pre_render_block' ],
+			'render_block_data'    => [ 'render_block_data' ],
+			'render_block_context' => [ 'render_block_context' ],
+			'render_block'         => [ 'render_block' ],
+			'render_block_{name}'  => [ 'render_block_core/paragraph' ],
+		];
+	}
+
+	public function test_synced_pattern_renders_again_after_inner_block_filter_throws() {
+		$pattern_id = $this->create_pattern( '<!-- wp:paragraph --><p>Pattern text</p><!-- /wp:paragraph -->' );
+		$content    = sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id );
+		$throw      = static function () {
+			throw new RuntimeException( 'Filter failed.' );
+		};
+		add_filter( 'render_block_core/paragraph', $throw );
+
+		ProductDescriptionUtility::render_blocks( $content, $this->post_id );
+
+		remove_filter( 'render_block_core/paragraph', $throw );
+
+		$second = ProductDescriptionUtility::render_blocks( $content, $this->post_id );
+
+		$this->assertStringContainsString( 'Pattern text', $second );
+		$this->assertCount( 1, $this->logged_exceptions );
+	}
+
+	public function test_block_filter_callbacks_are_restored_after_rendering() {
+		global $wp_filter;
+
+		$filter = static function ( $content ) {
+			return $content;
+		};
+		add_filter( 'render_block', $filter );
+
+		ProductDescriptionUtility::render_blocks( '<!-- wp:paragraph --><p>Text</p><!-- /wp:paragraph -->', $this->post_id );
+
+		$functions = array_column( $wp_filter['render_block']->callbacks[10], 'function' );
+		remove_filter( 'render_block', $filter );
+
+		$this->assertContains( $filter, $functions );
+	}
+
+	public function test_block_filter_removed_during_rendering_stays_removed() {
+		$filter = static function ( $content ) {
+			return $content;
+		};
+		$remove = static function ( $content ) use ( $filter ) {
+			remove_filter( 'render_block', $filter, 20 );
+			return $content;
+		};
+		add_filter( 'render_block', $remove, 10 );
+		add_filter( 'render_block', $filter, 20 );
+
+		ProductDescriptionUtility::render_blocks( '<!-- wp:paragraph --><p>Text</p><!-- /wp:paragraph -->', $this->post_id );
+
+		$has_filter = has_filter( 'render_block', $filter );
+		remove_filter( 'render_block', $remove, 10 );
+
+		$this->assertFalse( $has_filter );
+	}
+
+	/**
+	 * @dataProvider context_override_priorities
+	 *
+	 * @param int $priority Priority of the filter that selects another post.
+	 */
+	public function test_block_selected_post_context_is_kept( int $priority ) {
+		$selected_id = self::factory()->post->create( [ 'post_type' => 'product' ] );
+		$select      = static function ( $context, $parsed_block ) {
+			if ( isset( $parsed_block['attrs']['selectedId'] ) ) {
+				$context['postId']   = $parsed_block['attrs']['selectedId'];
+				$context['postType'] = 'product';
+			}
+			return $context;
+		};
+		add_filter( 'render_block_context', $select, $priority, 2 );
+
+		$rendered = ProductDescriptionUtility::render_blocks( sprintf( '<!-- wp:gla-test/context-probe {"selectedId":%d} /-->', $selected_id ), $this->post_id );
+
+		remove_filter( 'render_block_context', $select, $priority );
+
+		$this->assertSame( sprintf( '<p>%d|product</p>', $selected_id ), $rendered );
+	}
+
+	/**
+	 * Priorities used by core's query loop (1) and WooCommerce's Single Product block (10).
+	 *
+	 * @return array
+	 */
+	public function context_override_priorities(): array {
+		return [
+			'query loop'     => [ 1 ],
+			'single product' => [ 10 ],
+		];
+	}
+}
