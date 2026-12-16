@@ -1099,6 +1099,44 @@ class AccountServiceTest extends UnitTest {
 		$this->account->overwrite_claim( self::TEST_ACCOUNT_ID );
 	}
 
+	public function test_overwrite_claim_without_account_id() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->state->expects( $this->any() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'set_id' => [ 'status' => MerchantAccountState::STEP_DONE ],
+					'claim'  => [
+						'status' => MerchantAccountState::STEP_ERROR,
+						'data'   => [ 'overwrite_required' => true ],
+					],
+				]
+			);
+
+		// The disconnect clears the setup progress along with the other account options.
+		$this->options->expects( $this->atLeastOnce() )
+			->method( 'delete' )
+			->withConsecutive(
+				[ OptionsInterface::CONTACT_INFO_SETUP ],
+				[ OptionsInterface::MAPI_DATA_SOURCES ],
+				[ OptionsInterface::MAPI_FAILED_DATA_SOURCES ],
+				[ OptionsInterface::MAPI_RECREATED_DATA_SOURCES ],
+				[ OptionsInterface::MC_SETUP_COMPLETED_AT ],
+				[ OptionsInterface::MERCHANT_ACCOUNT_STATE ]
+			);
+
+		$this->middleware->expects( $this->never() )->method( 'create_merchant_account' );
+		$this->middleware->expects( $this->never() )->method( 'claim_merchant_website' );
+
+		$this->expectException( ExceptionWithResponseData::class );
+		$this->expectExceptionMessage( 'The Merchant Center account was disconnected while connecting. Please try again.' );
+
+		$this->account->overwrite_claim( 0 );
+	}
+
 	public function test_get_connected_status() {
 		$this->options->expects( $this->once() )
 			->method( 'get_merchant_id' )

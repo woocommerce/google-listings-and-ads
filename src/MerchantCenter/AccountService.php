@@ -233,6 +233,15 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 			);
 		}
 
+		// With no saved ID, setup would create an account the merchant didn't ask for. Clear the
+		// progress so the merchant can pick their account again.
+		if ( ! $this->get_saved_merchant_id() ) {
+			$this->disconnect();
+			throw $this->prepare_exception(
+				__( 'The Merchant Center account was disconnected while connecting. Please try again.', 'google-listings-and-ads' )
+			);
+		}
+
 		$this->overwrite_claim = true;
 		return $this->setup_account( $account_id );
 	}
