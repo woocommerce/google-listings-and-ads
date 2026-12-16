@@ -5,12 +5,14 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Jobs;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\ActionScheduler\ActionScheduler;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchInvalidProductEntry;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductEntry;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductIDRequestEntry;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductResponse;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ActionSchedulerJobMonitor;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\CleanupOrphanedLanguageProductsJob;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\NonRetryableJobException;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantStatuses;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\BatchProductHelper;
@@ -451,6 +453,36 @@ class CleanupOrphanedLanguageProductsJobTest extends UnitTest {
 			[ $product->get_id() ],
 			[
 				'keys'              => [ 'GB' ],
+				'removed_languages' => [ 'fr' ],
+			]
+		);
+	}
+
+	public function test_process_items_fails_without_rescheduling_on_non_retryable_error() {
+		$product   = WC_Helper_Product::create_simple_product();
+		$google_id = 'online:fr:FR-fr:gla_' . $product->get_id();
+
+		$this->product_repository->method( 'find_by_ids' )->willReturn( [ $product ] );
+		$this->wpml->method( 'get_post_language' )->willReturn( 'fr' );
+		$this->product_helper->method( 'get_synced_google_product_ids' )->willReturn( [ 'FR-fr' => $google_id ] );
+
+		$this->product_syncer->method( 'delete_by_batch_requests' )
+			->willReturn(
+				new BatchProductResponse(
+					[],
+					[ new BatchInvalidProductEntry( $product->get_id(), $google_id, [ 'invalid' => 'Bad request' ] ) ]
+				)
+			);
+
+		$this->action_scheduler->expects( $this->never() )->method( 'schedule_immediate' );
+
+		$this->expectException( NonRetryableJobException::class );
+
+		do_action(
+			self::PROCESS_ITEM_HOOK,
+			[ $product->get_id() ],
+			[
+				'keys'              => [ 'FR-fr' ],
 				'removed_languages' => [ 'fr' ],
 			]
 		);

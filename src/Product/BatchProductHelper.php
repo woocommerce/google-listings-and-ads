@@ -318,7 +318,7 @@ class BatchProductHelper implements Service {
 				$this->maybe_report_replaced_language( $product_language );
 
 				// Stage per product so a throw discards the whole product's entries (see the catch);
-				// a per-(language, currency) validation failure skips only that one feed.
+				// a per-(language, currency) validation failure or rejected data source skips only that one feed.
 				$product_entries = [];
 
 				// Every feed label this product can attain in this pass. Carried on each
@@ -340,7 +340,7 @@ class BatchProductHelper implements Service {
 					$applicable_labels[] = $main_feed_label;
 
 					$validation_result = $this->validate_product(
-						$this->product_factory->create( $product, $main_feed_label, $mapping_rules, $main_feed_label, $product_language )
+						$this->create_adapted_product( $product, $main_feed_label, $mapping_rules, $main_feed_label, $product_language )
 					);
 					if ( $validation_result instanceof BatchInvalidProductEntry ) {
 						$this->mark_as_invalid( $validation_result );
@@ -356,9 +356,9 @@ class BatchProductHelper implements Service {
 
 					// Add shipping for all countries across all markets.
 					$primary_input = $this->generate_product_input( $product, $main_feed_label, $main_feed_label, $this->market_service->get_all_countries(), $mapping_rules, $product_language );
-					$primary_hash  = $this->product_input_hash( $primary_input );
+					$primary_hash  = $this->hash_entry_or_mark_invalid( $product, $primary_input );
 
-					if ( ! $this->can_skip_unchanged_product( $product, $primary_hash, $primary_input->get_content_language(), $primary_input->get_feed_label() ) ) {
+					if ( null !== $primary_hash && ! $this->can_skip_unchanged_product( $product, $primary_hash, $primary_input->get_content_language(), $primary_input->get_feed_label() ) ) {
 						$product_entries[] = [
 							'product' => $product,
 							'country' => $main_feed_label,
@@ -390,7 +390,7 @@ class BatchProductHelper implements Service {
 						$applicable_labels[] = $primary_currency_label;
 
 						$primary_currency_validation = $this->validate_product(
-							$this->product_factory->create( $product, $main_feed_label, $mapping_rules, $primary_currency_label, $product_language, $primary_currency )
+							$this->create_adapted_product( $product, $main_feed_label, $mapping_rules, $primary_currency_label, $product_language, $primary_currency )
 						);
 						if ( $primary_currency_validation instanceof BatchInvalidProductEntry ) {
 							$this->mark_as_invalid( $primary_currency_validation );
@@ -405,9 +405,9 @@ class BatchProductHelper implements Service {
 						}
 
 						$primary_currency_input = $this->generate_product_input( $product, $main_feed_label, $primary_currency_label, $this->market_service->get_all_countries(), $mapping_rules, $product_language, $primary_currency );
-						$primary_currency_hash  = $this->product_input_hash( $primary_currency_input );
+						$primary_currency_hash  = $this->hash_entry_or_mark_invalid( $product, $primary_currency_input );
 
-						if ( $this->can_skip_unchanged_product( $product, $primary_currency_hash, $primary_currency_input->get_content_language(), $primary_currency_input->get_feed_label() ) ) {
+						if ( null === $primary_currency_hash || $this->can_skip_unchanged_product( $product, $primary_currency_hash, $primary_currency_input->get_content_language(), $primary_currency_input->get_feed_label() ) ) {
 							continue;
 						}
 
@@ -506,7 +506,7 @@ class BatchProductHelper implements Service {
 		// time), so it keeps a currency's entries flowing when WPML cannot convert for this product.
 		// The market stores a single rate, so it can only describe one non-store currency: with
 		// several, applying it to all of them would mislabel prices, so those entries rely on WPML.
-		$market_exchange_rate = self::extract_exchange_rate( $market );
+		$market_exchange_rate = MarketService::get_exchange_rate( $market );
 		if ( $market_exchange_rate > 0 && self::count_non_store_currencies( $market ) > 1 ) {
 			do_action(
 				'woocommerce_gla_debug_message',
@@ -537,7 +537,7 @@ class BatchProductHelper implements Service {
 			$currency_override = get_woocommerce_currency() === $market_currency ? '' : $market_currency;
 
 			$validation = $this->validate_product(
-				$this->product_factory->create( $product, $market['country'], $mapping_rules, $market_feed_label, $product_language, $currency_override, $market_exchange_rate )
+				$this->create_adapted_product( $product, $market['country'], $mapping_rules, $market_feed_label, $product_language, $currency_override, $market_exchange_rate )
 			);
 			if ( $validation instanceof BatchInvalidProductEntry ) {
 				$this->mark_as_invalid( $validation );
@@ -553,9 +553,9 @@ class BatchProductHelper implements Service {
 
 			// Secondary market shipping is scoped to the market's own country.
 			$input = $this->generate_product_input( $product, $market['country'], $market_feed_label, [ $market['country'] ], $mapping_rules, $product_language, $currency_override, $market_exchange_rate );
-			$hash  = $this->product_input_hash( $input );
+			$hash  = $this->hash_entry_or_mark_invalid( $product, $input );
 
-			if ( $this->can_skip_unchanged_product( $product, $hash, $input->get_content_language(), $input->get_feed_label() ) ) {
+			if ( null === $hash || $this->can_skip_unchanged_product( $product, $hash, $input->get_content_language(), $input->get_feed_label() ) ) {
 				continue;
 			}
 
@@ -573,6 +573,9 @@ class BatchProductHelper implements Service {
 	/**
 	 * Build the Merchant API ProductInput for a product and market.
 	 *
+	 * The input is built with WPML switched to the product's language, so its link and
+	 * category names are the product's own and not those of a translation.
+	 *
 	 * @param WC_Product $product
 	 * @param string     $target_country     Country used for shipping and tax rules.
 	 * @param string     $feed_label         Feed label for the product input.
@@ -585,18 +588,48 @@ class BatchProductHelper implements Service {
 	 * @return ProductInput
 	 */
 	protected function generate_product_input( WC_Product $product, string $target_country, string $feed_label, array $shipping_countries, array $mapping_rules, string $language = '', string $currency_override = '', float $exchange_rate = 0.0 ): ProductInput {
-		$parent = $product instanceof WC_Product_Variation
-			? $this->product_helper->get_wc_product( $product->get_parent_id() )
-			: null;
+		return $this->wpml->run_in_language(
+			$language,
+			function () use ( $product, $target_country, $feed_label, $shipping_countries, $mapping_rules, $language, $currency_override, $exchange_rate ) {
+				$parent = $product instanceof WC_Product_Variation
+					? $this->product_helper->get_wc_product( $product->get_parent_id() )
+					: null;
 
-		$attributes = $this->attribute_manager->get_all_values( $product );
-		if ( null !== $parent ) {
-			$attributes = array_merge( $this->attribute_manager->get_all_values( $parent ), $attributes );
-		}
+				$attributes = $this->attribute_manager->get_all_values( $product );
+				if ( null !== $parent ) {
+					$attributes = array_merge( $this->attribute_manager->get_all_values( $parent ), $attributes );
+				}
 
-		$adapter = new WCProductInputAdapter( $product, $target_country, $parent, $shipping_countries, $attributes, $mapping_rules, $feed_label, $language, $currency_override, $this->wpml, $exchange_rate );
+				$adapter = new WCProductInputAdapter( $product, $target_country, $parent, $shipping_countries, $attributes, $mapping_rules, $feed_label, $language, $currency_override, $this->wpml, $exchange_rate );
 
-		return $adapter->get_product_input();
+				return $adapter->get_product_input();
+			}
+		);
+	}
+
+	/**
+	 * Create the adapted product a market copy is validated with.
+	 *
+	 * Like generate_product_input(), it builds the product in its own WPML language: in
+	 * another language WPML answers with the translation's link and category names.
+	 *
+	 * @param WC_Product  $product
+	 * @param string      $target_country    Country used for shipping and tax rules.
+	 * @param array       $mapping_rules     Attribute mapping rules to apply.
+	 * @param string      $feed_label        Feed label for the product.
+	 * @param string      $language          The product's WPML language code, or an empty string.
+	 * @param string|null $currency_override Optional ISO 4217 currency code overriding the store currency.
+	 * @param float       $exchange_rate     Fixed market exchange rate used to convert prices when WPML conversion is unavailable; 0.0 when unset.
+	 *
+	 * @return WCProductAdapter
+	 */
+	private function create_adapted_product( WC_Product $product, string $target_country, array $mapping_rules, string $feed_label, string $language, ?string $currency_override = null, float $exchange_rate = 0.0 ): WCProductAdapter {
+		return $this->wpml->run_in_language(
+			$language,
+			function () use ( $product, $target_country, $mapping_rules, $feed_label, $language, $currency_override, $exchange_rate ) {
+				return $this->product_factory->create( $product, $target_country, $mapping_rules, $feed_label, $language, $currency_override, $exchange_rate );
+			}
+		);
 	}
 
 	/**
@@ -680,19 +713,6 @@ class BatchProductHelper implements Service {
 	}
 
 	/**
-	 * Extracts a market's fixed exchange rate from its config.
-	 *
-	 * @param array $market A market config array as returned by MarketService.
-	 *
-	 * @return float The rate, or 0.0 when none is configured.
-	 */
-	private static function extract_exchange_rate( array $market ): float {
-		return isset( $market['exchange_rate'] ) && is_numeric( $market['exchange_rate'] )
-			? (float) $market['exchange_rate']
-			: 0.0;
-	}
-
-	/**
 	 * @param WCProductAdapter $product
 	 *
 	 * @return BatchInvalidProductEntry|true
@@ -726,8 +746,7 @@ class BatchProductHelper implements Service {
 	 * @param ProductInput $input
 	 *
 	 * @return string
-	 * @throws MerchantApiException When resolving the entry's data source fails; callers
-	 *                              generating entries catch this per product.
+	 * @throws MerchantApiException When resolving the entry's data source fails.
 	 */
 	protected function product_input_hash( ProductInput $input ): string {
 		$data_source = $this->data_sources->ensure_data_source_for(
@@ -736,6 +755,36 @@ class BatchProductHelper implements Service {
 		);
 
 		return md5( $data_source . (string) wp_json_encode( $input->to_array() ) );
+	}
+
+	/**
+	 * Hash an entry, or mark the product invalid when Google rejects the entry's data source,
+	 * so only that feed is skipped and the product's other entries still sync.
+	 *
+	 * @param WC_Product   $product
+	 * @param ProductInput $input
+	 *
+	 * @return string|null The entry's hash, or null when its data source was rejected.
+	 * @throws MerchantApiException When resolving the data source fails with a 429 or 5xx, so the whole product waits for the next sync.
+	 */
+	protected function hash_entry_or_mark_invalid( WC_Product $product, ProductInput $input ): ?string {
+		try {
+			return $this->product_input_hash( $input );
+		} catch ( MerchantApiException $exception ) {
+			if ( $exception->is_retryable() ) {
+				throw $exception;
+			}
+
+			$this->mark_as_invalid( new BatchInvalidProductEntry( $product->get_id(), null, [ 'invalid' => sprintf( '%s: %s', $input->get_feed_label(), $exception->getMessage() ) ] ) );
+
+			do_action(
+				'woocommerce_gla_debug_message',
+				sprintf( 'Skipping the %s entry for product (ID: %s) because its data source was rejected: %s', $input->get_feed_label(), $product->get_id(), $exception->getMessage() ),
+				__METHOD__
+			);
+
+			return null;
+		}
 	}
 
 	/**

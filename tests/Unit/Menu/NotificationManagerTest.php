@@ -11,6 +11,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
+use ReflectionProperty;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -108,14 +109,14 @@ class NotificationManagerTest extends UnitTest {
 		];
 		$submenu = [ // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			Dashboard::MARKETING_MENU_SLUG => [
-				[ 'Google for WooCommerce', 'manage_woocommerce', Dashboard::PATH ],
+				[ 'Google', 'manage_woocommerce', Dashboard::PATH ],
 			],
 		];
 
 		$this->notification_manager->display_aggregated_notification_pill();
 
 		$this->assertEquals( 'Marketing', $menu[0][0] );
-		$this->assertEquals( 'Google for WooCommerce', $submenu[ Dashboard::MARKETING_MENU_SLUG ][0][0] );
+		$this->assertEquals( 'Google', $submenu[ Dashboard::MARKETING_MENU_SLUG ][0][0] );
 	}
 
 	public function test_badge_moved_to_overview_when_on_marketing_child_page() {
@@ -149,14 +150,14 @@ class NotificationManagerTest extends UnitTest {
 		$submenu = [ // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			Dashboard::MARKETING_MENU_SLUG => [
 				[ 'Overview', 'manage_woocommerce', 'admin.php?page=wc-admin&path=' . Dashboard::MARKETING_OVERVIEW_PATH ],
-				[ 'Google for WooCommerce', 'manage_woocommerce', Dashboard::PATH ],
+				[ 'Google', 'manage_woocommerce', Dashboard::PATH ],
 			],
 		];
 
 		$this->notification_manager->display_aggregated_notification_pill();
 
 		$this->assertStringContainsString( 'update-plugins', $submenu[ Dashboard::MARKETING_MENU_SLUG ][0][0] );
-		$this->assertEquals( 'Google for WooCommerce', $submenu[ Dashboard::MARKETING_MENU_SLUG ][1][0] );
+		$this->assertEquals( 'Google', $submenu[ Dashboard::MARKETING_MENU_SLUG ][1][0] );
 	}
 
 	public function test_register_only_wires_notifications_count_into_aggregation_filter() {
@@ -201,6 +202,57 @@ class NotificationManagerTest extends UnitTest {
 
 		set_current_screen( 'dashboard' );
 		do_action( 'admin_enqueue_scripts' );
+	}
+
+	public function test_passes_own_notifications_count_to_badge_script() {
+		$this->notification_service->method( 'get_notifications' )
+			->willReturn(
+				[
+					[
+						'id'           => 'notification-a',
+						'triggered_at' => 1,
+					],
+					[
+						'id'           => 'notification-b',
+						'triggered_at' => 2,
+					],
+				]
+			);
+
+		$registered_asset = null;
+		$this->assets_handler->expects( $this->once() )
+			->method( 'register' )
+			->with(
+				$this->callback(
+					function ( $asset ) use ( &$registered_asset ) {
+						$registered_asset = $asset;
+						return true;
+					}
+				)
+			);
+
+		$this->notification_manager->register();
+
+		// Another contributor to the badge, which must not be included in this plugin's own count.
+		$add_other_notifications = function ( int $count ): int {
+			return $count + 3;
+		};
+		add_filter( 'google_for_woocommerce_admin_menu_notification_count', $add_other_notifications, 20 );
+
+		global $menu;
+		$menu = []; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$this->notification_manager->display_aggregated_notification_pill();
+
+		remove_filter( 'google_for_woocommerce_admin_menu_notification_count', $add_other_notifications, 20 );
+
+		$inline_scripts = new ReflectionProperty( $registered_asset, 'inline_scripts' );
+		$inline_scripts->setAccessible( true );
+
+		$this->assertEquals(
+			[ 'glaNotificationManagerData' => [ 'notificationsCount' => 2 ] ],
+			$inline_scripts->getValue( $registered_asset )
+		);
 	}
 
 	public function test_does_not_enqueue_assets_outside_wc_admin() {

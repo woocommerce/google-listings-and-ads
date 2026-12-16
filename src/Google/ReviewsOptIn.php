@@ -16,6 +16,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
 use DateTimeImmutable;
+use Throwable;
 use WC_Order;
 
 defined( 'ABSPATH' ) || exit;
@@ -170,14 +171,14 @@ class ReviewsOptIn implements Service, Registerable, OptionsAwareInterface {
 	/**
 	 * Resolve and validate the order for the current order-confirmation page view.
 	 *
-	 * Mirrors the order-key verification WooCommerce itself performs for both the classic
-	 * thank-you template and the block-based Order Confirmation block, since injecting via
-	 * wp_body_open runs before either of those has had a chance to do it for this request.
+	 * Based on WooCommerce's order-received page checks for the order ID, order key and customer,
+	 * but stricter. See can_current_user_view_order() for the customer check.
 	 *
 	 * @return WC_Order|null
 	 */
 	protected function get_verified_order(): ?WC_Order {
-		$order_id = absint( $this->wp->get_query_vars( 'order-received' ) );
+		/** This filter is documented in WooCommerce's WC_Shortcode_Checkout::order_received(). */
+		$order_id = absint( apply_filters( 'woocommerce_thankyou_order_id', absint( $this->wp->get_query_vars( 'order-received' ) ) ) );
 		if ( ! $order_id ) {
 			return null;
 		}
@@ -187,13 +188,58 @@ class ReviewsOptIn implements Service, Registerable, OptionsAwareInterface {
 			return null;
 		}
 
+		// Check the key as given in the URL and after the `woocommerce_thankyou_order_key` filter.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$key = isset( $_GET['key'] ) ? wc_clean( wp_unslash( $_GET['key'] ) ) : '';
-		if ( ! $key || ! $order->key_is_valid( $key ) ) {
+		$url_key = isset( $_GET['key'] ) && is_string( $_GET['key'] ) ? wc_clean( wp_unslash( $_GET['key'] ) ) : '';
+		if ( '' === $url_key || ! $order->key_is_valid( $url_key ) ) {
+			return null;
+		}
+
+		/** This filter is documented in WooCommerce's WC_Shortcode_Checkout::order_received(). */
+		$filtered_key = apply_filters( 'woocommerce_thankyou_order_key', $url_key );
+		if ( ! is_string( $filtered_key ) || ! $order->key_is_valid( $filtered_key ) ) {
+			return null;
+		}
+
+		if ( ! $this->can_current_user_view_order( $order ) ) {
 			return null;
 		}
 
 		return $order;
+	}
+
+	/**
+	 * Whether the current visitor is the order's customer. Based on WooCommerce's order-received
+	 * rules, but stricter: the current user must match the order's customer (so guest orders need a
+	 * logged-out visitor), the `woocommerce_order_received_verify_known_shoppers` filter is not
+	 * consulted, and guest orders must pass WooCommerce's order email verification check without a
+	 * supplied email address.
+	 *
+	 * @param WC_Order $order
+	 *
+	 * @return bool
+	 */
+	protected function can_current_user_view_order( WC_Order $order ): bool {
+		if ( $order->get_customer_id() !== get_current_user_id() ) {
+			return false;
+		}
+
+		if ( $order->get_customer_id() ) {
+			return true;
+		}
+
+		// WooCommerce internal class, so guard against it changing.
+		$users_class = 'Automattic\\WooCommerce\\Internal\\Utilities\\Users';
+		if ( ! class_exists( $users_class ) || ! method_exists( $users_class, 'should_user_verify_order_email' ) ) {
+			return false;
+		}
+
+		try {
+			return ! $users_class::should_user_verify_order_email( $order->get_id(), null, 'order-received' );
+		} catch ( Throwable $e ) {
+			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
+			return false;
+		}
 	}
 
 	/**
@@ -228,7 +274,7 @@ class ReviewsOptIn implements Service, Registerable, OptionsAwareInterface {
 		 *
 		 * The opt-in falls back to the calculated date when the filter returns an invalid date.
 		 *
-		 * @since n.e.x.t
+		 * @since 3.11.0
 		 *
 		 * @param string   $delivery_date    Estimated delivery date in YYYY-MM-DD format.
 		 * @param WC_Order $order            The order that receives the opt-in.

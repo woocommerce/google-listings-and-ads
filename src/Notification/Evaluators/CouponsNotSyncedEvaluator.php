@@ -13,6 +13,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\CachedNotificationE
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\InvalidatableNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationPriorities;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\SyncStatus;
 use WC_Coupon;
 
@@ -21,9 +22,9 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Class CouponsNotSyncedEvaluator
  *
- * Fires when the merchant has at least one supported WooCommerce coupon but has
- * not synced any coupons to Google, and the target market supports coupon channel
- * visibility.
+ * Fires when Merchant Center is connected, the merchant has at least one
+ * supported WooCommerce coupon but has not synced any coupons to Google, and the
+ * target market supports coupon channel visibility.
  *
  * Only coupons that can actually be synced are considered (see
  * CouponSyncer::is_coupon_supported() — excludes virtual, email-restricted, and
@@ -86,6 +87,11 @@ class CouponsNotSyncedEvaluator implements CachedNotificationEvaluatorInterface,
 	 * @return bool
 	 */
 	protected function evaluate_condition(): bool {
+		// Coupons sync through Merchant Center, so there is nothing to nudge without it.
+		if ( ! $this->merchant_center->is_connected() ) {
+			return false;
+		}
+
 		// Coupons can only be synced when the target market supports coupon channel
 		// visibility. Bail early for unsupported markets so we never nudge merchants
 		// to sync coupons that Google would reject.
@@ -124,7 +130,8 @@ class CouponsNotSyncedEvaluator implements CachedNotificationEvaluatorInterface,
 	/**
 	 * The set of unsynced coupons changes both when a coupon is created or edited (a new
 	 * supported coupon can make the notification appear) and when one is synced to Google
-	 * (which can make it disappear), so all three transitions must bust the cache.
+	 * (which can make it disappear), so all three transitions must bust the cache. Completing
+	 * the Merchant Center setup can make it appear too.
 	 *
 	 * @return string[]
 	 */
@@ -133,6 +140,7 @@ class CouponsNotSyncedEvaluator implements CachedNotificationEvaluatorInterface,
 			'woocommerce_new_coupon',
 			'woocommerce_update_coupon',
 			'woocommerce_gla_updated_coupon',
+			'woocommerce_gla_options_updated_' . OptionsInterface::MC_SETUP_COMPLETED_AT,
 		];
 	}
 
@@ -140,32 +148,50 @@ class CouponsNotSyncedEvaluator implements CachedNotificationEvaluatorInterface,
 	 * Whether the merchant has at least one coupon that is supported for syncing.
 	 *
 	 * Pages through published coupons and returns true as soon as a supported one
-	 * is found (see CouponSyncer::is_coupon_supported()).
+	 * is found (see CouponSyncer::is_coupon_supported()). The number of pages is
+	 * computed up front so the loop is always bounded — pagination uses a stable
+	 * ID ordering so pages never overlap or skip candidates.
 	 *
 	 * @return bool
 	 */
 	protected function has_supported_coupon(): bool {
-		$page = 1;
+		$total_pages = $this->get_coupon_page_count();
 
-		while ( true ) {
+		for ( $page = 1; $page <= $total_pages; $page++ ) {
 			$coupon_post_ids = $this->get_coupon_post_ids( $page );
-
-			if ( empty( $coupon_post_ids ) ) {
-				return false;
-			}
 
 			foreach ( $coupon_post_ids as $post_id ) {
 				if ( CouponSyncer::is_coupon_supported( $this->create_coupon( $post_id ) ) ) {
 					return true;
 				}
 			}
-
-			++$page;
 		}
+
+		return false;
+	}
+
+	/**
+	 * Number of pages of published coupons to scan.
+	 *
+	 * The count comes from wp_count_posts(), which reads cached post counts. If the
+	 * cache lags the database, the last partial page may be undercounted and a
+	 * supported coupon on it missed; the result self-heals once the count cache is
+	 * refreshed and the evaluator cache is invalidated (see get_invalidation_hooks()).
+	 *
+	 * @return int
+	 */
+	protected function get_coupon_page_count(): int {
+		$counts = wp_count_posts( 'shop_coupon' );
+		$total  = isset( $counts->publish ) ? (int) $counts->publish : 0;
+
+		return (int) ceil( $total / self::COUPONS_PER_PAGE );
 	}
 
 	/**
 	 * Get a page of published coupon post IDs.
+	 *
+	 * Ordered by ID ascending so pagination is deterministic: pages return the
+	 * same IDs in the same order on every query, with no overlaps or gaps.
 	 *
 	 * @param int $page Page number for paginated queries.
 	 *
@@ -178,6 +204,8 @@ class CouponsNotSyncedEvaluator implements CachedNotificationEvaluatorInterface,
 				'post_status'    => 'publish',
 				'posts_per_page' => self::COUPONS_PER_PAGE,
 				'paged'          => $page,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
 				'fields'         => 'ids',
 			]
 		);
