@@ -32,6 +32,9 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	/** @var ProductRepository  */
 	public ProductRepository $product_repository;
 
+	/** @var int The number of products whose MPN couldn't be saved in the current run. */
+	private int $failed_count = 0;
+
 	/**
 	 * Constructor
 	 *
@@ -66,6 +69,8 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 			return;
 		}
 
+		$this->failed_count = 0;
+
 		$batch_size   = $this->get_batch_size();
 		$num_products = $this->get_total_products_count();
 		WP_CLI::log( sprintf( 'Starting MPN migration for %s products in the store.', $num_products ) );
@@ -90,7 +95,12 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 		$progress->finish();
 		$total_time = microtime( true ) - $start_time;
 
-		$this->options()->update( OptionsInterface::MPN_MIGRATION_STATUS, MigrateMPN::MPN_MIGRATION_COMPLETED );
+		// Keep the status while a background migration still has batches to run, so its notice stays,
+		// and after a failed save, so the migration is still offered for the MPNs that weren't copied.
+		$status = $this->options()->get( OptionsInterface::MPN_MIGRATION_STATUS );
+		if ( 0 === $this->failed_count && MigrateMPN::MPN_MIGRATION_STARTED !== $status ) {
+			$this->options()->update( OptionsInterface::MPN_MIGRATION_STATUS, MigrateMPN::MPN_MIGRATION_COMPLETED );
+		}
 
 		// Issue a warning if nothing is migrated.
 		if ( ! $processed ) {
@@ -218,6 +228,7 @@ class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	 * @return void
 	 */
 	protected function report_mpn_not_saved( string $message ): void {
+		++$this->failed_count;
 		$this->error( $message );
 	}
 
