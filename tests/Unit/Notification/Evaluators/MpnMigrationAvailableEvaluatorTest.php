@@ -177,6 +177,14 @@ class MpnMigrationAvailableEvaluatorTest extends UnitTest {
 		$this->assertTrue( $this->shows( $this->evaluator ) );
 	}
 
+	public function test_should_not_show_when_the_only_mpn_is_whitespace() {
+		$this->skip_without_core_mpn();
+		// The migration trims the value and skips it, so it has nothing to copy.
+		$this->create_product_with_g4w_mpn( '   ' );
+
+		$this->assertFalse( $this->shows( $this->evaluator ) );
+	}
+
 	public function test_should_not_show_when_only_a_trashed_product_has_an_mpn() {
 		$this->skip_without_core_mpn();
 		$product = WC_Helper_Product::create_simple_product();

@@ -256,7 +256,7 @@ class MpnMigrationAvailableEvaluator implements CachedNotificationEvaluatorInter
 		$found               = $this->wpdb->get_var(
 			$this->wpdb->prepare(
 				"SELECT 1 FROM %i AS pm INNER JOIN %i AS p ON p.ID = pm.post_id
-				WHERE pm.meta_key = %s AND pm.meta_value <> '' {$mpn_source_clause}
+				WHERE pm.meta_key = %s AND TRIM( pm.meta_value ) <> '' {$mpn_source_clause}
 				AND p.post_type IN ( 'product', 'product_variation' ) AND p.post_status IN ( {$status_placeholders} )
 				LIMIT 1",
 				...array_merge( $args, $statuses )
