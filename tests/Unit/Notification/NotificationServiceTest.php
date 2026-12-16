@@ -577,6 +577,38 @@ class NotificationServiceTest extends UnitTest {
 		$this->assertSame( [], $this->service->get_notifications() );
 	}
 
+	public function test_dismissed_evaluator_is_not_checked_when_it_hides_nothing() {
+		$dismissed = $this->create_unchecked_evaluator( 'notification-a', 10 );
+
+		$this->set_evaluators(
+			[
+				$dismissed,
+				$this->create_mocked_evaluator( 'notification-b', 20, true ),
+			]
+		);
+
+		$this->service->dismiss( 'notification-a' );
+
+		$ids = wp_list_pluck( $this->service->get_notifications(), 'id' );
+
+		$this->assertEquals( [ 'notification-b' ], $ids );
+	}
+
+	public function test_dismissed_suppressing_evaluator_is_not_checked_when_the_hidden_notification_would_not_show() {
+		$dismissed = $this->create_unchecked_evaluator( 'notification-a', 10 );
+
+		$this->set_evaluators(
+			[
+				$dismissed,
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, false, [ 'notification-a' ] ),
+			]
+		);
+
+		$this->service->dismiss( 'notification-a' );
+
+		$this->assertSame( [], $this->service->get_notifications() );
+	}
+
 	public function test_suppressed_notification_is_hidden_by_a_later_notification() {
 		$this->set_evaluators(
 			[
@@ -808,6 +840,24 @@ class NotificationServiceTest extends UnitTest {
 		$evaluator->method( 'should_show' )->willReturn( $should_show );
 		$evaluator->method( 'get_snooze_duration' )->willReturn( null );
 		$evaluator->method( 'get_suppressed_by' )->willReturn( $suppressed_by );
+
+		return $evaluator;
+	}
+
+	/**
+	 * Create a mocked notification evaluator whose condition must never be checked.
+	 *
+	 * @param string $id       The notification ID.
+	 * @param int    $priority The notification priority.
+	 *
+	 * @return MockObject|NotificationEvaluatorInterface
+	 */
+	private function create_unchecked_evaluator( string $id, int $priority ): MockObject {
+		$evaluator = $this->createMock( NotificationEvaluatorInterface::class );
+		$evaluator->method( 'get_id' )->willReturn( $id );
+		$evaluator->method( 'get_priority' )->willReturn( $priority );
+		$evaluator->method( 'get_snooze_duration' )->willReturn( HOUR_IN_SECONDS );
+		$evaluator->expects( $this->never() )->method( 'should_show' );
 
 		return $evaluator;
 	}

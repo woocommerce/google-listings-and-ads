@@ -114,45 +114,48 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 			return [];
 		}
 
-		$evaluators         = $this->get_evaluators();
-		$suppressing_ids    = $this->get_suppressing_ids( $evaluators );
-		$user_state         = $this->get_user_state();
-		$site_state         = $this->get_site_state();
-		$user_state_changed = false;
-		$site_state_changed = false;
-		$needs_refresh      = false;
-		$conditions_met     = [];
-		$shown_evaluators   = [];
-		$notifications      = [];
+		$evaluators           = $this->get_evaluators();
+		$user_state           = $this->get_user_state();
+		$site_state           = $this->get_site_state();
+		$user_state_changed   = false;
+		$site_state_changed   = false;
+		$needs_refresh        = false;
+		$conditions_met       = [];
+		$dismissed_evaluators = [];
+		$shown_evaluators     = [];
+		$notifications        = [];
 
 		foreach ( $evaluators as $evaluator ) {
 			$id          = $evaluator->get_id();
 			$scope_state = $evaluator instanceof SiteScopedNotificationEvaluatorInterface ? $site_state : $user_state;
-			$dismissed   = $this->is_dismissed( $evaluator, $scope_state[ $id ] ?? [] );
 
-			// A dismissed notification still hides others, so check its condition when it hides one.
-			if ( $dismissed && ! isset( $suppressing_ids[ $id ] ) ) {
+			if ( $this->is_dismissed( $evaluator, $scope_state[ $id ] ?? [] ) ) {
+				$dismissed_evaluators[ $id ] = $evaluator;
 				continue;
 			}
 
-			if ( $evaluator instanceof CachedNotificationEvaluatorInterface && $evaluator->needs_refresh() ) {
+			if ( $this->is_stale( $evaluator ) ) {
 				$needs_refresh = true;
 			}
 
-			// A notification is optional, so failing to evaluate one must never break the admin page.
-			try {
-				$conditions_met[ $id ] = $evaluator->should_show();
-			} catch ( Throwable $e ) {
-				do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
-				$conditions_met[ $id ] = false;
-			}
+			$conditions_met[ $id ] = $this->is_condition_met( $evaluator );
 
-			if ( ! $dismissed && $conditions_met[ $id ] ) {
+			if ( $conditions_met[ $id ] ) {
 				$shown_evaluators[] = $evaluator;
 			}
 		}
 
 		foreach ( $shown_evaluators as $evaluator ) {
+			// A dismissed notification still hides others. Check its condition only when it would hide
+			// this one, since checking a condition can be slow.
+			foreach ( $this->get_unchecked_suppressors( $evaluator, $dismissed_evaluators, $conditions_met ) as $suppressing_id => $suppressor ) {
+				if ( $this->is_stale( $suppressor ) ) {
+					$needs_refresh = true;
+				}
+
+				$conditions_met[ $suppressing_id ] = $this->is_condition_met( $suppressor );
+			}
+
 			if ( $this->is_suppressed( $evaluator, $conditions_met ) ) {
 				continue;
 			}
@@ -425,22 +428,51 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	}
 
 	/**
-	 * Get the IDs of the notifications that hide at least one other notification.
+	 * Whether the notification's condition is met.
 	 *
-	 * @param NotificationEvaluatorInterface[] $evaluators The registered evaluators.
+	 * A notification is optional, so failing to evaluate one must never break the admin page.
 	 *
-	 * @return array<string, true> The IDs, as keys.
+	 * @param NotificationEvaluatorInterface $evaluator The notification evaluator.
+	 *
+	 * @return bool
 	 */
-	private function get_suppressing_ids( array $evaluators ): array {
-		$ids = [];
+	private function is_condition_met( NotificationEvaluatorInterface $evaluator ): bool {
+		try {
+			return $evaluator->should_show();
+		} catch ( Throwable $e ) {
+			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
+			return false;
+		}
+	}
 
-		foreach ( $evaluators as $evaluator ) {
-			if ( $evaluator instanceof SuppressibleNotificationEvaluatorInterface ) {
-				$ids += array_fill_keys( $evaluator->get_suppressed_by(), true );
-			}
+	/**
+	 * Whether the evaluator's stored result is missing or stale.
+	 *
+	 * @param NotificationEvaluatorInterface $evaluator The notification evaluator.
+	 *
+	 * @return bool
+	 */
+	private function is_stale( NotificationEvaluatorInterface $evaluator ): bool {
+		return $evaluator instanceof CachedNotificationEvaluatorInterface && $evaluator->needs_refresh();
+	}
+
+	/**
+	 * Get the dismissed evaluators that hide the notification and whose condition isn't checked yet.
+	 *
+	 * @param NotificationEvaluatorInterface   $evaluator            The notification evaluator.
+	 * @param NotificationEvaluatorInterface[] $dismissed_evaluators The dismissed evaluators, keyed by ID.
+	 * @param bool[]                           $conditions_met       Whether each checked notification's condition is met, keyed by ID.
+	 *
+	 * @return NotificationEvaluatorInterface[] The evaluators, keyed by ID.
+	 */
+	private function get_unchecked_suppressors( NotificationEvaluatorInterface $evaluator, array $dismissed_evaluators, array $conditions_met ): array {
+		if ( ! $evaluator instanceof SuppressibleNotificationEvaluatorInterface ) {
+			return [];
 		}
 
-		return $ids;
+		$suppressors = array_intersect_key( $dismissed_evaluators, array_flip( $evaluator->get_suppressed_by() ) );
+
+		return array_diff_key( $suppressors, $conditions_met );
 	}
 
 	/**
