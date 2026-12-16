@@ -60,6 +60,10 @@ class NotOnboardedEvaluatorTest extends UnitTest {
 		$this->assertEquals( NotificationSnoozeDurations::NOT_ONBOARDED, $this->evaluator->get_snooze_duration() );
 	}
 
+	public function test_get_suppressed_by() {
+		$this->assertEquals( [ 'abandoned-onboarding' ], $this->evaluator->get_suppressed_by() );
+	}
+
 	public function test_should_show_when_not_onboarded_and_wc_installed_over_90_days_ago() {
 		$this->onboarding_completed->method( 'is_onboarding_complete' )->willReturn( false );
 		$this->mock_wc_onboarding_profile( [ 'completed' => true ] );

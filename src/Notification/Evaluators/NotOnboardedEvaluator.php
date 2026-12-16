@@ -4,9 +4,9 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
-use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationPriorities;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SuppressibleNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OnboardingCompleted;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
@@ -25,7 +25,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators
  */
-class NotOnboardedEvaluator implements NotificationEvaluatorInterface, OptionsAwareInterface, WPAwareInterface, Service {
+class NotOnboardedEvaluator implements SuppressibleNotificationEvaluatorInterface, OptionsAwareInterface, WPAwareInterface, Service {
 
 	use OptionsAwareTrait;
 	use WPAwareTrait;
@@ -95,6 +95,20 @@ class NotOnboardedEvaluator implements NotificationEvaluatorInterface, OptionsAw
 	 */
 	public function get_snooze_duration(): ?int {
 		return NotificationSnoozeDurations::NOT_ONBOARDED;
+	}
+
+	/**
+	 * IDs of the notifications that hide this one while their condition is met.
+	 *
+	 * The abandoned onboarding notification only shows after the merchant connects Google, while
+	 * this notification's copy says Google is not connected.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return string[]
+	 */
+	public function get_suppressed_by(): array {
+		return [ 'abandoned-onboarding' ];
 	}
 
 	/**
