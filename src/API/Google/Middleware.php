@@ -153,8 +153,8 @@ class Middleware implements ContainerAwareInterface, OptionsAwareInterface {
 
 			$response = json_decode( $result->getBody()->getContents(), true );
 
-			if ( 200 === $result->getStatusCode() && isset( $response['id'] ) ) {
-				$id = absint( $response['id'] );
+			$id = absint( $response['id'] ?? 0 );
+			if ( 200 === $result->getStatusCode() && $id ) {
 				$this->container->get( Merchant::class )->update_merchant_id( $id );
 				return $id;
 			}
