@@ -104,6 +104,9 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	 * Cached evaluators report their stored result; when any of them is stale, one background
 	 * refresh is scheduled instead of evaluating it during this request.
 	 *
+	 * Leaves out a suppressible notification while the condition of a notification that hides it
+	 * is met. The left-out notification records no trigger time until it shows.
+	 *
 	 * @return array[] List of [ 'id' => string, 'triggered_at' => int ] entries.
 	 */
 	public function get_notifications(): array {
@@ -112,25 +115,23 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 		}
 
 		$evaluators         = $this->get_evaluators();
+		$suppressing_ids    = $this->get_suppressing_ids( $evaluators );
 		$user_state         = $this->get_user_state();
 		$site_state         = $this->get_site_state();
 		$user_state_changed = false;
 		$site_state_changed = false;
 		$needs_refresh      = false;
+		$conditions_met     = [];
+		$shown_evaluators   = [];
 		$notifications      = [];
 
 		foreach ( $evaluators as $evaluator ) {
 			$id          = $evaluator->get_id();
-			$site_scoped = $evaluator instanceof SiteScopedNotificationEvaluatorInterface;
+			$scope_state = $evaluator instanceof SiteScopedNotificationEvaluatorInterface ? $site_state : $user_state;
+			$dismissed   = $this->is_dismissed( $evaluator, $scope_state[ $id ] ?? [] );
 
-			if ( $site_scoped ) {
-				$state = &$site_state;
-			} else {
-				$state = &$user_state;
-			}
-
-			if ( $this->is_dismissed( $evaluator, $state[ $id ] ?? [] ) ) {
-				unset( $state );
+			// A dismissed notification still hides others, so check its condition when it hides one.
+			if ( $dismissed && ! isset( $suppressing_ids[ $id ] ) ) {
 				continue;
 			}
 
@@ -140,15 +141,29 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 
 			// A notification is optional, so failing to evaluate one must never break the admin page.
 			try {
-				$should_show = $evaluator->should_show();
+				$conditions_met[ $id ] = $evaluator->should_show();
 			} catch ( Throwable $e ) {
 				do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
-				$should_show = false;
+				$conditions_met[ $id ] = false;
 			}
 
-			if ( ! $should_show ) {
-				unset( $state );
+			if ( ! $dismissed && $conditions_met[ $id ] ) {
+				$shown_evaluators[] = $evaluator;
+			}
+		}
+
+		foreach ( $shown_evaluators as $evaluator ) {
+			if ( $this->is_suppressed( $evaluator, $conditions_met ) ) {
 				continue;
+			}
+
+			$id          = $evaluator->get_id();
+			$site_scoped = $evaluator instanceof SiteScopedNotificationEvaluatorInterface;
+
+			if ( $site_scoped ) {
+				$state = &$site_state;
+			} else {
+				$state = &$user_state;
 			}
 
 			// Record the trigger time the first time the condition is met, and never overwrite it.
@@ -407,6 +422,47 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 		);
 
 		return $evaluators;
+	}
+
+	/**
+	 * Get the IDs of the notifications that hide at least one other notification.
+	 *
+	 * @param NotificationEvaluatorInterface[] $evaluators The registered evaluators.
+	 *
+	 * @return array<string, true> The IDs, as keys.
+	 */
+	private function get_suppressing_ids( array $evaluators ): array {
+		$ids = [];
+
+		foreach ( $evaluators as $evaluator ) {
+			if ( $evaluator instanceof SuppressibleNotificationEvaluatorInterface ) {
+				$ids += array_fill_keys( $evaluator->get_suppressed_by(), true );
+			}
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Whether the notification is hidden by another notification whose condition is met.
+	 *
+	 * @param NotificationEvaluatorInterface $evaluator      The notification evaluator.
+	 * @param bool[]                         $conditions_met Whether each checked notification's condition is met, keyed by ID.
+	 *
+	 * @return bool
+	 */
+	private function is_suppressed( NotificationEvaluatorInterface $evaluator, array $conditions_met ): bool {
+		if ( ! $evaluator instanceof SuppressibleNotificationEvaluatorInterface ) {
+			return false;
+		}
+
+		foreach ( $evaluator->get_suppressed_by() as $id ) {
+			if ( ! empty( $conditions_met[ $id ] ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

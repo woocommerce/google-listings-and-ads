@@ -14,6 +14,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\ResettableNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SiteScopedNotificationEvaluatorInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SuppressibleNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\Options;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
@@ -524,6 +525,135 @@ class NotificationServiceTest extends UnitTest {
 		$this->assertSame( [], $this->service->get_notifications() );
 	}
 
+	public function test_suppressed_notification_is_hidden_while_suppressing_condition_is_met() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'notification-a', 10, true ),
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, true, [ 'notification-a' ] ),
+				$this->create_mocked_evaluator( 'notification-c', 30, true ),
+			]
+		);
+
+		$ids = wp_list_pluck( $this->service->get_notifications(), 'id' );
+
+		$this->assertEquals( [ 'notification-a', 'notification-c' ], $ids );
+	}
+
+	public function test_suppressed_notification_shows_when_suppressing_condition_is_not_met() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'notification-a', 10, false ),
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, true, [ 'notification-a' ] ),
+			]
+		);
+
+		$ids = wp_list_pluck( $this->service->get_notifications(), 'id' );
+
+		$this->assertEquals( [ 'notification-b' ], $ids );
+	}
+
+	public function test_suppressed_notification_shows_when_suppressing_id_is_not_registered() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_suppressible_evaluator( 'notification-a', 10, true, [ 'notification-unknown' ] ),
+			]
+		);
+
+		$ids = wp_list_pluck( $this->service->get_notifications(), 'id' );
+
+		$this->assertEquals( [ 'notification-a' ], $ids );
+	}
+
+	public function test_suppressed_notification_stays_hidden_while_suppressing_notification_is_dismissed() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'notification-a', 10, true, HOUR_IN_SECONDS ),
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, true, [ 'notification-a' ] ),
+			]
+		);
+
+		$this->service->dismiss( 'notification-a' );
+
+		$this->assertSame( [], $this->service->get_notifications() );
+	}
+
+	public function test_suppressed_notification_is_hidden_by_a_later_notification() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_suppressible_evaluator( 'notification-a', 10, true, [ 'notification-c' ] ),
+				$this->create_mocked_evaluator( 'notification-b', 20, true ),
+				$this->create_mocked_evaluator( 'notification-c', 30, true ),
+			]
+		);
+
+		$ids = wp_list_pluck( $this->service->get_notifications(), 'id' );
+
+		$this->assertEquals( [ 'notification-b', 'notification-c' ], $ids );
+	}
+
+	public function test_hidden_notification_still_hides_others() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'notification-a', 10, true ),
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, true, [ 'notification-a' ] ),
+				$this->create_mocked_suppressible_evaluator( 'notification-c', 30, true, [ 'notification-b' ] ),
+			]
+		);
+
+		$ids = wp_list_pluck( $this->service->get_notifications(), 'id' );
+
+		$this->assertEquals( [ 'notification-a' ], $ids );
+	}
+
+	public function test_suppressed_notification_records_no_trigger_time() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'notification-a', 10, true ),
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, true, [ 'notification-a' ] ),
+			]
+		);
+
+		$this->service->get_notifications();
+
+		$state = get_user_meta( get_current_user_id(), 'gla_notifications_state', true );
+
+		$this->assertArrayHasKey( 'notification-a', $state );
+		$this->assertArrayNotHasKey( 'notification-b', $state );
+	}
+
+	public function test_failing_suppressing_evaluator_does_not_hide_others() {
+		$failing = $this->createMock( NotificationEvaluatorInterface::class );
+		$failing->method( 'get_id' )->willReturn( 'notification-a' );
+		$failing->method( 'get_priority' )->willReturn( 10 );
+		$failing->method( 'should_show' )->willThrowException( new Exception( 'connection dropped' ) );
+
+		$this->set_evaluators(
+			[
+				$failing,
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, true, [ 'notification-a' ] ),
+			]
+		);
+
+		$ids = wp_list_pluck( $this->service->get_notifications(), 'id' );
+
+		$this->assertEquals( [ 'notification-b' ], $ids );
+	}
+
+	public function test_dismissed_stale_suppressing_evaluator_schedules_a_refresh() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_cached_evaluator( 'notification-a', 10, true, true ),
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, true, [ 'notification-a' ] ),
+			]
+		);
+
+		$this->service->dismiss( 'notification-a' );
+
+		$this->refresh_job->expects( $this->once() )->method( 'schedule' );
+
+		$this->assertSame( [], $this->service->get_notifications() );
+	}
+
 	public function test_refresh_stale_evaluators_refreshes_only_stale_cached_evaluators() {
 		$stale = $this->create_mocked_cached_evaluator( 'notification-a', 10, false, true );
 		$fresh = $this->create_mocked_cached_evaluator( 'notification-b', 20, false, false );
@@ -657,6 +787,27 @@ class NotificationServiceTest extends UnitTest {
 		$evaluator->method( 'get_priority' )->willReturn( $priority );
 		$evaluator->method( 'should_show' )->willReturn( $should_show );
 		$evaluator->method( 'get_snooze_duration' )->willReturn( $snooze );
+
+		return $evaluator;
+	}
+
+	/**
+	 * Create a mocked notification evaluator that other notifications can hide.
+	 *
+	 * @param string   $id            The notification ID.
+	 * @param int      $priority      The notification priority.
+	 * @param bool     $should_show   Whether the condition is met.
+	 * @param string[] $suppressed_by IDs of the notifications that hide this one.
+	 *
+	 * @return MockObject|SuppressibleNotificationEvaluatorInterface
+	 */
+	private function create_mocked_suppressible_evaluator( string $id, int $priority, bool $should_show, array $suppressed_by ): MockObject {
+		$evaluator = $this->createMock( SuppressibleNotificationEvaluatorInterface::class );
+		$evaluator->method( 'get_id' )->willReturn( $id );
+		$evaluator->method( 'get_priority' )->willReturn( $priority );
+		$evaluator->method( 'should_show' )->willReturn( $should_show );
+		$evaluator->method( 'get_snooze_duration' )->willReturn( null );
+		$evaluator->method( 'get_suppressed_by' )->willReturn( $suppressed_by );
 
 		return $evaluator;
 	}
