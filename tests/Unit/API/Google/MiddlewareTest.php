@@ -329,17 +329,22 @@ class MiddlewareTest extends UnitTest {
 	 */
 	public function unusable_site_title_provider(): array {
 		return [
-			'empty site title'      => [
+			'empty site title'          => [
 				function () {
 					update_option( 'blogname', '' );
 				},
 			],
-			'only angle brackets'   => [
+			'only angle brackets'       => [
 				function () {
 					update_option( 'blogname', '< >' );
 				},
 			],
-			'non-string site title' => [
+			'only a non-breaking space' => [
+				function () {
+					update_option( 'blogname', '&nbsp;' );
+				},
+			],
+			'non-string site title'     => [
 				function () {
 					add_filter( 'pre_option_blogname', '__return_empty_array' );
 				},

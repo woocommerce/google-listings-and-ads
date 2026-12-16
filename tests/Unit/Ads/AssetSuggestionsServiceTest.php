@@ -11,6 +11,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\DataTrai
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ArrayUtil;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\DimensionUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\SiteInfoUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AssetFieldType;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAssetGroupAsset;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -162,8 +163,8 @@ class AssetSuggestionsServiceTest extends UnitTest {
 		return array_merge(
 			[
 				AssetFieldType::HEADLINE      => [ 'Homepage' ],
-				AssetFieldType::LONG_HEADLINE => [ get_bloginfo( 'name' ) . ': Homepage' ],
-				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ 'Homepage', get_bloginfo( 'description' ) ] ),
+				AssetFieldType::LONG_HEADLINE => [ SiteInfoUtility::get_site_name() . ': Homepage' ],
+				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ 'Homepage', SiteInfoUtility::get_site_description() ] ),
 				'display_url_path'            => [],
 				'final_url'                   => get_bloginfo( 'url' ),
 			],
@@ -175,8 +176,8 @@ class AssetSuggestionsServiceTest extends UnitTest {
 		return array_merge(
 			[
 				AssetFieldType::HEADLINE      => [ $post->post_title ],
-				AssetFieldType::LONG_HEADLINE => [ get_bloginfo( 'name' ) . ': ' . $post->post_title ],
-				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ $post->post_excerpt, get_bloginfo( 'description' ) ] ),
+				AssetFieldType::LONG_HEADLINE => [ SiteInfoUtility::get_site_name() . ': ' . $post->post_title ],
+				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ $post->post_excerpt, SiteInfoUtility::get_site_description() ] ),
 				'display_url_path'            => [ $post->post_name ],
 				'final_url'                   => get_permalink( $post->ID ),
 			],
@@ -188,8 +189,8 @@ class AssetSuggestionsServiceTest extends UnitTest {
 		return array_merge(
 			[
 				AssetFieldType::HEADLINE      => [ $term->name ],
-				AssetFieldType::LONG_HEADLINE => [ get_bloginfo( 'name' ) . ': ' . $term->name ],
-				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ wp_strip_all_tags( $term->description ), get_bloginfo( 'description' ) ] ),
+				AssetFieldType::LONG_HEADLINE => [ SiteInfoUtility::get_site_name() . ': ' . $term->name ],
+				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ wp_strip_all_tags( $term->description ), SiteInfoUtility::get_site_description() ] ),
 				'display_url_path'            => [ $term->slug ],
 				'final_url'                   => get_term_link( $term->term_id ),
 			],
@@ -200,7 +201,7 @@ class AssetSuggestionsServiceTest extends UnitTest {
 	protected function get_suggestions_common_fields( $marketing_images ) {
 		return [
 			AssetFieldType::LOGO                     => ArrayUtil::remove_empty_values( [ wp_get_attachment_image_url( get_theme_mod( 'custom_logo' ) ) ] ),
-			AssetFieldType::BUSINESS_NAME            => get_bloginfo( 'name' ),
+			AssetFieldType::BUSINESS_NAME            => SiteInfoUtility::get_site_name(),
 			AssetFieldType::SQUARE_MARKETING_IMAGE   => $marketing_images[ self::SQUARE_MARKETING_IMAGE_KEY ] ?? [],
 			AssetFieldType::MARKETING_IMAGE          => $marketing_images[ self::MARKETING_IMAGE_KEY ] ?? [],
 			AssetFieldType::PORTRAIT_MARKETING_IMAGE => $marketing_images[ self::PORTRAIT_MARKETING_IMAGE_KEY ] ?? [],
