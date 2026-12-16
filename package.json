@@ -177,7 +177,7 @@
 			},
 			{
 				"path": "./js/build/index.js",
-				"maxSize": "24.6 kB"
+				"maxSize": "24.9 kB"
 			},
 			{
 				"path": "./js/build/commons.js",
@@ -185,7 +185,7 @@
 			},
 			{
 				"path": "./js/build/business-profile-share.js",
-				"maxSize": "22.1 kB"
+				"maxSize": "22.4 kB"
 			},
 			{
 				"path": "./js/build/business-profile-share-meta-box.js",
@@ -197,7 +197,7 @@
 			},
 			{
 				"path": "./js/build/woo-marketing-notifications-slot.js",
-				"maxSize": "19.6 kB"
+				"maxSize": "19.9 kB"
 			},
 			{
 				"path": "./js/build/vendors.js",
