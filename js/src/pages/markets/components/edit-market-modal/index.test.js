@@ -150,4 +150,37 @@ describe( 'EditMarketModal', () => {
 
 		expect( onCancel ).toHaveBeenCalledTimes( 1 );
 	} );
+
+	test( 'disables Save while no value differs from what was loaded', () => {
+		render(
+			<EditMarketModal market={ market } onRequestClose={ () => {} } />
+		);
+
+		expect( screen.getByRole( 'button', { name: 'Save' } ) ).toBeDisabled();
+	} );
+
+	test( 'enables Save and submits once a value has changed', async () => {
+		const { useAdaptiveFormContext } = jest.requireMock(
+			'~/components/adaptive-form'
+		);
+		const handleSubmit = jest.fn();
+		useAdaptiveFormContext.mockReturnValue( {
+			adapter: { isSaving: false, showValidation: jest.fn() },
+			isDirty: true,
+			isValidForm: true,
+			handleSubmit,
+		} );
+
+		const user = userEvent.setup();
+		render(
+			<EditMarketModal market={ market } onRequestClose={ () => {} } />
+		);
+
+		const saveButton = screen.getByRole( 'button', { name: 'Save' } );
+		expect( saveButton ).toBeEnabled();
+
+		await user.click( saveButton );
+
+		expect( handleSubmit ).toHaveBeenCalledTimes( 1 );
+	} );
 } );
