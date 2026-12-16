@@ -153,6 +153,11 @@ export const FOCUS_ACCOUNT_CARD_PARAM = 'focus-account-card';
  */
 export const MPN_MIGRATION_PARAM = 'mpn-migration';
 
+/**
+ * The `MPN_MIGRATION_PARAM` value that opens the MPN migration confirmation dialog.
+ */
+export const MPN_MIGRATION_CONFIRM = 'confirm';
+
 export const GOOGLE_SERVICE = {
 	TAG_MANAGER: 'tag-manager',
 	SEARCH_CONSOLE: 'search-console',

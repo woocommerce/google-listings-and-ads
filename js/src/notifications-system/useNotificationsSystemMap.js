@@ -21,6 +21,7 @@ import {
 	API_RESPONSE_CODES,
 	FOCUS_ACCOUNT_CARD_PARAM,
 	GOOGLE_SERVICE,
+	MPN_MIGRATION_CONFIRM,
 	MPN_MIGRATION_PARAM,
 	glaData,
 } from '~/constants';
@@ -204,7 +205,7 @@ const STATIC_MAP = {
 			{
 				id: 'start-mpn-migration',
 				href: getProductFeedUrl( {
-					[ MPN_MIGRATION_PARAM ]: 'confirm',
+					[ MPN_MIGRATION_PARAM ]: MPN_MIGRATION_CONFIRM,
 				} ),
 				children: __( 'Start migration', 'google-listings-and-ads' ),
 			},

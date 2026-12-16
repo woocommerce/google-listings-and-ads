@@ -151,7 +151,7 @@ class AttributesForm extends Form {
 				}
 
 				// When MPN uses the SelectWithTextInput field, copy the readonly/hidden attributes from the MPNInput field.
-				if ( $input->name === 'mpn' ) {
+				if ( 'mpn' === $input->name ) {
 					$mpn_input = new MPNInput();
 					$new_input->set_hidden( $mpn_input->is_hidden() );
 					$new_input->set_readonly( $mpn_input->is_readonly() );

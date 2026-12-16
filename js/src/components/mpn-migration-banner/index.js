@@ -10,14 +10,13 @@ import { getQuery } from '@woocommerce/navigation';
  * Internal dependencies
  */
 import { recordGlaEvent } from '~/utils/tracks';
-import { MPN_MIGRATION_PARAM } from '~/constants';
+import { MPN_MIGRATION_PARAM, MPN_MIGRATION_CONFIRM } from '~/constants';
 import useDispatchCoreNotices from '~/hooks/useDispatchCoreNotices';
 import useMPNMigrationStatus from '~/hooks/useMPNMigrationStatus';
 import {
 	MPN_MIGRATION_BANNER_CONTEXT,
 	MPN_MIGRATION_READY,
 	MPN_MIGRATION_STARTED,
-	MPN_MIGRATION_CONFIRM,
 } from './constants';
 import ConfirmMigrationModal, { closeModal } from './confirm-migration-modal';
 import MigrationStatusLink from './migration-status-link';
