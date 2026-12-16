@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationPriorit
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\RevenueOrdersTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SiteScopedNotificationEvaluatorInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SuppressibleNotificationEvaluatorInterface;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -20,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators
  */
-class PaidOrdersEvaluator implements CachedNotificationEvaluatorInterface, SiteScopedNotificationEvaluatorInterface, Service {
+class PaidOrdersEvaluator implements CachedNotificationEvaluatorInterface, SiteScopedNotificationEvaluatorInterface, SuppressibleNotificationEvaluatorInterface, Service {
 
 	use CachedNotificationEvaluatorTrait;
 	use RevenueOrdersTrait;
@@ -61,5 +62,19 @@ class PaidOrdersEvaluator implements CachedNotificationEvaluatorInterface, SiteS
 	 */
 	public function get_snooze_duration(): ?int {
 		return NotificationSnoozeDurations::PAID_ORDERS;
+	}
+
+	/**
+	 * IDs of the notifications that hide this one while their condition is met.
+	 *
+	 * A store whose sales are not growing almost always has 10 paid orders too, and both
+	 * notifications ask the merchant to set up Google Ads.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return string[]
+	 */
+	public function get_suppressed_by(): array {
+		return [ 'sales-not-growing' ];
 	}
 }
