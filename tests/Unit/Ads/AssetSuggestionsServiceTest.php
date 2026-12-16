@@ -834,7 +834,7 @@ class AssetSuggestionsServiceTest extends UnitTest {
 	}
 
 	public function test_non_string_tagline_is_left_out_of_suggested_descriptions() {
-		add_filter( 'pre_option_blogdescription', '__return_empty_array' );
+		add_filter( 'pre_option_blogdescription', fn() => [ 'x' ] );
 
 		$assets = $this->asset_suggestions->get_assets_suggestions( self::HOMEPAGE_KEY_ID, 'homepage' );
 

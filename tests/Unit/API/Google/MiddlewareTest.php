@@ -346,7 +346,7 @@ class MiddlewareTest extends UnitTest {
 			],
 			'non-string site title'     => [
 				function () {
-					add_filter( 'pre_option_blogname', '__return_empty_array' );
+					add_filter( 'pre_option_blogname', fn() => [ 'x' ] );
 				},
 			],
 		];

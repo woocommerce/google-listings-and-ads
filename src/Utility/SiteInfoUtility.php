@@ -41,9 +41,9 @@ class SiteInfoUtility {
 	 * @return string The plain text, or an empty string when the value isn't a string.
 	 */
 	private static function get_plain_text( string $show ): string {
-		// A filter on the option can return anything.
 		$value = get_bloginfo( $show );
 
+		// A filter on the option can return anything.
 		return is_string( $value ) ? html_entity_decode( $value, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) : '';
 	}
 }
