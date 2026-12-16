@@ -68,13 +68,15 @@ class PaidOrdersEvaluator implements CachedNotificationEvaluatorInterface, SiteS
 	 * IDs of the notifications that hide this one while their condition is met.
 	 *
 	 * A store whose sales are not growing almost always has 10 paid orders too, and both
-	 * notifications ask the merchant to set up Google Ads.
+	 * notifications ask the merchant to set up Google Ads. The campaign without sales notification
+	 * only shows when the merchant already runs a campaign, while this notification asks them to set
+	 * one up.
 	 *
 	 * @since x.x.x
 	 *
 	 * @return string[]
 	 */
 	public function get_suppressed_by(): array {
-		return [ 'sales-not-growing' ];
+		return [ 'sales-not-growing', 'campaign-no-sales' ];
 	}
 }

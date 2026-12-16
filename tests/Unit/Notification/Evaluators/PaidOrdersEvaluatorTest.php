@@ -48,7 +48,7 @@ class PaidOrdersEvaluatorTest extends UnitTest {
 	}
 
 	public function test_get_suppressed_by() {
-		$this->assertEquals( [ 'sales-not-growing' ], $this->evaluator->get_suppressed_by() );
+		$this->assertEquals( [ 'sales-not-growing', 'campaign-no-sales' ], $this->evaluator->get_suppressed_by() );
 	}
 
 	public function test_should_show_when_ten_or_more_revenue_orders() {
