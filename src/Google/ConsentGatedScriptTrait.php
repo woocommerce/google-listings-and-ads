@@ -61,6 +61,10 @@ trait ConsentGatedScriptTrait {
 	 * default first. A `false` reading is still acted on immediately — there's no correctness
 	 * risk in *not* loading yet, only in loading too eagerly.
 	 *
+	 * If a banner asks the WP Consent API to wait for a client-side consent type, the
+	 * provisional default is unsafe even after the grace period. Recheck consent when
+	 * the banner signals wp_consent_type_defined, including for returning shoppers.
+	 *
 	 * A stored marketing denial always blocks loading. When no consent type is declared,
 	 * wp_has_consent() returns true whatever the shopper chose, so the stored choice is read
 	 * as well, matching WP::has_consent() on the PHP side.
@@ -88,13 +92,16 @@ trait ConsentGatedScriptTrait {
 			'var gclLoaded=false;function gclLoad(){if(gclLoaded)return;gclLoaded=true;%1$s}' .
 			'function gclDenied(){return "function"===typeof consent_api_get_cookie&&!!window.consent_api&&' .
 			'"deny"===consent_api_get_cookie(window.consent_api.cookie_prefix+"_marketing");}' .
-			'function gclAllowed(){return wp_has_consent("marketing")&&!gclDenied();}' .
+			'function gclWaiting(){return window.waitfor_consent_hook&&"undefined"===typeof window.wp_consent_type;}' .
+			'function gclAllowed(explicitGrant){return !gclWaiting()&&!gclDenied()&&' .
+			'("function"===typeof wp_has_consent?wp_has_consent("marketing"):explicitGrant);}' .
 			'function gclEvaluate(){if("function"!==typeof wp_has_consent){return false;}' .
 			'if(gclAllowed()){setTimeout(function(){' .
 			'if(!gclLoaded&&gclAllowed()){gclLoad();}},%2$d);}return true;}' .
+			'document.addEventListener("wp_consent_type_defined",gclEvaluate);' .
 			'document.addEventListener("wp_listen_for_consent_change",function(e){' .
-			'if(e.detail&&"allow"===e.detail.marketing){gclLoad();}});' .
-			'if(!gclEvaluate()){if(%3$s){gclLoad();}' .
+			'if(e.detail&&"allow"===e.detail.marketing&&gclAllowed(true)){gclLoad();}});' .
+			'if(!gclEvaluate()&&!gclWaiting()){if(%3$s){gclLoad();}' .
 			'else if("complete"===document.readyState){setTimeout(gclEvaluate,%2$d);}' .
 			'else{window.addEventListener("load",gclEvaluate);}}}' .
 			'if("loading"===document.readyState){document.addEventListener("DOMContentLoaded",gclCheck);}else{gclCheck();}})();</script>',

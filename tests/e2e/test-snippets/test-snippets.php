@@ -53,6 +53,11 @@ add_filter(
 	}
 );
 
+// Simulate a banner that determines the shopper's region in the browser.
+if ( isset( $_GET['wait_for_consent_type'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	add_filter( 'wp_consent_api_waitfor_consent_hook', '__return_true' );
+}
+
 /*
  * Mimic the `WooCommerceBrands` class to test plugin integration in product editor.
  */

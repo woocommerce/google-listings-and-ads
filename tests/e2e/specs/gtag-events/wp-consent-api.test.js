@@ -216,6 +216,41 @@ test.describe( 'WP Consent API Integration', () => {
 		} );
 	} );
 
+	test( 'A site consent check can veto both a new and a stored marketing allowance', async ( {
+		page,
+	} ) => {
+		await page.addInitScript( () => {
+			document.addEventListener( 'DOMContentLoaded', () => {
+				const hasConsent = window.wp_has_consent;
+				window.wp_has_consent = ( category ) =>
+					category !== 'marketing' && hasConsent( category );
+			} );
+		} );
+		const getUpdates = () =>
+			page.evaluate( () =>
+				window.dataLayer
+					.filter(
+						( entry ) =>
+							entry[ 0 ] === 'consent' && entry[ 1 ] === 'update'
+					)
+					.map( ( entry ) => entry[ 2 ] )
+			);
+		const denied = {
+			ad_storage: 'denied',
+			ad_user_data: 'denied',
+			ad_personalization: 'denied',
+		};
+
+		await page.goto( 'shop?consent_type=optin' );
+		await page.evaluate( () =>
+			window.wp_set_consent( 'marketing', 'allow' )
+		);
+		expect( await getUpdates() ).toEqual( [ denied ] );
+
+		await page.reload();
+		expect( await getUpdates() ).toEqual( [ denied ] );
+	} );
+
 	test( 'A stored marketing allowance is sent on page load without a consent type', async ( {
 		page,
 	} ) => {

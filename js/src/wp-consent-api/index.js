@@ -3,6 +3,20 @@ const consentMap = {
 	marketing: [ 'ad_storage', 'ad_user_data', 'ad_personalization' ],
 };
 
+// With no consent type, wp_has_consent returns true even for a denial.
+// A stored or newly reported allowance must also pass the site's consent check.
+const getGoogleConsent = ( category, choice ) => {
+	if ( choice !== 'allow' ) {
+		return 'denied';
+	}
+
+	// An explicit change event can arrive before the API script loads.
+	return typeof window.wp_has_consent !== 'function' ||
+		window.wp_has_consent( category )
+		? 'granted'
+		: 'denied';
+};
+
 const setCurrentConsentState = () => {
 	if ( typeof window.wp_has_consent !== 'function' ) {
 		return;
@@ -18,9 +32,7 @@ const setCurrentConsentState = () => {
 			continue;
 		}
 
-		// Read the stored choice directly: without a consent type,
-		// wp_has_consent returns true even for a stored denial.
-		const consent = choice === 'allow' ? 'granted' : 'denied';
+		const consent = getGoogleConsent( category, choice );
 
 		types.forEach( ( type ) => {
 			consentState[ type ] = consent;
@@ -35,11 +47,11 @@ const setCurrentConsentState = () => {
 document.addEventListener( 'wp_listen_for_consent_change', ( event ) => {
 	const consentUpdate = {};
 
-	const types = consentMap[ Object.keys( event.detail )[ 0 ] ];
-	const state =
-		Object.values( event.detail )[ 0 ] === 'allow' ? 'granted' : 'denied';
+	const category = Object.keys( event.detail )[ 0 ];
+	const types = consentMap[ category ];
 
 	if ( types !== undefined ) {
+		const state = getGoogleConsent( category, event.detail[ category ] );
 		types.forEach( ( type ) => {
 			consentUpdate[ type ] = state;
 		} );

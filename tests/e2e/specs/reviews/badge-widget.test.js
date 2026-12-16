@@ -96,6 +96,38 @@ test.describe( 'Google Customer Reviews Badge Widget', () => {
 		await context.close();
 	} );
 
+	for ( const type of [ 'optin', 'optout' ] ) {
+		test( `should wait for a delayed ${ type } banner before loading the badge`, async ( {
+			page: shopPage,
+		} ) => {
+			const badgeScript = shopPage.locator( '#merchantWidgetScript' );
+			await shopPage.clock.install();
+			await shopPage.goto(
+				'shop?consent_type=none&wait_for_consent_type=1'
+			);
+
+			// A temporary default and a premature grant must both wait for the banner.
+			await shopPage.clock.runFor( 1000 );
+			await expect( badgeScript ).toHaveCount( 0 );
+			await dispatchMarketingConsentGranted( shopPage );
+			await expect( badgeScript ).toHaveCount( 0 );
+
+			await shopPage.evaluate( ( consentType ) => {
+				window.wp_consent_type = consentType;
+				document.dispatchEvent(
+					new CustomEvent( 'wp_consent_type_defined' )
+				);
+			}, type );
+			await shopPage.clock.runFor( 1000 );
+
+			if ( type === 'optin' ) {
+				await expect( badgeScript ).toHaveCount( 0 );
+				await grantMarketingConsent( shopPage );
+			}
+			await expect( badgeScript ).toHaveCount( 1 );
+		} );
+	}
+
 	test( 'should not fetch the badge widget script when marketing consent is denied and the consent API script is missing from the page', async () => {
 		await denyMarketingConsent( page );
 
