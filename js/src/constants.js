@@ -5,6 +5,9 @@ export const glaData = window.glaData;
 // product editing page by this extension.
 export const glaProductData = window.glaProductData;
 
+// Inline script data for the Google Business Profile post-sharing controls.
+export const glaBusinessProfileData = window.glaBusinessProfileData;
+
 export const FREE_LISTINGS_PROGRAM_ID = 0;
 
 // Products report related
@@ -147,6 +150,7 @@ export const FOCUS_ACCOUNT_CARD_PARAM = 'focus-account-card';
 export const GOOGLE_SERVICE = {
 	TAG_MANAGER: 'tag-manager',
 	SEARCH_CONSOLE: 'search-console',
+	BUSINESS_PROFILE: 'business-profile',
 };
 
 export const GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS = {
@@ -159,6 +163,11 @@ export const GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS = {
 	// A transient 5xx/network failure checking status; deliberately not persisted as a real
 	// state backend-side, so it can resolve on its own on the next check.
 	TRANSIENT_ERROR: 'transient-error',
+};
+
+export const GOOGLE_BUSINESS_PROFILE_ACCOUNT_STATUS = {
+	CONNECTED: 'connected',
+	DISCONNECTED: 'disconnected',
 };
 
 // Attribute Mapping

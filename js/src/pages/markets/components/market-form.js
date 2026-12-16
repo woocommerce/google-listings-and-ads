@@ -9,9 +9,9 @@ import { useCallback, useRef, useState } from '@wordpress/element';
  */
 import { glaData, SHIPPING_RATE_METHOD } from '~/constants';
 import { useAppDispatch } from '~/data';
-import { handleApiError } from '~/utils/handleError';
 import checkErrors from '../utils/checkErrors';
 import useSettings from '~/hooks/useSettings';
+import useBackgroundSettingsSync from '~/hooks/useBackgroundSettingsSync';
 import useAvailableLanguagesCurrencies from '~/hooks/useAvailableLanguagesCurrencies';
 import useDispatchCoreNotices from '~/hooks/useDispatchCoreNotices';
 import useCountryKeyNameMap from '~/hooks/useCountryKeyNameMap';
@@ -50,8 +50,9 @@ const MarketForm = ( {
 	const formRef = useRef();
 	const { settings } = useSettings();
 	const [ isSaving, setIsSaving ] = useState( false );
-	const { createMarket, updateMarket, syncSettings, invalidateResolution } =
+	const { createMarket, updateMarket, invalidateResolution } =
 		useAppDispatch();
+	const syncInBackground = useBackgroundSettingsSync();
 	const { createNotice } = useDispatchCoreNotices();
 	const countryNameMap = useCountryKeyNameMap();
 	const marketId = initialMarket?.id;
@@ -160,19 +161,14 @@ const MarketForm = ( {
 			// Always sync after a successful save: creating or updating a
 			// market changes shipping data on the server (target audience,
 			// adopted rate/time rows) even when the form itself saved no
-			// shipping rates or times.
-			try {
-				await syncSettings();
-			} catch ( error ) {
-				handleApiError(
-					error,
-					__(
-						'There was an error synchronizing settings to Google Merchant Center. Please try again.',
-						'google-listings-and-ads'
-					)
-				);
-				throw error;
-			}
+			// shipping rates or times. The sync calls Google and can take
+			// several seconds, so the modal closes without waiting for it.
+			syncInBackground(
+				__(
+					'There was an error synchronizing settings to Google Merchant Center.',
+					'google-listings-and-ads'
+				)
+			);
 
 			// Saving shipping above changes what the markets list reports for the
 			// affected countries, so the cached list is no longer trustworthy.
