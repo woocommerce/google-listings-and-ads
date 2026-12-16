@@ -17,6 +17,7 @@ import {
 } from './constants';
 import {
 	EU_POLITICAL_ADVERTISING_DECLARATION_REQUIRED_ERROR_CODE,
+	GOOGLE_ADS_ACCOUNT_STATUS,
 	GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS,
 } from '~/constants';
 import { handleApiError } from '~/utils/handleError';
@@ -533,6 +534,16 @@ export function* fetchGoogleAdsAccount() {
 			path: `${ API_NAMESPACE }/ads/connection`,
 		} );
 
+		if (
+			! Object.values( GOOGLE_ADS_ACCOUNT_STATUS ).includes(
+				response?.status
+			)
+		) {
+			throw new TypeError(
+				__( 'Unexpected server response.', 'google-listings-and-ads' )
+			);
+		}
+
 		const adsId = response.id || null;
 		yield hydratePrefetchedData( { adsId } );
 
@@ -665,12 +676,16 @@ export function* fetchExistingGoogleAdsAccounts() {
 			path: `${ API_NAMESPACE }/ads/accounts`,
 		} );
 
-		if ( Array.isArray( accounts ) ) {
-			return {
-				type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS_EXISTING,
-				accounts,
-			};
+		if ( ! Array.isArray( accounts ) ) {
+			throw new TypeError(
+				__( 'Unexpected server response.', 'google-listings-and-ads' )
+			);
 		}
+
+		return {
+			type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS_EXISTING,
+			accounts,
+		};
 	} catch ( error ) {
 		const loadedAccounts = yield controls.select(
 			STORE_KEY,

@@ -34,6 +34,9 @@ const useGoogleAdsAccount = () => {
 
 			const selector = select( STORE_KEY );
 			const acc = selector[ googleAdsAccountSelector ]();
+			const hasResolvedAccount = selector.hasFinishedResolution(
+				googleAdsAccountSelector
+			);
 			const isResolvingGoogleAdsAccount = selector.isResolving(
 				googleAdsAccountSelector
 			);
@@ -51,9 +54,8 @@ const useGoogleAdsAccount = () => {
 				googleAdsAccount: acc,
 				isResolving: isResolvingGoogleAdsAccount,
 				refetchGoogleAdsAccount,
-				hasFinishedResolution: selector.hasFinishedResolution(
-					googleAdsAccountSelector
-				),
+				hasFinishedResolution: hasResolvedAccount,
+				hasConnectionError: hasResolvedAccount && ! acc,
 				hasGoogleAdsConnection,
 			};
 		},

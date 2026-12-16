@@ -13,6 +13,7 @@ import useGoogleAccount from '~/hooks/useGoogleAccount';
 import useGoogleAdsAccount from '~/hooks/useGoogleAdsAccount';
 import ConnectedGoogleAdsAccountCard from './connected-google-ads-account-card';
 import NonConnected from './non-connected';
+import AdsAccountsError from './ads-accounts-error';
 import AuthorizeAds from './authorize-ads';
 import DisabledCard from './disabled-card';
 import useGoogleAdsAccountStatus from '~/hooks/useGoogleAdsAccountStatus';
@@ -27,6 +28,7 @@ export default function GoogleAdsAccountCard() {
 
 	const {
 		googleAdsAccount,
+		hasConnectionError,
 		hasFinishedResolution: hasResolvedGoogleAdsAccount,
 	} = useGoogleAdsAccount();
 
@@ -39,8 +41,7 @@ export default function GoogleAdsAccountCard() {
 	if (
 		! hasResolvedGoogleAccount ||
 		! hasResolvedGoogleAdsAccount ||
-		! hasResolvedAdsAccountStatus ||
-		googleAdsAccount === null // Catch errors retrieving accounts.
+		! hasResolvedAdsAccountStatus
 	) {
 		return <SpinnerCard />;
 	}
@@ -51,6 +52,10 @@ export default function GoogleAdsAccountCard() {
 
 	if ( ! scope.adsRequired ) {
 		return <AuthorizeAds additionalScopeEmail={ google.email } />;
+	}
+
+	if ( hasConnectionError ) {
+		return <AdsAccountsError retryAccounts={ false } retryConnection />;
 	}
 
 	if (

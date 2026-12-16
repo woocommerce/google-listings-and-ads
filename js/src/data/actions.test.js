@@ -4,6 +4,7 @@
 import {
 	createMarket,
 	fetchExistingGoogleAdsAccounts,
+	fetchGoogleAdsAccount,
 	fetchGoogleBusinessProfileAccount,
 	fetchGoogleBusinessProfileLocations,
 } from './actions';
@@ -81,6 +82,21 @@ describe( 'createMarket', () => {
 	} );
 } );
 
+describe( 'fetchGoogleAdsAccount', () => {
+	it( 'does not store an unknown connection status', () => {
+		const generator = fetchGoogleAdsAccount();
+		generator.next();
+		expect( generator.next( { status: 'unknown' } ) ).toEqual( {
+			done: true,
+			value: undefined,
+		} );
+		expect( handleApiError ).toHaveBeenCalledWith(
+			expect.any( Error ),
+			'There was an error loading Google Ads account info.'
+		);
+	} );
+} );
+
 describe( 'fetchExistingGoogleAdsAccounts', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
@@ -143,10 +159,15 @@ describe( 'fetchExistingGoogleAdsAccounts', () => {
 			const generator = fetchExistingGoogleAdsAccounts();
 			generator.next();
 
-			expect( generator.next( response ) ).toEqual( {
+			generator.next( response );
+			expect( generator.next( [] ) ).toEqual( {
 				done: true,
 				value: undefined,
 			} );
+			expect( handleApiError ).toHaveBeenCalledWith(
+				expect.any( Error ),
+				'There was an error getting your Google Ads accounts.'
+			);
 		}
 	);
 } );

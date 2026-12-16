@@ -101,6 +101,32 @@ describe( 'AdsAccountsError', () => {
 		expect( fetchExistingGoogleAdsAccounts ).toHaveBeenCalledTimes( 2 );
 	} );
 
+	it( 'retries both failed lookups and only reports success once both recover', async () => {
+		const user = userEvent.setup();
+		const fetchGoogleAdsAccount = jest
+			.fn()
+			.mockResolvedValueOnce( undefined )
+			.mockResolvedValueOnce( { account: { status: 'connected' } } );
+		useAppDispatch.mockReturnValue( {
+			fetchExistingGoogleAdsAccounts,
+			fetchGoogleAdsAccount,
+		} );
+		const { rerender } = render( <AdsAccountsError retryConnection /> );
+
+		await user.click( getRetryButton() );
+		await finishFetching( { accounts: [] } );
+		expect( fetchGoogleAdsAccount ).toHaveBeenCalledTimes( 1 );
+		expect( createNotice ).not.toHaveBeenCalled();
+
+		rerender(
+			<AdsAccountsError retryAccounts={ false } retryConnection />
+		);
+		await user.click( getRetryButton() );
+		expect( fetchGoogleAdsAccount ).toHaveBeenCalledTimes( 2 );
+		expect( fetchExistingGoogleAdsAccounts ).toHaveBeenCalledTimes( 1 );
+		expect( createNotice ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'announces the error only when a request has failed', async () => {
 		const user = userEvent.setup();
 		render( <AdsAccountsError /> );

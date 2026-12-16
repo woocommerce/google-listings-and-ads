@@ -1249,6 +1249,40 @@ test.describe( 'Set up accounts', () => {
 			} );
 		} );
 
+		test( 'retries both Ads lookups without creating an account when the connection recovers', async () => {
+			const once = setUpAccountsPage.withFulfillTimes( 1 );
+			const error = { message: 'Lookup failed' };
+			await once.fulfillRequest(
+				/\/wc\/gla\/ads\/connection\b/,
+				error,
+				500
+			);
+			await once.fulfillAdsAccounts( [], 200, [ 'GET' ] );
+			await once.fulfillAdsAccounts( error, 500, [ 'GET' ] );
+
+			const requests = [];
+			const trackAccounts = ( request ) => {
+				if ( /\/wc\/gla\/ads\/accounts\b/.test( request.url() ) ) {
+					requests.push( request.method() );
+				}
+			};
+			page.on( 'request', trackAccounts );
+			try {
+				await setUpAccountsPage.goto();
+				const retry = page.getByRole( 'button', { name: 'Try again' } );
+				await retry.click();
+				await expect( retry ).not.toBeVisible();
+				await expect(
+					setUpAccountsPage
+						.getGoogleAccountCard()
+						.getByText( 'Google Ads ID: 12345' )
+				).toBeVisible();
+				expect( requests ).toEqual( [ 'GET', 'GET' ] );
+			} finally {
+				page.off( 'request', trackAccounts );
+			}
+		} );
+
 		test( 'keeps Edit usable after an Ads lookup failure and retries the lookup', async () => {
 			await setUpAccountsPage
 				.withFulfillTimes( 1 )

@@ -75,6 +75,7 @@ describe( 'ConnectedGoogleComboAccountCard', () => {
 			hasFinishedResolution: true,
 		} );
 		useGoogleAdsAccount.mockReturnValue( {
+			googleAdsAccount: { status: 'disconnected' },
 			hasGoogleAdsConnection: false,
 			hasFinishedResolution: true,
 		} );
@@ -104,6 +105,21 @@ describe( 'ConnectedGoogleComboAccountCard', () => {
 
 		expect( querySpinner() ).not.toBeInTheDocument();
 		expect( screen.getByText( 'AdsAccountsError' ) ).toBeInTheDocument();
+	} );
+
+	it( 'offers a retry instead of account actions while the Ads connection is unknown', () => {
+		useGoogleAdsAccount.mockReturnValue( {
+			googleAdsAccount: null,
+			hasConnectionError: true,
+			hasFinishedResolution: true,
+		} );
+		mockAdsAccounts( [ { id: 123 } ] );
+
+		render( <ConnectedGoogleComboAccountCard /> );
+
+		expect( screen.getByText( 'AdsAccountsError' ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'ConnectAds' ) ).not.toBeInTheDocument();
+		expect( getMCInput() ).toBeInTheDocument();
 	} );
 
 	it( 'keeps the progress in the Merchant Center card after the Ads lookup is retried successfully', async () => {

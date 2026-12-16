@@ -23,6 +23,7 @@ describe( 'useAutoCreateAdsAccount hook', () => {
 
 		useGoogleAdsAccount.mockReturnValue( {
 			hasFinishedResolution: true,
+			googleAdsAccount: { status: 'disconnected' },
 			hasGoogleAdsConnection: false,
 		} );
 

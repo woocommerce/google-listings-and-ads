@@ -54,7 +54,8 @@ const ConnectedGoogleComboAccountCard = () => {
 	const { text, subText } = getAccountCreationTexts( creatingWhich );
 	const {
 		existingAccounts: existingGoogleAdsAccounts,
-		hasError: hasAdsAccountsError,
+		hasError: hasListError,
+		hasFinishedResolution: hasResolvedList,
 	} = useExistingGoogleAdsAccounts();
 	const {
 		isReady: isGoogleMCReady,
@@ -62,7 +63,17 @@ const ConnectedGoogleComboAccountCard = () => {
 		hasFinishedResolution,
 	} = useGoogleMCAccount();
 	const { invalidateResolution } = useAppDispatch();
-	const { googleAdsAccount, hasGoogleAdsConnection } = useGoogleAdsAccount();
+	const {
+		googleAdsAccount,
+		hasGoogleAdsConnection,
+		hasConnectionError,
+		hasFinishedResolution: hasResolvedConnection,
+	} = useGoogleAdsAccount();
+	// Wait for both requests so a single retry covers all failed lookups.
+	const hasAdsAccountsError =
+		hasResolvedList &&
+		hasResolvedConnection &&
+		( hasListError || hasConnectionError );
 	const { hasAccess, step } = useGoogleAdsAccountStatus();
 	const [ upsertAdsAccount, { action, loading } ] = useUpsertAdsAccount();
 
@@ -72,7 +83,9 @@ const ConnectedGoogleComboAccountCard = () => {
 		! loading && googleAdsAccount?.id && hasAccess === false
 	);
 	const finalizeAdsAccountCreation =
-		hasAccess === true && step === 'conversion_action';
+		hasGoogleAdsConnection &&
+		hasAccess === true &&
+		step === 'conversion_action';
 
 	// Ideally updating the account should be done in ConnectMC component but the latter is not always rendered,
 	// (for e.g when the user is creating the first account).
@@ -122,7 +135,8 @@ const ConnectedGoogleComboAccountCard = () => {
 	// immediately. In this case, we show the ConnectAds component in edit mode unless
 	// we're showing the claim notice in the upper card.
 	const canShowConnectAds =
-		hasGoogleAdsConnection || hasExistingGoogleAdsAccounts;
+		hasGoogleAdsConnection ||
+		( googleAdsAccount && hasExistingGoogleAdsAccounts );
 	const showConnectAds =
 		canShowConnectAds && ( editMode || ! hasGoogleAdsConnection );
 
@@ -232,7 +246,12 @@ const ConnectedGoogleComboAccountCard = () => {
 				expandedDetail
 			/>
 
-			{ hasAdsAccountsError && <AdsAccountsError /> }
+			{ hasAdsAccountsError && (
+				<AdsAccountsError
+					retryConnection={ hasConnectionError }
+					retryAccounts={ hasListError }
+				/>
+			) }
 
 			{ showConnectAds && (
 				<ConnectAds

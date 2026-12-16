@@ -15,7 +15,7 @@ import useEventPropertiesFilter from '~/hooks/useEventPropertiesFilter';
 import { FILTER_ONBOARDING } from '~/utils/tracks';
 
 /**
- * Clicking "Try again" after the existing Google Ads accounts couldn't be loaded.
+ * Clicking "Try again" after the Google Ads connection or account list failed to load.
  *
  * @event gla_ads_accounts_try_again_button_click
  * @property {string} [context] Indicates the place where the button is located.
@@ -24,14 +24,22 @@ import { FILTER_ONBOARDING } from '~/utils/tracks';
 
 /**
  * Renders the notice shown when the existing Google Ads accounts couldn't be loaded.
- * It retries just the account list so the merchant can keep editing the current setup.
+ * Retry only the failed lookups so the merchant can keep editing the current setup.
+ *
+ * @param {Object} props Component props.
+ * @param {boolean} [props.retryConnection=false] Retry the Ads connection check.
+ * @param {boolean} [props.retryAccounts=true] Retry the Ads account list.
  *
  * @fires gla_ads_accounts_try_again_button_click
  *
  * @return {JSX.Element} The notice.
  */
-export default function AdsAccountsError() {
-	const { fetchExistingGoogleAdsAccounts } = useAppDispatch();
+export default function AdsAccountsError( {
+	retryConnection = false,
+	retryAccounts = true,
+} ) {
+	const { fetchGoogleAdsAccount, fetchExistingGoogleAdsAccounts } =
+		useAppDispatch();
 	const { createNotice } = useDispatchCoreNotices();
 	const getEventProps = useEventPropertiesFilter( FILTER_ONBOARDING );
 	const [ isRetrying, setRetrying ] = useState( false );
@@ -47,10 +55,13 @@ export default function AdsAccountsError() {
 		const section = button.closest( 'section' );
 
 		setRetrying( true );
-		const loaded = await fetchExistingGoogleAdsAccounts();
+		const results = await Promise.all( [
+			retryConnection ? fetchGoogleAdsAccount() : true,
+			retryAccounts ? fetchExistingGoogleAdsAccounts() : true,
+		] );
 		setRetrying( false );
 
-		if ( loaded ) {
+		if ( results.every( Boolean ) ) {
 			createNotice(
 				'success',
 				__(
