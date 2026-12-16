@@ -845,7 +845,7 @@ class ConnectionTest implements ContainerAwareInterface, Service, Registerable {
 			$result = true;
 			if ( ! $manager->is_connected() ) {
 				$result = $manager->register();
-			} elseif ( ! $manager->get_tokens()->validate_blog_token() ) {
+			} elseif ( true !== $manager->get_tokens()->validate_blog_token() ) {
 				$result = $manager->reconnect();
 			}
 

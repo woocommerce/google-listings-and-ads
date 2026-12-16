@@ -231,6 +231,28 @@ class AccountControllerTest extends RESTControllerUnitTest {
 		$this->assertEquals( 200, $response->get_status() );
 	}
 
+	/**
+	 * A rejected blog token also reaches us as a WP_Error, because WordPress.com answers the check with an error status.
+	 */
+	public function test_reconnect_when_blog_token_check_returns_wp_error() {
+		$this->manager->method( 'is_connected' )->willReturn( true );
+		$this->tokens->method( 'validate_blog_token' )->willReturn( new WP_Error( 'blog_token_check_failed', 'Error message' ) );
+		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
+
+		$this->manager->expects( $this->never() )->method( 'register' );
+		$this->manager->expects( $this->once() )
+			->method( 'reconnect' )
+			->willReturn( true );
+
+		$this->manager->expects( $this->once() )
+			->method( 'get_authorization_url' )
+			->willReturn( 'https://domain.test?auth=1' );
+
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
+
+		$this->assertEquals( 200, $response->get_status() );
+	}
+
 	public function test_connect_does_not_reconnect_a_healthy_connection() {
 		$auth_url          = 'https://domain.test?auth=1';
 		$expected_auth_url = $auth_url . '&from=google-listings-and-ads';
@@ -412,6 +434,30 @@ class AccountControllerTest extends RESTControllerUnitTest {
 		$this->manager->method( 'is_connected' )->willReturn( true );
 		$this->manager->method( 'is_connection_owner' )->willReturn( true );
 		$this->tokens->method( 'validate_blog_token' )->willReturn( false );
+		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
+
+		$response = $this->do_request( self::ROUTE_CONNECTED, 'GET' );
+
+		$this->assertEquals(
+			[
+				'active'      => 'no',
+				'owner'       => 'yes',
+				'displayName' => '',
+				'email'       => '',
+			],
+			$response->get_data()
+		);
+		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	/**
+	 * Tests that a token check returning a WP_Error is reported as not connected.
+	 */
+	public function test_connected_token_check_returns_wp_error() {
+		$this->manager->method( 'has_connected_owner' )->willReturn( true );
+		$this->manager->method( 'is_connected' )->willReturn( true );
+		$this->manager->method( 'is_connection_owner' )->willReturn( true );
+		$this->tokens->method( 'validate_blog_token' )->willReturn( new WP_Error( 'blog_token_check_failed', 'Error message' ) );
 		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
 
 		$response = $this->do_request( self::ROUTE_CONNECTED, 'GET' );

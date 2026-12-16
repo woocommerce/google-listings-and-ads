@@ -115,7 +115,8 @@ class AccountController extends BaseOptionsController {
 			$result = true;
 			if ( ! $this->manager->is_connected() ) {
 				$result = $this->manager->register();
-			} elseif ( ! $this->manager->get_tokens()->validate_blog_token() ) {
+			} elseif ( true !== $this->manager->get_tokens()->validate_blog_token() ) {
+				// The check can also return a WP_Error, for example when WordPress.com rejects the token.
 				$result = $this->manager->reconnect();
 			}
 
@@ -233,8 +234,8 @@ class AccountController extends BaseOptionsController {
 			return false;
 		}
 
-		// Send an external request to validate the token.
-		$this->jetpack_connected_state = $this->manager->get_tokens()->validate_blog_token();
+		// Send an external request to validate the token. The check can also return a WP_Error.
+		$this->jetpack_connected_state = true === $this->manager->get_tokens()->validate_blog_token();
 		return $this->jetpack_connected_state;
 	}
 
