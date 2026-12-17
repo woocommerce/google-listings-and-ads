@@ -30,6 +30,25 @@ export const MISSING_FREE_LISTINGS_DATA = Object.freeze( {
 } );
 
 /**
+ * Get the start and end dates of the date range selected in the URL query.
+ *
+ * The report requests and the reports chart both use this, so they always cover the same days.
+ *
+ * @param  {Object} query Query parameters in the URL.
+ * @param  {string} dateReference Which date range to use, 'primary' or 'secondary'.
+ *
+ * @return {{after: string, before: string}} Start and end dates in YYYY-MM-DD format.
+ */
+export function getQueryDateRange( query, dateReference ) {
+	const dates = getCurrentDates( query )[ dateReference ];
+
+	return {
+		after: format( 'Y-m-d', dates.after ),
+		before: format( 'Y-m-d', dates.before ),
+	};
+}
+
+/**
  * Get report query for fetching performance data from API.
  *
  * @param  {string} type Type of report, 'free' or 'paid'.
@@ -39,9 +58,7 @@ export const MISSING_FREE_LISTINGS_DATA = Object.freeze( {
  * @return {Object} The report query for fetching performance data from API.
  */
 export function getPerformanceQuery( type, query, dateReference ) {
-	const datesQuery = getCurrentDates( query );
-	const after = format( 'Y-m-d', datesQuery[ dateReference ].after );
-	const before = format( 'Y-m-d', datesQuery[ dateReference ].before );
+	const { after, before } = getQueryDateRange( query, dateReference );
 	const fields = type === 'free' ? freeFields : paidFields;
 
 	return {
@@ -75,10 +92,15 @@ export function getReportQuery( category, type, query, dateReference ) {
 
 	const reportQuery = {
 		...baseQuery,
-		interval: 'day',
 		orderby,
 		order,
 	};
+
+	// Only the primary period feeds the chart. The previous period is used for its totals
+	// alone, so skip the daily breakdown and spare the extra report query.
+	if ( dateReference === 'primary' ) {
+		reportQuery.interval = 'day';
+	}
 
 	if ( category === 'programs' && query.programs ) {
 		reportQuery.ids = query.programs;
