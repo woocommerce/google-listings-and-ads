@@ -209,12 +209,15 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	 * Runs in the background job, where there is no current user, so it does no capability
 	 * check. A failing evaluator is reported and skipped so the others are still refreshed.
 	 *
+	 * Each evaluator is refreshed after the evaluators that hide it. After a cleared or expired
+	 * result, a hidden notification would otherwise show until their results are recalculated.
+	 *
 	 * @since 3.11.0
 	 *
 	 * @return void
 	 */
 	public function refresh_stale_evaluators(): void {
-		foreach ( $this->get_evaluators() as $evaluator ) {
+		foreach ( $this->get_evaluators_in_refresh_order() as $evaluator ) {
 			if ( ! $evaluator instanceof CachedNotificationEvaluatorInterface || ! $evaluator->needs_refresh() ) {
 				continue;
 			}
@@ -425,6 +428,61 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 		);
 
 		return $evaluators;
+	}
+
+	/**
+	 * Get all registered notification evaluators, each one after the evaluators that hide it and
+	 * otherwise in priority order.
+	 *
+	 * @return NotificationEvaluatorInterface[]
+	 */
+	private function get_evaluators_in_refresh_order(): array {
+		$evaluators = [];
+
+		foreach ( $this->get_evaluators() as $evaluator ) {
+			$evaluators[ $evaluator->get_id() ] = $evaluator;
+		}
+
+		$ordered = [];
+		$visited = [];
+
+		foreach ( $evaluators as $evaluator ) {
+			$this->add_in_refresh_order( $evaluator, $evaluators, $ordered, $visited );
+		}
+
+		return $ordered;
+	}
+
+	/**
+	 * Add the evaluator to the refresh order, after the evaluators that hide it.
+	 *
+	 * An evaluator is visited once, so a cycle in the hiding rules can't recurse forever.
+	 *
+	 * @param NotificationEvaluatorInterface   $evaluator  The notification evaluator.
+	 * @param NotificationEvaluatorInterface[] $evaluators All evaluators, keyed by ID.
+	 * @param NotificationEvaluatorInterface[] $ordered    The evaluators in refresh order so far.
+	 * @param bool[]                           $visited    The visited evaluators, keyed by ID.
+	 *
+	 * @return void
+	 */
+	private function add_in_refresh_order( NotificationEvaluatorInterface $evaluator, array $evaluators, array &$ordered, array &$visited ): void {
+		$id = $evaluator->get_id();
+
+		if ( isset( $visited[ $id ] ) ) {
+			return;
+		}
+
+		$visited[ $id ] = true;
+
+		if ( $evaluator instanceof SuppressibleNotificationEvaluatorInterface ) {
+			foreach ( $evaluator->get_suppressed_by() as $suppressing_id ) {
+				if ( isset( $evaluators[ $suppressing_id ] ) ) {
+					$this->add_in_refresh_order( $evaluators[ $suppressing_id ], $evaluators, $ordered, $visited );
+				}
+			}
+		}
+
+		$ordered[] = $evaluator;
 	}
 
 	/**

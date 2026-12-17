@@ -7,7 +7,10 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\RefreshNotificationEvaluators;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\CachedNotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\ClearableNotificationEvaluatorInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CampaignNoSalesEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\PaidOrdersEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\ReadyButNoSalesEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\SalesNotGrowingEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationCacheKeys;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationEvaluatorInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService;
@@ -723,6 +726,90 @@ class NotificationServiceTest extends UnitTest {
 		$this->assertSame( $reported + 1, did_action( 'woocommerce_gla_exception' ) );
 	}
 
+	public function test_hidden_notifications_stay_hidden_while_cleared_results_are_refreshed() {
+		$page_loads = [];
+		$condition  = function () use ( &$page_loads ): bool {
+			// An admin page loads while the refresh is still running.
+			$page_loads[] = wp_list_pluck( $this->service->get_notifications(), 'id' );
+			return true;
+		};
+
+		$this->set_evaluators(
+			[
+				$this->create_stubbed_condition_evaluator( PaidOrdersEvaluator::class, $condition ),
+				$this->create_stubbed_condition_evaluator( ReadyButNoSalesEvaluator::class, $condition ),
+				$this->create_stubbed_condition_evaluator( SalesNotGrowingEvaluator::class, $condition ),
+				$this->create_stubbed_condition_evaluator( CampaignNoSalesEvaluator::class, $condition ),
+			]
+		);
+
+		$this->service->clear_cached_results();
+		$this->service->refresh_stale_evaluators();
+
+		$this->assertCount( 4, $page_loads );
+
+		foreach ( $page_loads as $ids ) {
+			$this->assertSame( [], array_diff( $ids, [ 'campaign-no-sales' ] ) );
+		}
+
+		$this->assertEquals( [ 'campaign-no-sales' ], wp_list_pluck( $this->service->get_notifications(), 'id' ) );
+	}
+
+	public function test_refresh_stale_evaluators_refreshes_an_evaluator_after_the_ones_that_hide_it() {
+		$refreshed  = [];
+		$evaluators = [];
+
+		foreach ( [ PaidOrdersEvaluator::class, ReadyButNoSalesEvaluator::class, SalesNotGrowingEvaluator::class, CampaignNoSalesEvaluator::class ] as $class_name ) {
+			$evaluators[] = $this->create_stubbed_condition_evaluator(
+				$class_name,
+				function () use ( &$refreshed, $class_name ): bool {
+					$refreshed[] = $class_name;
+					return true;
+				}
+			);
+		}
+
+		$this->set_evaluators( $evaluators );
+
+		$this->service->refresh_stale_evaluators();
+
+		$this->assertSame(
+			[ CampaignNoSalesEvaluator::class, SalesNotGrowingEvaluator::class, PaidOrdersEvaluator::class, ReadyButNoSalesEvaluator::class ],
+			$refreshed
+		);
+	}
+
+	public function test_refresh_stale_evaluators_ignores_an_unregistered_hiding_id() {
+		$stale = $this->create_mocked_cached_evaluator( 'notification-b', 20, false, true );
+
+		$this->set_evaluators(
+			[
+				$this->create_mocked_suppressible_evaluator( 'notification-a', 10, true, [ 'notification-unknown' ] ),
+				$stale,
+			]
+		);
+
+		$stale->expects( $this->once() )->method( 'refresh' );
+
+		$this->service->refresh_stale_evaluators();
+	}
+
+	public function test_refresh_stale_evaluators_tolerates_a_cycle_in_the_hiding_rules() {
+		$stale = $this->create_mocked_cached_evaluator( 'notification-c', 30, false, true );
+
+		$this->set_evaluators(
+			[
+				$this->create_mocked_suppressible_evaluator( 'notification-a', 10, true, [ 'notification-b' ] ),
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, true, [ 'notification-a' ] ),
+				$stale,
+			]
+		);
+
+		$stale->expects( $this->once() )->method( 'refresh' );
+
+		$this->service->refresh_stale_evaluators();
+	}
+
 	public function test_clear_cached_results_hides_cached_results_until_refreshed() {
 		$evaluator = $this->create_cached_evaluator( true );
 		$this->set_evaluators( [ $evaluator ] );
@@ -895,6 +982,25 @@ class NotificationServiceTest extends UnitTest {
 			->onlyMethods( [ 'evaluate_condition' ] )
 			->getMock();
 		$evaluator->method( 'evaluate_condition' )->willReturn( $condition );
+
+		return $evaluator;
+	}
+
+	/**
+	 * Create a registered cached evaluator, with only its condition stubbed, so it keeps its real
+	 * ID, priority, hiding rules and stored result.
+	 *
+	 * @param string   $class_name The evaluator class.
+	 * @param callable $condition  Returns the condition result.
+	 *
+	 * @return MockObject|CachedNotificationEvaluatorInterface
+	 */
+	private function create_stubbed_condition_evaluator( string $class_name, callable $condition ): MockObject {
+		$evaluator = $this->getMockBuilder( $class_name )
+			->disableOriginalConstructor()
+			->onlyMethods( [ 'evaluate_condition' ] )
+			->getMock();
+		$evaluator->method( 'evaluate_condition' )->willReturnCallback( $condition );
 
 		return $evaluator;
 	}
