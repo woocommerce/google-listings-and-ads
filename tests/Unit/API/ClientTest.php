@@ -889,8 +889,8 @@ class ClientTest extends UnitTest {
 	 *
 	 * Guzzle's handlers sleep for that delay, which is how the retry middleware backs off.
 	 * The retry tests only check which requests are retried, so waiting out each backoff
-	 * adds seconds per test and proves nothing: the delay itself is covered by the
-	 * `retry_delay` tests.
+	 * adds seconds per test and proves nothing. The tests about the length of the delay
+	 * call `retry_delay()` directly.
 	 *
 	 * @param array $mocked_responses List of responses to return.
 	 *

@@ -397,15 +397,15 @@ class GlobalSiteTagTest extends UnitTest {
 
 		$failures = [];
 		foreach ( $cases as $name => $case ) {
-			// Give each case the hooks and mocks a test of its own would start with.
-			$this->_restore_hooks();
+			// Give each case the mocks a test of its own would start with. Each case clears
+			// the head and footer actions itself before it registers the tag.
 			$this->set_up_tag();
 
 			try {
 				$case();
 			} catch ( AssertionFailedError $e ) {
 				// Keep going, so one failing case does not hide the others.
-				$failures[] = "{$name}: {$e->getMessage()}";
+				$failures[] = "{$name} (line {$this->get_failed_assertion_line( $e )}): {$e->getMessage()}";
 			}
 		}
 
@@ -2041,6 +2041,23 @@ class GlobalSiteTagTest extends UnitTest {
 		);
 
 		$this->tag->register();
+	}
+
+	/**
+	 * Returns the line of this file where a failed assertion was made.
+	 *
+	 * @param AssertionFailedError $failure
+	 *
+	 * @return int The line, or 0 when the assertion was not made from this file.
+	 */
+	protected function get_failed_assertion_line( AssertionFailedError $failure ): int {
+		foreach ( $failure->getTrace() as $frame ) {
+			if ( __FILE__ === ( $frame['file'] ?? '' ) ) {
+				return (int) $frame['line'];
+			}
+		}
+
+		return 0;
 	}
 
 	/**

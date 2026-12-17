@@ -231,21 +231,21 @@ class ServiceBasedMerchantStateTest extends ContainerAwareUnitTest {
 		// Fill the first batch with virtual products.
 		$this->create_products( self::BATCH_SIZE, true );
 
-		$queries       = 0;
-		$count_queries = function ( $args ) use ( &$queries ) {
-			++$queries;
+		$offsets        = [];
+		$record_offsets = function ( $args ) use ( &$offsets ) {
+			$offsets[] = (int) ( $args['offset'] ?? 0 );
 
 			return $args;
 		};
 
-		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $count_queries );
+		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $record_offsets );
 
 		$result = $this->service_based_merchant_state->has_physical_products();
 
-		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $count_queries );
+		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $record_offsets );
 
-		// The first batch holds no physical product, so the scan must move on to the second one.
-		$this->assertSame( 2, $queries );
+		// The first batch holds no physical product, so the scan must ask for the next one.
+		$this->assertSame( [ 0, self::BATCH_SIZE ], $offsets );
 		$this->assertTrue( $result );
 	}
 
