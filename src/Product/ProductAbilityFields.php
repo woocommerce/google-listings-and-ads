@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Product;
 
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Table\MerchantIssueTable;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Registerable;
@@ -122,7 +123,7 @@ class ProductAbilityFields implements Service, Registerable {
 	}
 
 	/**
-	 * Register the fields, the filters and the sync.
+	 * Register the fields, the filters, the after-save callback and the prime callback.
 	 */
 	protected function register_with_abilities(): void {
 		$common = [
@@ -136,7 +137,7 @@ class ProductAbilityFields implements Service, Registerable {
 		foreach ( $this->get_filters() as $filter ) {
 			ExtensibleAbilities::register_query_filter( $common + $filter );
 		}
-		ExtensibleAbilities::register_sync(
+		ExtensibleAbilities::register_after_save(
 			$common + [
 				'callback' => [ $this, 'sync_hidden_product_issues' ],
 			]
@@ -208,7 +209,7 @@ class ProductAbilityFields implements Service, Registerable {
 
 		$fields[] = [
 			'field'         => 'visibility',
-			'object_types'  => $product_types,
+			'object_types'  => [ 'include' => $product_types ],
 			'output_schema' => [
 				'type'        => 'string',
 				'enum'        => ChannelVisibility::ALLOWED_VALUES,
@@ -228,13 +229,16 @@ class ProductAbilityFields implements Service, Registerable {
 					[ 'type' => 'null' ],
 				],
 			],
-			'set_callback'  => function ( WC_Product $product, ?string $value ) {
-				return $this->stage_visibility( $product, $value );
+			'validate_callback' => function ( WC_Product $product, ?string $value ): ?WP_Error {
+				return $this->validate_visibility( $product, $value );
+			},
+			'stage_callback'    => function ( WC_Product $product, ?string $value ): void {
+				$this->stage_visibility( $product, $value );
 			},
 		];
 		$fields[] = [
 			'field'         => 'sync_status',
-			'object_types'  => $product_types,
+			'object_types'  => [ 'include' => $product_types ],
 			'output_schema' => [
 				'type'        => 'string',
 				'enum'        => SyncStatus::ALLOWED_VALUES,
@@ -247,7 +251,7 @@ class ProductAbilityFields implements Service, Registerable {
 		];
 		$fields[] = [
 			'field'         => 'mc_status',
-			'object_types'  => $product_types,
+			'object_types'  => [ 'include' => $product_types ],
 			'output_schema' => [
 				'type'        => 'string',
 				'enum'        => MCStatus::ALLOWED_VALUES,
@@ -260,7 +264,7 @@ class ProductAbilityFields implements Service, Registerable {
 		];
 		$fields[] = [
 			'field'         => 'synced_at',
-			'object_types'  => $product_types,
+			'object_types'  => [ 'include' => $product_types ],
 			'output_schema' => [
 				'type'        => 'integer',
 				'title'       => __( 'Last synced at', 'google-listings-and-ads' ),
@@ -272,7 +276,7 @@ class ProductAbilityFields implements Service, Registerable {
 		];
 		$fields[] = [
 			'field'         => 'sync_errors',
-			'object_types'  => $product_types,
+			'object_types'  => [ 'include' => $product_types ],
 			'output_schema' => [
 				'type'        => 'array',
 				'items'       => [ 'type' => 'string' ],
@@ -286,7 +290,7 @@ class ProductAbilityFields implements Service, Registerable {
 		];
 		$fields[] = [
 			'field'         => 'merchant_issues',
-			'object_types'  => $product_types,
+			'object_types'  => [ 'include' => $product_types ],
 			'output_schema' => [
 				'type'        => 'array',
 				'title'       => __( 'Merchant Center issues', 'google-listings-and-ads' ),
@@ -302,7 +306,7 @@ class ProductAbilityFields implements Service, Registerable {
 					],
 				],
 			],
-			'get_callback'  => function ( WC_Product $product, ?array $primed = null ): ?array {
+			'get_callback'  => function ( WC_Product $product, ?array $primed ): ?array {
 				$issues = $primed ?? $this->get_merchant_issues( $product );
 				return empty( $issues ) ? null : $issues;
 			},
@@ -383,15 +387,14 @@ class ProductAbilityFields implements Service, Registerable {
 	/**
 	 * Delete the issues of a product that the call hid from Google, because a hidden product no longer reports them.
 	 *
-	 * @param array $saved   Saved objects.
-	 * @param array $context Sync context.
+	 * @param AfterSaveContext $context The saved products and the values that the call sent for each.
 	 */
-	public function sync_hidden_product_issues( array $saved, array $context ): void {
+	public function sync_hidden_product_issues( AfterSaveContext $context ): void {
 		if ( ! $this->issue_table_exists() ) {
 			return;
 		}
-		foreach ( $saved as $product ) {
-			if ( ChannelVisibility::DONT_SYNC_AND_SHOW !== ( $context['fields'][ $product ]['visibility'] ?? null ) ) {
+		foreach ( $context->saved() as $product ) {
+			if ( ChannelVisibility::DONT_SYNC_AND_SHOW !== ( $context->sent( $product )['visibility'] ?? null ) ) {
 				continue;
 			}
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- $this->wpdb is the injected wpdb instance.
@@ -416,18 +419,24 @@ class ProductAbilityFields implements Service, Registerable {
 		$attribute_id = call_user_func( [ $attribute_type, 'get_id' ] );
 		$is_gtin      = GTIN::get_id() === $attribute_id;
 
-		return [
+		$field = [
 			'field'         => $this->get_field_name( $attribute_id ),
-			'object_types'  => $this->attribute_manager->get_product_types_for_attribute( $attribute_id ),
+			'object_types'  => [ 'include' => $this->attribute_manager->get_product_types_for_attribute( $attribute_id ) ],
 			'output_schema' => $this->get_attribute_output_schema( $attribute_type, $attribute_id ),
 			'get_callback'  => function ( WC_Product $product ) use ( $attribute_id, $is_gtin ) {
 				return $is_gtin ? $this->get_gtin( $product ) : $this->attribute_manager->get_value( $product, $attribute_id );
 			},
-			'input_schema'  => $this->get_attribute_input_schema( $attribute_type, $attribute_id ),
-			'set_callback'  => function ( WC_Product $product, $value ) use ( $attribute_type, $attribute_id, $is_gtin ) {
-				return $is_gtin ? $this->stage_gtin( $product, $value ) : $this->stage_attribute( $product, $attribute_type, $attribute_id, $value );
-			},
 		];
+
+		// Agents write the GTIN through Core's global_unique_id, so the field only reads it.
+		if ( ! $is_gtin ) {
+			$field['input_schema']   = $this->get_attribute_input_schema( $attribute_type, $attribute_id );
+			$field['stage_callback'] = function ( WC_Product $product, $value ) use ( $attribute_type, $attribute_id ): void {
+				$this->stage_attribute( $product, $attribute_type, $attribute_id, $value );
+			};
+		}
+
+		return $field;
 	}
 
 	/**
@@ -542,63 +551,43 @@ class ProductAbilityFields implements Service, Registerable {
 	}
 
 	/**
-	 * Write the GTIN to the product's global unique ID in memory. A sync reads it from there first.
-	 *
-	 * @param WC_Product  $product The product.
-	 * @param string|null $value   The GTIN, or null to delete it.
-	 *
-	 * @return WP_Error|null
-	 */
-	protected function stage_gtin( WC_Product $product, ?string $value ): ?WP_Error {
-		if ( null === $value ) {
-			$product->set_global_unique_id( '' );
-			$this->attribute_manager->stage_delete( $product, GTIN::get_id() );
-			return null;
-		}
-
-		if ( ! preg_match( WCProductAdapter::GTIN_PATTERN, $value ) ) {
-			return new WP_Error(
-				'invalid_gtin',
-				__( 'A GTIN has 8, 12, 13 or 14 digits and nothing else.', 'google-listings-and-ads' ),
-				[ 'status' => 400 ]
-			);
-		}
-
-		$product->set_global_unique_id( $value );
-
-		return null;
-	}
-
-	/**
-	 * Write the visibility to the product in memory. A variation has none of its own, so it only
-	 * accepts the value it already reports, which lets a client send a read result back.
+	 * Refuse a visibility on a variation. A variation has none of its own, so it only accepts the value it already
+	 * reports, which lets a client send a read result back.
 	 *
 	 * @param WC_Product  $product The product.
 	 * @param string|null $value   The visibility, or null to delete it.
 	 *
 	 * @return WP_Error|null
 	 */
-	protected function stage_visibility( WC_Product $product, ?string $value ): ?WP_Error {
-		if ( $product instanceof WC_Product_Variation ) {
-			if ( ( $this->product_helper->get_channel_visibility( $product ) ?: ChannelVisibility::SYNC_AND_SHOW ) === $value ) {
-				return null;
-			}
+	protected function validate_visibility( WC_Product $product, ?string $value ): ?WP_Error {
+		if ( ! $product instanceof WC_Product_Variation || ( $this->product_helper->get_channel_visibility( $product ) ?: ChannelVisibility::SYNC_AND_SHOW ) === $value ) {
+			return null;
+		}
 
-			return new WP_Error(
-				'visibility_on_parent',
-				__( 'A variation follows the Google visibility of its parent. Write it on the parent product.', 'google-listings-and-ads' ),
-				[ 'status' => 400 ]
-			);
+		return new WP_Error(
+			'visibility_on_parent',
+			__( 'A variation follows the Google visibility of its parent. Write it on the parent product.', 'google-listings-and-ads' ),
+			[ 'status' => 400 ]
+		);
+	}
+
+	/**
+	 * Write the visibility to the product in memory. A variation keeps the value of its parent.
+	 *
+	 * @param WC_Product  $product The product.
+	 * @param string|null $value   The visibility, or null to delete it.
+	 */
+	protected function stage_visibility( WC_Product $product, ?string $value ): void {
+		if ( $product instanceof WC_Product_Variation ) {
+			return;
 		}
 
 		if ( null === $value ) {
 			$this->meta_handler->stage_delete( $product, ProductMetaHandler::KEY_VISIBILITY );
-			return null;
+			return;
 		}
 
 		$this->meta_handler->stage_update( $product, ProductMetaHandler::KEY_VISIBILITY, ChannelVisibility::cast( $value )->get() );
-
-		return null;
 	}
 
 	/**
