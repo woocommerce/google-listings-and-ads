@@ -365,10 +365,19 @@ class Ads implements OptionsAwareInterface {
 		}
 
 		if ( $attempts_left > 0 ) {
-			sleep( 1 );
+			$this->wait_for_merchant_link();
 			return $this->get_merchant_link( $merchant_id, $attempts_left - 1 );
 		}
 
 		throw new Exception( __( 'Unable to find the pending approval link sent from the Merchant Center account', 'google-listings-and-ads' ) );
+	}
+
+	/**
+	 * Wait before looking for the pending approval link again.
+	 *
+	 * @since x.x.x
+	 */
+	protected function wait_for_merchant_link(): void {
+		sleep( 1 );
 	}
 }
