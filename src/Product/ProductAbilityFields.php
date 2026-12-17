@@ -421,7 +421,11 @@ class ProductAbilityFields implements Service, Registerable {
 
 		$field = [
 			'field'         => $this->get_field_name( $attribute_id ),
-			'object_types'  => [ 'include' => $this->attribute_manager->get_product_types_for_attribute( $attribute_id ) ],
+			// The attribute manager accepts the listed types only, not the variation types of other extensions.
+			'object_types'  => [
+				'include' => $this->attribute_manager->get_product_types_for_attribute( $attribute_id ),
+				'exact'   => true,
+			],
 			'output_schema' => $this->get_attribute_output_schema( $attribute_type, $attribute_id ),
 			'get_callback'  => function ( WC_Product $product ) use ( $attribute_id, $is_gtin ) {
 				return $is_gtin ? $this->get_gtin( $product ) : $this->attribute_manager->get_value( $product, $attribute_id );
