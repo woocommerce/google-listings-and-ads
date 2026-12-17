@@ -26,6 +26,7 @@ import { CTA_CREATE_ANOTHER_CAMPAIGN, CTA_CONFIRM } from './constants';
 import { recordGlaEvent } from '~/utils/tracks';
 import PMaxImproveAssetsBanner from '~/components/pmax-improve-assets-banner';
 import UnclaimedIncentiveNotice from '~/components/unclaimed-incentive-notice';
+import UnsupportedCountriesNotices from '~/components/unsupported-countries-notices';
 import ExperienceRatingBanner from '~/components/experience-rating-banner';
 import RaiseBudgetRecommendationBanner from '~/components/raise-budget-recommendation-banner';
 import YouTubeShoppingTour from '~/components/tours/youtube-shopping-tour';
@@ -107,6 +108,7 @@ const Dashboard = () => {
 		<>
 			<div className="gla-dashboard">
 				<UnclaimedIncentiveNotice />
+				<UnsupportedCountriesNotices />
 				<PMaxImproveAssetsBanner />
 				<ExperienceRatingBanner />
 				<DifferentCurrencyNotice context="dashboard" />

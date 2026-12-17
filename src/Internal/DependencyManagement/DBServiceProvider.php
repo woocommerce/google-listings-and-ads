@@ -36,7 +36,6 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductRepository;
-use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\Definition\DefinitionInterface;
 use wpdb;
@@ -122,7 +121,7 @@ class DBServiceProvider extends AbstractServiceProvider {
 		$this->share_migration( Migration20240813T1653383133::class, ShippingTimeTable::class );
 		$this->share_migration( Migration20250910T1653383133::class, ActionScheduler::class );
 		$this->share_migration( Migration20260813T1653383133::class, TargetAudience::class, ShippingRateQuery::class, ShippingTimeQuery::class, MarketService::class, OptionsInterface::class );
-		$this->share_migration( Migration20261217T1653383133::class, OptionsInterface::class, GoogleHelper::class, MarketService::class, JobRepository::class, WC::class );
+		$this->share_migration( Migration20261217T1653383133::class, OptionsInterface::class, GoogleHelper::class, MarketService::class, JobRepository::class );
 		$this->share_with_tags( Migrator::class, MigrationInterface::class );
 	}
 

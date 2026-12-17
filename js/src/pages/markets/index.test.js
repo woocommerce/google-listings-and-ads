@@ -17,6 +17,10 @@ jest.mock( '~/components/experience-rating-banner', () =>
 	jest.fn().mockReturnValue( null ).mockName( 'ExperienceRatingBanner' )
 );
 
+jest.mock( '~/components/unsupported-countries-notices', () =>
+	jest.fn().mockReturnValue( null ).mockName( 'UnsupportedCountriesNotices' )
+);
+
 jest.mock( './components/markets-dashboard', () =>
 	jest.fn( () => <div data-testid="markets-dashboard" /> )
 );

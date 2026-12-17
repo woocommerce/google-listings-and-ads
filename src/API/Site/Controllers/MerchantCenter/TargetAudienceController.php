@@ -228,6 +228,52 @@ class TargetAudienceController extends BaseOptionsController implements ISO3166A
 			},
 		];
 
+		$fields['unsupported_countries'] = [
+			'schema'       => [
+				'type'        => 'array',
+				'description' => __( 'Codes of the selected countries that Google Merchant Center does not support. They are not targeted until the merchant replaces them.', 'google-listings-and-ads' ),
+				'context'     => [ 'view' ],
+				'readonly'    => true,
+				'items'       => [
+					'type' => 'string',
+				],
+			],
+			'get_callback' => function ( $item ) {
+				$location  = is_array( $item ) ? ( $item['location'] ?? '' ) : '';
+				$countries = is_array( $item ) && is_array( $item['countries'] ?? null ) ? $item['countries'] : [];
+
+				if ( 'selected' !== $location ) {
+					return [];
+				}
+
+				$unsupported = array_filter(
+					$countries,
+					function ( $country ) {
+						return is_string( $country ) && ! $this->google_helper->is_country_supported( $country );
+					}
+				);
+
+				return array_values( $unsupported );
+			},
+		];
+
+		$fields['removed_unsupported_countries'] = [
+			'schema'       => [
+				'type'        => 'array',
+				'description' => __( 'Codes of the countries removed from the target audience and markets because Google Merchant Center does not support them.', 'google-listings-and-ads' ),
+				'context'     => [ 'view' ],
+				'readonly'    => true,
+				'items'       => [
+					'type' => 'string',
+				],
+			],
+			'get_callback' => function () {
+				$removed = $this->options->get( OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED, [] );
+
+				return is_array( $removed ) ? array_values( array_filter( $removed, 'is_string' ) ) : [];
+			},
+		];
+
 		return $fields;
 	}
 

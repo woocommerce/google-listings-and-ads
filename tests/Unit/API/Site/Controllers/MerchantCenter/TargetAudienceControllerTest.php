@@ -46,6 +46,9 @@ class TargetAudienceControllerTest extends RESTControllerUnitTest {
 	/** @var MockObject|MarketService $market_service */
 	protected $market_service;
 
+	/** @var string[] Country codes the mocked GoogleHelper reports as unsupported. */
+	protected $unsupported_countries = [];
+
 	/** @var TargetAudienceController $controller */
 	protected $controller;
 
@@ -72,7 +75,11 @@ class TargetAudienceControllerTest extends RESTControllerUnitTest {
 		$this->controller->set_options_object( $this->options );
 		$this->controller->register();
 
-		$this->google_helper->method( 'is_country_supported' )->willReturn( true );
+		$this->google_helper->method( 'is_country_supported' )->willReturnCallback(
+			function ( string $country ): bool {
+				return ! in_array( $country, $this->unsupported_countries, true );
+			}
+		);
 	}
 
 	/**
@@ -102,6 +109,102 @@ class TargetAudienceControllerTest extends RESTControllerUnitTest {
 		$this->assertEquals( 200, $response->get_status() );
 		$this->assertArrayHasKey( 'main_target_country', $response->get_data() );
 		$this->assertEquals( 'US', $response->get_data()['main_target_country'] );
+	}
+
+	/**
+	 * Test that GET target audience lists the selected countries Merchant Center does not support.
+	 */
+	public function test_get_target_audience_includes_unsupported_countries() {
+		$this->unsupported_countries = [ 'LT' ];
+
+		$this->wp->method( 'get_locale' )->willReturn( 'en_US' );
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[
+					OptionsInterface::TARGET_AUDIENCE,
+					[],
+					[
+						'location'  => 'selected',
+						'countries' => [ 'DE', 'LT' ],
+					],
+				],
+				[ OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED, [], [] ],
+			]
+		);
+
+		$response = $this->do_request( self::ROUTE_TARGET_AUDIENCE, 'GET' );
+
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( [ 'LT' ], $response->get_data()['unsupported_countries'] );
+	}
+
+	/**
+	 * Test that GET target audience returns the stored list and lists every country as unsupported
+	 * when none of the selected countries is supported.
+	 */
+	public function test_get_target_audience_when_every_selected_country_is_unsupported() {
+		$this->unsupported_countries = [ 'LT', 'MT' ];
+
+		$this->wp->method( 'get_locale' )->willReturn( 'en_US' );
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[
+					OptionsInterface::TARGET_AUDIENCE,
+					[],
+					[
+						'location'  => 'selected',
+						'countries' => [ 'LT', 'MT' ],
+					],
+				],
+				[ OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED, [], [] ],
+			]
+		);
+
+		$response = $this->do_request( self::ROUTE_TARGET_AUDIENCE, 'GET' );
+
+		$this->assertEquals( [ 'LT', 'MT' ], $response->get_data()['countries'] );
+		$this->assertEquals( [ 'LT', 'MT' ], $response->get_data()['unsupported_countries'] );
+	}
+
+	/**
+	 * Test that GET target audience lists no unsupported countries when every country is targeted.
+	 */
+	public function test_get_target_audience_has_no_unsupported_countries_for_all_location() {
+		$this->wp->method( 'get_locale' )->willReturn( 'en_US' );
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[
+					OptionsInterface::TARGET_AUDIENCE,
+					[],
+					[
+						'location'  => 'all',
+						'countries' => [ 'LT' ],
+					],
+				],
+				[ OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED, [], [] ],
+			]
+		);
+
+		$response = $this->do_request( self::ROUTE_TARGET_AUDIENCE, 'GET' );
+
+		$this->assertEquals( [], $response->get_data()['unsupported_countries'] );
+	}
+
+	/**
+	 * Test that GET target audience lists the countries the migration removed.
+	 */
+	public function test_get_target_audience_includes_removed_unsupported_countries() {
+		$this->wp->method( 'get_locale' )->willReturn( 'en_US' );
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[ OptionsInterface::TARGET_AUDIENCE, [], [] ],
+				[ OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED, [], [ 'LT', 'MT' ] ],
+			]
+		);
+
+		$response = $this->do_request( self::ROUTE_TARGET_AUDIENCE, 'GET' );
+
+		$this->assertEquals( [ 'LT', 'MT' ], $response->get_data()['removed_unsupported_countries'] );
 	}
 
 	/**

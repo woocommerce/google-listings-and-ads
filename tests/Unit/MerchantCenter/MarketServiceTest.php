@@ -336,11 +336,12 @@ class MarketServiceTest extends UnitTest {
 	}
 
 	public function test_reset_markets_deletes_target_audience_and_markets_options(): void {
-		$this->options->expects( $this->exactly( 2 ) )
+		$this->options->expects( $this->exactly( 3 ) )
 			->method( 'delete' )
 			->withConsecutive(
 				[ OptionsInterface::TARGET_AUDIENCE ],
-				[ OptionsInterface::MARKETS ]
+				[ OptionsInterface::MARKETS ],
+				[ OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED ]
 			);
 
 		$this->market_service->reset_markets();

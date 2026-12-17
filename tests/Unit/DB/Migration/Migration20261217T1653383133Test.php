@@ -10,7 +10,6 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\UpdateAllProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\UpdateShippingSettings;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
-use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Exception;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -42,14 +41,14 @@ class Migration20261217T1653383133Test extends UnitTest {
 	/** @var MockObject|UpdateAllProducts */
 	protected $update_all_products;
 
-	/** @var MockObject|WC */
-	protected $wc;
-
 	/** @var Migration20261217T1653383133 */
 	protected $migration;
 
 	/** @var array Stored option values keyed by option name. */
 	protected $stored = [];
+
+	/** @var array Option values written by the migration, keyed by option name. */
+	protected $updated = [];
 
 	public function setUp(): void {
 		global $wpdb;
@@ -62,7 +61,6 @@ class Migration20261217T1653383133Test extends UnitTest {
 		$this->job_repository           = $this->createMock( JobRepository::class );
 		$this->update_shipping_settings = $this->createMock( UpdateShippingSettings::class );
 		$this->update_all_products      = $this->createMock( UpdateAllProducts::class );
-		$this->wc                       = $this->createMock( WC::class );
 
 		$this->google_helper->method( 'is_country_supported' )->willReturnCallback(
 			function ( string $country ): bool {
@@ -76,6 +74,13 @@ class Migration20261217T1653383133Test extends UnitTest {
 			}
 		);
 
+		$this->options->method( 'update' )->willReturnCallback(
+			function ( string $name, $value ): bool {
+				$this->updated[ $name ] = $value;
+				return true;
+			}
+		);
+
 		$this->job_repository->method( 'get' )->willReturnMap(
 			[
 				[ UpdateShippingSettings::class, $this->update_shipping_settings ],
@@ -83,15 +88,12 @@ class Migration20261217T1653383133Test extends UnitTest {
 			]
 		);
 
-		$this->wc->method( 'get_base_country' )->willReturn( 'US' );
-
 		$this->migration = new Migration20261217T1653383133(
 			$wpdb,
 			$this->options,
 			$this->google_helper,
 			$this->market_service,
-			$this->job_repository,
-			$this->wc
+			$this->job_repository
 		);
 	}
 
@@ -104,16 +106,6 @@ class Migration20261217T1653383133Test extends UnitTest {
 			'location'  => 'selected',
 			'countries' => [ 'DE', 'LT', 'FR', 'MT' ],
 		];
-
-		$this->options->expects( $this->once() )
-			->method( 'update' )
-			->with(
-				OptionsInterface::TARGET_AUDIENCE,
-				[
-					'location'  => 'selected',
-					'countries' => [ 'DE', 'FR' ],
-				]
-			);
 
 		$removed = [];
 		$this->market_service->expects( $this->exactly( 2 ) )
@@ -129,56 +121,27 @@ class Migration20261217T1653383133Test extends UnitTest {
 
 		$this->migration->apply();
 
-		$this->assertSame( [ 'LT', 'MT' ], $removed );
-	}
-
-	public function test_falls_back_to_supported_base_country_when_no_country_is_left() {
-		$this->stored[ OptionsInterface::TARGET_AUDIENCE ] = [
-			'location'  => 'selected',
-			'countries' => [ 'LT' ],
-		];
-
-		$this->options->expects( $this->once() )
-			->method( 'update' )
-			->with(
-				OptionsInterface::TARGET_AUDIENCE,
-				[
-					'location'  => 'selected',
-					'countries' => [ 'US' ],
-				]
-			);
-
-		$this->migration->apply();
-	}
-
-	public function test_leaves_list_empty_when_base_country_is_unsupported() {
-		$this->wc = $this->createMock( WC::class );
-		$this->wc->method( 'get_base_country' )->willReturn( 'LV' );
-
-		global $wpdb;
-		$this->migration = new Migration20261217T1653383133(
-			$wpdb,
-			$this->options,
-			$this->google_helper,
-			$this->market_service,
-			$this->job_repository,
-			$this->wc
+		$this->assertSame(
+			[
+				'location'  => 'selected',
+				'countries' => [ 'DE', 'FR' ],
+			],
+			$this->updated[ OptionsInterface::TARGET_AUDIENCE ]
 		);
+		$this->assertSame( [ 'LT', 'MT' ], $removed );
+		$this->assertSame( [ 'LT', 'MT' ], $this->updated[ OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED ] );
+	}
 
+	public function test_keeps_target_audience_when_every_country_is_unsupported() {
 		$this->stored[ OptionsInterface::TARGET_AUDIENCE ] = [
 			'location'  => 'selected',
-			'countries' => [ 'LV' ],
+			'countries' => [ 'LT', 'LV' ],
 		];
 
-		$this->options->expects( $this->once() )
-			->method( 'update' )
-			->with(
-				OptionsInterface::TARGET_AUDIENCE,
-				[
-					'location'  => 'selected',
-					'countries' => [],
-				]
-			);
+		$this->options->expects( $this->never() )->method( 'update' );
+		$this->market_service->expects( $this->never() )->method( 'remove_shipping_rows_for_country' );
+		$this->update_shipping_settings->expects( $this->never() )->method( 'schedule' );
+		$this->update_all_products->expects( $this->never() )->method( 'schedule' );
 
 		$this->migration->apply();
 	}
@@ -229,9 +192,27 @@ class Migration20261217T1653383133Test extends UnitTest {
 				}
 			);
 
+		$this->update_shipping_settings->expects( $this->never() )->method( 'schedule' );
+
 		$this->migration->apply();
 
 		$this->assertSame( [ 'lt', 'si' ], $deleted );
+		$this->assertSame( [ 'LT', 'SI' ], $this->updated[ OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED ] );
+		$this->assertArrayNotHasKey( OptionsInterface::TARGET_AUDIENCE, $this->updated );
+	}
+
+	public function test_records_each_removed_country_once() {
+		$this->stored[ OptionsInterface::MARKETS ]         = [
+			'lt' => [ 'country' => 'LT' ],
+		];
+		$this->stored[ OptionsInterface::TARGET_AUDIENCE ] = [
+			'location'  => 'selected',
+			'countries' => [ 'DE', 'LT', 'EE' ],
+		];
+
+		$this->migration->apply();
+
+		$this->assertSame( [ 'LT', 'EE' ], $this->updated[ OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED ] );
 	}
 
 	public function test_continues_when_a_market_delete_fails() {
@@ -262,11 +243,12 @@ class Migration20261217T1653383133Test extends UnitTest {
 			}
 		);
 
-		$this->options->expects( $this->once() )->method( 'update' );
-
 		$this->migration->apply();
 
 		$this->assertSame( [ 'si' ], $deleted );
 		$this->assertSame( 1, $exceptions );
+		$this->assertSame( [ 'DE' ], $this->updated[ OptionsInterface::TARGET_AUDIENCE ]['countries'] );
+		// The market that failed to delete is still stored, so it is not reported as removed.
+		$this->assertSame( [ 'SI', 'EE' ], $this->updated[ OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED ] );
 	}
 }
