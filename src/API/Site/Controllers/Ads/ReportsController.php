@@ -37,6 +37,19 @@ class ReportsController extends BaseReportsController {
 	protected const MAX_PRODUCT_DAY_INTERVAL_DAYS = 366;
 
 	/**
+	 * Maximum span, in days, allowed for a programs report segmented by day.
+	 *
+	 * The chart query returns one row per day for the whole date range, and the Google Ads
+	 * client holds every row of a response in memory, so a range of several years exhausts
+	 * PHP memory. Requests beyond this are rejected.
+	 *
+	 * 366 rather than 365 so a full year that includes a leap day is still accepted.
+	 *
+	 * @since x.x.x
+	 */
+	protected const MAX_PROGRAM_DAY_INTERVAL_DAYS = 366;
+
+	/**
 	 * Most chart rows a report filtered by product or campaign IDs may need: the number of
 	 * products or campaigns times the number of intervals (days, weeks...) in the date range.
 	 *
@@ -94,7 +107,7 @@ class ReportsController extends BaseReportsController {
 		return function ( Request $request ) {
 			try {
 				$args  = $this->prepare_query_arguments( $request );
-				$error = $this->validate_interval_rows( $args, 'campaigns' );
+				$error = $this->validate_program_day_interval_range( $args ) ?? $this->validate_interval_rows( $args, 'campaigns' );
 				if ( null !== $error ) {
 					return $error;
 				}
@@ -144,20 +157,9 @@ class ReportsController extends BaseReportsController {
 	 * @return WP_Error|null WP_Error when the range exceeds the allowed span, otherwise null.
 	 */
 	public function validate_product_day_interval_range( array $args ): ?WP_Error {
-		if ( 'day' !== ( $args['interval'] ?? '' ) ) {
-			return null;
-		}
+		$days = $this->get_day_interval_span( $args );
 
-		$after  = $args['after'] ?? null;
-		$before = $args['before'] ?? null;
-
-		if ( ! $after instanceof DateTime || ! $before instanceof DateTime ) {
-			return null;
-		}
-
-		$days = (int) $after->diff( $before )->format( '%a' );
-
-		if ( $days > self::MAX_PRODUCT_DAY_INTERVAL_DAYS ) {
+		if ( null !== $days && $days > self::MAX_PRODUCT_DAY_INTERVAL_DAYS ) {
 			return new WP_Error(
 				'gla_report_date_range_too_large',
 				sprintf(
@@ -170,6 +172,61 @@ class ReportsController extends BaseReportsController {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Reject a programs report segmented by day whose date range is too wide.
+	 *
+	 * Only applies to the day interval. Coarser intervals (week/month/quarter/year) keep
+	 * the number of chart rows low regardless of span.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param array $args Prepared query arguments (after/before as DateTime, interval).
+	 *
+	 * @return WP_Error|null WP_Error when the range exceeds the allowed span, otherwise null.
+	 */
+	protected function validate_program_day_interval_range( array $args ): ?WP_Error {
+		$days = $this->get_day_interval_span( $args );
+
+		if ( null !== $days && $days > self::MAX_PROGRAM_DAY_INTERVAL_DAYS ) {
+			return new WP_Error(
+				'gla_report_date_range_too_large',
+				sprintf(
+					/* translators: %d number of days */
+					__( 'The date range for a daily programs report cannot exceed %d days. Use a shorter range or a coarser interval.', 'google-listings-and-ads' ),
+					self::MAX_PROGRAM_DAY_INTERVAL_DAYS
+				),
+				[ 'status' => 400 ]
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Get the span, in days, of a report segmented by day.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param array $args Prepared query arguments (after/before as DateTime, interval).
+	 *
+	 * @return int|null Days between after and before, or null when the report is not
+	 *                  segmented by day or has no DateTime range.
+	 */
+	protected function get_day_interval_span( array $args ): ?int {
+		if ( 'day' !== ( $args['interval'] ?? '' ) ) {
+			return null;
+		}
+
+		$after  = $args['after'] ?? null;
+		$before = $args['before'] ?? null;
+
+		if ( ! $after instanceof DateTime || ! $before instanceof DateTime ) {
+			return null;
+		}
+
+		return (int) $after->diff( $before )->format( '%a' );
 	}
 
 	/**

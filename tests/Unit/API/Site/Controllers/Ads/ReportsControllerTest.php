@@ -140,6 +140,77 @@ class ReportsControllerTest extends RESTControllerUnitTest {
 	}
 
 	/**
+	 * Run the protected programs date-range validation with the given prepared args.
+	 *
+	 * @param array $args Prepared query arguments.
+	 *
+	 * @return WP_Error|null
+	 */
+	private function validate_program( array $args ) {
+		$method = new ReflectionMethod( $this->controller, 'validate_program_day_interval_range' );
+		$method->setAccessible( true );
+
+		return $method->invoke( $this->controller, $args );
+	}
+
+	public function test_rejects_program_day_interval_range_over_the_max() {
+		$result = $this->validate_program(
+			[
+				'interval' => 'day',
+				'after'    => new DateTime( '2024-01-01' ),
+				'before'   => new DateTime( '2025-01-02' ),
+			]
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'gla_report_date_range_too_large', $result->get_error_code() );
+		$this->assertStringContainsString( 'daily programs report', $result->get_error_message() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+	}
+
+	public function test_allows_program_day_interval_range_at_the_max() {
+		// 2024 is a leap year, so this full year spans 366 days.
+		$result = $this->validate_program(
+			[
+				'interval' => 'day',
+				'after'    => new DateTime( '2024-01-01' ),
+				'before'   => new DateTime( '2025-01-01' ),
+			]
+		);
+
+		$this->assertNull( $result );
+	}
+
+	public function test_program_day_interval_range_ignores_non_day_intervals_regardless_of_span() {
+		$result = $this->validate_program(
+			[
+				'interval' => 'week',
+				'after'    => new DateTime( '2020-01-01' ),
+				'before'   => new DateTime( '2025-01-01' ),
+			]
+		);
+
+		$this->assertNull( $result );
+	}
+
+	public function test_programs_report_rejects_day_interval_range_over_the_max() {
+		$this->ads_report->expects( $this->never() )->method( 'get_report_data' );
+
+		$response = $this->do_request(
+			self::ROUTE_PROGRAMS,
+			'GET',
+			[
+				'interval' => 'day',
+				'after'    => '2018-01-01T00:00:00',
+				'before'   => '2026-01-01T00:00:00',
+			]
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'gla_report_date_range_too_large', $response->get_data()['code'] );
+	}
+
+	/**
 	 * Build a list of product IDs.
 	 *
 	 * @param int $count Number of IDs.
