@@ -656,6 +656,89 @@ class NotificationServiceTest extends UnitTest {
 		$this->assertArrayNotHasKey( 'notification-b', $state );
 	}
 
+	public function test_suppressed_notification_shows_as_new_once_nothing_hides_it() {
+		$hiding_condition_met = true;
+
+		$hiding = $this->createMock( NotificationEvaluatorInterface::class );
+		$hiding->method( 'get_id' )->willReturn( 'notification-a' );
+		$hiding->method( 'get_priority' )->willReturn( 10 );
+		$hiding->method( 'get_snooze_duration' )->willReturn( null );
+		$hiding->method( 'should_show' )->willReturnCallback(
+			function () use ( &$hiding_condition_met ): bool {
+				return $hiding_condition_met;
+			}
+		);
+
+		$this->set_evaluators(
+			[
+				$hiding,
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, true, [ 'notification-a' ] ),
+			]
+		);
+
+		// notification-b showed a day ago, before notification-a's condition was met.
+		$shown_at = time() - DAY_IN_SECONDS;
+		update_user_meta( get_current_user_id(), 'gla_notifications_state', [ 'notification-b' => [ 'triggered_at' => $shown_at ] ] );
+
+		$this->service->get_notifications();
+
+		$state = get_user_meta( get_current_user_id(), 'gla_notifications_state', true );
+		$this->assertArrayNotHasKey( 'notification-b', $state );
+
+		$hiding_condition_met = false;
+		$notifications        = $this->service->get_notifications();
+
+		$this->assertSame( 'notification-b', $notifications[0]['id'] );
+		$this->assertGreaterThan( $shown_at, $notifications[0]['triggered_at'] );
+	}
+
+	public function test_suppressed_notification_keeps_the_rest_of_its_state() {
+		$this->set_evaluators(
+			[
+				$this->create_mocked_evaluator( 'notification-a', 10, true ),
+				$this->create_mocked_suppressible_evaluator( 'notification-b', 20, true, [ 'notification-a' ] ),
+			]
+		);
+
+		$snoozed_until = time() - HOUR_IN_SECONDS;
+		update_user_meta(
+			get_current_user_id(),
+			'gla_notifications_state',
+			[
+				'notification-b' => [
+					'triggered_at'  => time() - DAY_IN_SECONDS,
+					'snoozed_until' => $snoozed_until,
+				],
+			]
+		);
+
+		$this->service->get_notifications();
+
+		$state = get_user_meta( get_current_user_id(), 'gla_notifications_state', true );
+
+		$this->assertSame( [ 'snoozed_until' => $snoozed_until ], $state['notification-b'] );
+	}
+
+	public function test_suppressed_site_scoped_notification_loses_its_trigger_time() {
+		$paid_orders = $this->create_stubbed_condition_evaluator( PaidOrdersEvaluator::class, '__return_true' );
+		$paid_orders->refresh();
+
+		$this->set_evaluators(
+			[
+				$paid_orders,
+				$this->create_mocked_evaluator( 'sales-not-growing', 100, true ),
+			]
+		);
+
+		update_option( 'gla_' . OptionsInterface::NOTIFICATIONS_SITE_STATE, [ 'paid-orders' => [ 'triggered_at' => time() - DAY_IN_SECONDS ] ] );
+
+		$this->service->get_notifications();
+
+		$site_state = get_option( 'gla_' . OptionsInterface::NOTIFICATIONS_SITE_STATE, [] );
+
+		$this->assertArrayNotHasKey( 'paid-orders', $site_state );
+	}
+
 	public function test_failing_suppressing_evaluator_does_not_hide_others() {
 		$failing = $this->createMock( NotificationEvaluatorInterface::class );
 		$failing->method( 'get_id' )->willReturn( 'notification-a' );

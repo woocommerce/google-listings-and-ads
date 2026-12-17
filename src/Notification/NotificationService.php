@@ -105,7 +105,7 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	 * refresh is scheduled instead of evaluating it during this request.
 	 *
 	 * Leaves out a suppressible notification while the condition of a notification that hides it
-	 * is met. The left-out notification records no trigger time until it shows.
+	 * is met. The left-out notification has no trigger time, so it shows as new once nothing hides it.
 	 *
 	 * @return array[] List of [ 'id' => string, 'triggered_at' => int ] entries.
 	 */
@@ -156,12 +156,10 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 				$conditions_met[ $suppressing_id ] = $this->is_condition_met( $suppressor );
 			}
 
-			if ( $this->is_suppressed( $evaluator, $conditions_met ) ) {
-				continue;
-			}
-
-			$id          = $evaluator->get_id();
-			$site_scoped = $evaluator instanceof SiteScopedNotificationEvaluatorInterface;
+			$id            = $evaluator->get_id();
+			$site_scoped   = $evaluator instanceof SiteScopedNotificationEvaluatorInterface;
+			$suppressed    = $this->is_suppressed( $evaluator, $conditions_met );
+			$state_changed = false;
 
 			if ( $site_scoped ) {
 				$state = &$site_state;
@@ -169,21 +167,33 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 				$state = &$user_state;
 			}
 
-			// Record the trigger time the first time the condition is met, and never overwrite it.
-			if ( ! isset( $state[ $id ]['triggered_at'] ) ) {
-				$state[ $id ]['triggered_at'] = time();
+			if ( $suppressed && isset( $state[ $id ]['triggered_at'] ) ) {
+				// Forget the trigger time, so the notification shows as new once nothing hides it.
+				unset( $state[ $id ]['triggered_at'] );
 
-				if ( $site_scoped ) {
-					$site_state_changed = true;
-				} else {
-					$user_state_changed = true;
+				if ( empty( $state[ $id ] ) ) {
+					unset( $state[ $id ] );
 				}
+
+				$state_changed = true;
+			} elseif ( ! $suppressed && ! isset( $state[ $id ]['triggered_at'] ) ) {
+				// Record the trigger time the first time the notification shows, and keep it while it shows.
+				$state[ $id ]['triggered_at'] = time();
+				$state_changed                = true;
 			}
 
-			$notifications[] = [
-				'id'           => $id,
-				'triggered_at' => $state[ $id ]['triggered_at'],
-			];
+			if ( $state_changed && $site_scoped ) {
+				$site_state_changed = true;
+			} elseif ( $state_changed ) {
+				$user_state_changed = true;
+			}
+
+			if ( ! $suppressed ) {
+				$notifications[] = [
+					'id'           => $id,
+					'triggered_at' => $state[ $id ]['triggered_at'],
+				];
+			}
 
 			unset( $state );
 		}
