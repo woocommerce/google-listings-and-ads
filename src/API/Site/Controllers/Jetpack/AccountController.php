@@ -9,6 +9,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\Interactive
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\ReferrerParamsTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TransportMethods;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Middleware;
+use Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits\JetpackConnectionTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\RESTServer;
 use WP_REST_Request as Request;
@@ -24,6 +25,7 @@ defined( 'ABSPATH' ) || exit;
 class AccountController extends BaseOptionsController {
 
 	use InteractiveSessionTrait;
+	use JetpackConnectionTrait;
 	use ReferrerParamsTrait;
 
 	/**
@@ -39,7 +41,7 @@ class AccountController extends BaseOptionsController {
 	/**
 	 * Retain the connected state to prevent multiple external calls to validate the token.
 	 *
-	 * @var bool
+	 * @var bool|\WP_Error|null
 	 */
 	private $jetpack_connected_state;
 
@@ -109,16 +111,7 @@ class AccountController extends BaseOptionsController {
 	 */
 	protected function get_connect_callback(): callable {
 		return function ( Request $request ) {
-			// Register the site to WPCOM, or repair a broken connection.
-			// A healthy connection is left untouched: only the user authorization is needed.
-			// Keep in sync with the `connect` action in ConnectionTest::handle_actions().
-			$result = true;
-			if ( ! $this->manager->is_connected() ) {
-				$result = $this->manager->register();
-			} elseif ( true !== $this->manager->get_tokens()->validate_blog_token() ) {
-				// The check can also return a WP_Error, for example when WordPress.com rejects the token.
-				$result = $this->manager->reconnect();
-			}
+			$result = $this->prepare_jetpack_connection( $this->manager );
 
 			if ( is_wp_error( $result ) ) {
 				return new Response(
@@ -193,24 +186,26 @@ class AccountController extends BaseOptionsController {
 	 */
 	protected function get_connected_callback(): callable {
 		return function ( Request $request ) {
+			$connected = $this->is_jetpack_connected();
+
 			// Only record ToS acceptance for a user acting in the admin UI,
 			// not for requests authenticated by API keys or application passwords.
 			if (
-				$this->is_jetpack_connected() &&
+				$connected &&
 				! $this->options->get( OptionsInterface::WP_TOS_ACCEPTED ) &&
 				$this->is_interactive_session( $request )
 			) {
 				$this->log_wp_tos_accepted();
 			}
 
-			// Update connection status when it changed.
-			if ( (bool) $this->options->get( OptionsInterface::JETPACK_CONNECTED ) !== $this->is_jetpack_connected() ) {
-				$this->options->update( OptionsInterface::JETPACK_CONNECTED, $this->is_jetpack_connected() );
+			// The daily reconnect check needs the last confirmed state even during an outage.
+			if ( ! is_wp_error( $this->jetpack_connected_state ) && (bool) $this->options->get( OptionsInterface::JETPACK_CONNECTED ) !== $connected ) {
+				$this->options->update( OptionsInterface::JETPACK_CONNECTED, $connected );
 			}
 
 			$user_data = $this->get_jetpack_user_data();
 			return [
-				'active'      => $this->display_boolean( $this->is_jetpack_connected() ),
+				'active'      => $this->display_boolean( $connected ),
 				'owner'       => $this->display_boolean( $this->is_jetpack_connection_owner() ),
 				'displayName' => $user_data['display_name'] ?? '',
 				'email'       => $user_data['email'] ?? '',
@@ -225,18 +220,13 @@ class AccountController extends BaseOptionsController {
 	 * @return bool
 	 */
 	protected function is_jetpack_connected(): bool {
-		if ( null !== $this->jetpack_connected_state ) {
-			return $this->jetpack_connected_state;
+		if ( null === $this->jetpack_connected_state ) {
+			$this->jetpack_connected_state = $this->manager->has_connected_owner() && $this->manager->is_connected()
+				? $this->check_jetpack_blog_token( $this->manager )
+				: false;
 		}
 
-		if ( ! $this->manager->has_connected_owner() || ! $this->manager->is_connected() ) {
-			$this->jetpack_connected_state = false;
-			return false;
-		}
-
-		// Send an external request to validate the token. The check can also return a WP_Error.
-		$this->jetpack_connected_state = true === $this->manager->get_tokens()->validate_blog_token();
-		return $this->jetpack_connected_state;
+		return true === $this->jetpack_connected_state;
 	}
 
 	/**

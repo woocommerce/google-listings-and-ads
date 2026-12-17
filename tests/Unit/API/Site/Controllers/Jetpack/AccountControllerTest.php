@@ -232,11 +232,22 @@ class AccountControllerTest extends RESTControllerUnitTest {
 	}
 
 	/**
-	 * A rejected blog token also reaches us as a WP_Error, because WordPress.com answers the check with an error status.
+	 * @return array
 	 */
-	public function test_reconnect_when_blog_token_check_returns_wp_error() {
+	public function broken_blog_token_provider(): array {
+		return [
+			'rejected'  => [ 'blog_token_check_failed' ],
+			'malformed' => [ 'malformed_token' ],
+		];
+	}
+
+	/**
+	 * @dataProvider broken_blog_token_provider
+	 * @param string $code Jetpack error code.
+	 */
+	public function test_reconnect_when_blog_token_check_returns_wp_error( string $code ) {
 		$this->manager->method( 'is_connected' )->willReturn( true );
-		$this->tokens->method( 'validate_blog_token' )->willReturn( new WP_Error( 'blog_token_check_failed', 'Error message' ) );
+		$this->tokens->method( 'validate_blog_token' )->willReturn( new WP_Error( $code, 'Error message' ) );
 		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
 
 		$this->manager->expects( $this->never() )->method( 'register' );
@@ -251,6 +262,23 @@ class AccountControllerTest extends RESTControllerUnitTest {
 		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
 
 		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	public function test_connect_preserves_the_connection_when_token_validation_times_out() {
+		$this->manager->method( 'is_connected' )->willReturn( true );
+		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
+		$this->tokens->expects( $this->once() )->method( 'validate_blog_token' )
+			->willReturn( new WP_Error( 'http_request_failed', 'Request timed out.' ) );
+
+		$this->manager->expects( $this->never() )->method( 'register' );
+		$this->manager->expects( $this->never() )->method( 'reconnect' );
+		$this->manager->expects( $this->never() )->method( 'get_authorization_url' );
+
+		$response = $this->do_interactive_request( self::ROUTE_CONNECT, 'POST' );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'error', $response->get_data()['status'] );
+		$this->assertStringContainsString( 'Please try again', $response->get_data()['message'] );
 	}
 
 	public function test_connect_does_not_reconnect_a_healthy_connection() {
@@ -451,14 +479,17 @@ class AccountControllerTest extends RESTControllerUnitTest {
 	}
 
 	/**
-	 * Tests that a token check returning a WP_Error is reported as not connected.
+	 * @dataProvider broken_blog_token_provider
+	 * @param string $code Jetpack error code.
 	 */
-	public function test_connected_token_check_returns_wp_error() {
+	public function test_connected_token_check_returns_wp_error( string $code ) {
 		$this->manager->method( 'has_connected_owner' )->willReturn( true );
 		$this->manager->method( 'is_connected' )->willReturn( true );
 		$this->manager->method( 'is_connection_owner' )->willReturn( true );
-		$this->tokens->method( 'validate_blog_token' )->willReturn( new WP_Error( 'blog_token_check_failed', 'Error message' ) );
+		$this->tokens->method( 'validate_blog_token' )->willReturn( new WP_Error( $code, 'Error message' ) );
 		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
+		$this->options->method( 'get' )->with( OptionsInterface::JETPACK_CONNECTED )->willReturn( true );
+		$this->options->expects( $this->once() )->method( 'update' )->with( OptionsInterface::JETPACK_CONNECTED, false );
 
 		$response = $this->do_request( self::ROUTE_CONNECTED, 'GET' );
 
@@ -472,6 +503,22 @@ class AccountControllerTest extends RESTControllerUnitTest {
 			$response->get_data()
 		);
 		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	public function test_connected_keeps_the_saved_state_when_token_validation_times_out() {
+		$this->manager->method( 'has_connected_owner' )->willReturn( true );
+		$this->manager->method( 'is_connected' )->willReturn( true );
+		$this->manager->method( 'is_connection_owner' )->willReturn( true );
+		$this->manager->method( 'get_tokens' )->willReturn( $this->tokens );
+		$this->tokens->expects( $this->once() )->method( 'validate_blog_token' )
+			->willReturn( new WP_Error( 'http_request_failed', 'Request timed out.' ) );
+		$this->options->method( 'get' )->willReturn( true );
+		$this->options->expects( $this->never() )->method( 'update' );
+
+		$response = $this->do_request( self::ROUTE_CONNECTED, 'GET' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'no', $response->get_data()['active'] );
 	}
 
 	public function test_disconnected() {
