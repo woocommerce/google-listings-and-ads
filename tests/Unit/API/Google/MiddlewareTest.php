@@ -256,6 +256,16 @@ class MiddlewareTest extends UnitTest {
 		$this->middleware->create_merchant_account();
 	}
 
+	public function test_create_merchant_account_zero_id() {
+		$this->generate_create_account_mock( [ 'id' => 0 ] );
+
+		$this->merchant->expects( $this->never() )->method( 'update_merchant_id' );
+
+		$this->expectException( Exception::class );
+		$this->expectExceptionMessage( 'Invalid response when creating account' );
+		$this->middleware->create_merchant_account();
+	}
+
 	public function test_create_merchant_account() {
 		$test_timezone = 'America/New_York';
 		$test_bcp47    = 'en-US';
