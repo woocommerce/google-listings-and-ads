@@ -249,13 +249,34 @@ class ServiceBasedMerchantStateTest extends ContainerAwareUnitTest {
 		$this->assertTrue( $result );
 	}
 
+	public function test_has_physical_products_returns_false_when_the_catalog_fills_whole_batches_exactly() {
+		$this->create_products( self::BATCH_SIZE, true );
+
+		$offsets        = [];
+		$record_offsets = function ( $args ) use ( &$offsets ) {
+			$offsets[] = (int) ( $args['offset'] ?? 0 );
+
+			return $args;
+		};
+
+		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $record_offsets );
+
+		$result = $this->service_based_merchant_state->has_physical_products();
+
+		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $record_offsets );
+
+		// A full batch means another query, which comes back empty and ends a complete scan.
+		$this->assertSame( [ 0, self::BATCH_SIZE ], $offsets );
+		$this->assertFalse( $result );
+	}
+
 	public function test_has_physical_products_stops_when_the_query_keeps_returning_the_same_batch() {
 		// More products than a single batch, none of them reporting that they need shipping.
 		$this->create_products( self::BATCH_SIZE + 1 );
 
 		$queries       = 0;
 		$ignore_offset = function ( $args ) use ( &$queries ) {
-			++$queries;
+			$this->fail_on_endless_scan( ++$queries );
 			$args['offset'] = 0;
 
 			return $args;
@@ -284,7 +305,7 @@ class ServiceBasedMerchantStateTest extends ContainerAwareUnitTest {
 		$alternate_offset = function ( $args ) use ( &$queries ) {
 			// Batches cycle A, B, A, B... so no batch ever equals the one right before it.
 			$args['offset'] = ( 0 === $queries % 2 ) ? 0 : self::BATCH_SIZE;
-			++$queries;
+			$this->fail_on_endless_scan( ++$queries );
 
 			return $args;
 		};
@@ -314,7 +335,9 @@ class ServiceBasedMerchantStateTest extends ContainerAwareUnitTest {
 		// More virtual products than a single batch.
 		$this->create_products( self::BATCH_SIZE + 1, true );
 
-		$ignore_offset = function ( $args ) {
+		$queries       = 0;
+		$ignore_offset = function ( $args ) use ( &$queries ) {
+			$this->fail_on_endless_scan( ++$queries );
 			$args['offset'] = 0;
 
 			return $args;
@@ -328,6 +351,18 @@ class ServiceBasedMerchantStateTest extends ContainerAwareUnitTest {
 
 		// The physical product is never reached, but an incomplete scan must not report a store without physical products.
 		$this->assertTrue( $result );
+	}
+
+	/**
+	 * Fails the test when a scan whose pagination is overridden keeps querying, so that a scan
+	 * that never ends shows up as a failed test and not as a job that runs out of time.
+	 *
+	 * @param int $queries Number of queries the scan has made so far.
+	 */
+	private function fail_on_endless_scan( int $queries ): void {
+		if ( $queries > 10 ) {
+			$this->fail( 'The scan did not stop after 10 queries.' );
+		}
 	}
 
 	/**
