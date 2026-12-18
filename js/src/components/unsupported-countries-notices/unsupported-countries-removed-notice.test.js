@@ -94,7 +94,21 @@ describe( 'UnsupportedCountriesRemovedNotice', () => {
 
 		expect(
 			screen.getByText(
-				"Google Merchant Center doesn't support Lithuania, Malta yet. We removed these countries from your target countries and markets, so your products are no longer listed there."
+				"Google Merchant Center doesn't support Lithuania and Malta yet. We removed these countries from your target countries and markets, so your products are no longer listed there."
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'uses the singular form for one removed country', () => {
+		useTargetAudience.mockReturnValue( {
+			data: { removed_unsupported_countries: [ 'LT' ] },
+		} );
+
+		render( <UnsupportedCountriesRemovedNotice /> );
+
+		expect(
+			screen.getByText(
+				"Google Merchant Center doesn't support Lithuania yet. We removed it from your target countries and markets, so your products are no longer listed there."
 			)
 		).toBeInTheDocument();
 	} );

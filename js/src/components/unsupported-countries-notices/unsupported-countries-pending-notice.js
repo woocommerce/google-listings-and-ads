@@ -14,11 +14,16 @@ import useTargetAudience from '~/hooks/useTargetAudience';
 import usePreference from '~/hooks/usePreference';
 import useCountryKeyNameMap from '~/hooks/useCountryKeyNameMap';
 import { PENDING_NOTICE_DISMISSED_KEY } from './constants';
-import { getCountryNames, getCountryCodesKey } from './utils';
+import {
+	getCountryNames,
+	getCountryCodesKey,
+	hasOnlyUnsupportedCountries,
+} from './utils';
 
 /**
  * Warns the merchant that their target countries still include countries
  * Google Merchant Center does not support, and asks them to choose supported ones.
+ * When none of their countries is supported, it also says that syncing is paused.
  *
  * The dismissal is stored with the countries it covered,
  * so the notice shows again if the list of unsupported countries changes.
@@ -35,6 +40,24 @@ const UnsupportedCountriesPendingNotice = () => {
 		return null;
 	}
 
+	const message = hasOnlyUnsupportedCountries( data )
+		? sprintf(
+				/* translators: %s: list of country names, e.g. "Slovenia and Lithuania". */
+				__(
+					"Google Merchant Center doesn't support %s yet, so product syncing is paused. Edit your primary market on the Markets tab to choose a supported country.",
+					'google-listings-and-ads'
+				),
+				getCountryNames( countries, keyNameMap )
+			)
+		: sprintf(
+				/* translators: %s: list of country names, e.g. "Slovenia and Lithuania". */
+				__(
+					"Google Merchant Center doesn't support %s yet, so your products aren't listed there. Edit your primary market on the Markets tab to choose a supported country.",
+					'google-listings-and-ads'
+				),
+				getCountryNames( countries, keyNameMap )
+			);
+
 	const handleDismiss = () => {
 		set(
 			PREFERENCES_STORE_NAMESPACE,
@@ -50,14 +73,7 @@ const UnsupportedCountriesPendingNotice = () => {
 			isDismissible={ true }
 			onRemove={ handleDismiss }
 		>
-			{ sprintf(
-				/* translators: %s: list of country names, separated by commas. */
-				__(
-					"Google Merchant Center doesn't support %s yet, so your products aren't listed there. Edit your primary market on the Markets tab to choose a supported country.",
-					'google-listings-and-ads'
-				),
-				getCountryNames( countries, keyNameMap )
-			) }
+			{ message }
 		</Notice>
 	);
 };

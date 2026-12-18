@@ -70,14 +70,36 @@ describe( 'UnsupportedCountriesPendingNotice', () => {
 
 	it( 'names the unsupported countries', () => {
 		useTargetAudience.mockReturnValue( {
-			data: { unsupported_countries: UNSUPPORTED },
+			data: {
+				location: 'selected',
+				countries: [ 'DE', ...UNSUPPORTED ],
+				unsupported_countries: UNSUPPORTED,
+			},
 		} );
 
 		render( <UnsupportedCountriesPendingNotice /> );
 
 		expect(
 			screen.getByText(
-				"Google Merchant Center doesn't support Malta, Lithuania yet, so your products aren't listed there. Edit your primary market on the Markets tab to choose a supported country."
+				"Google Merchant Center doesn't support Malta and Lithuania yet, so your products aren't listed there. Edit your primary market on the Markets tab to choose a supported country."
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'says syncing is paused when no selected country is supported', () => {
+		useTargetAudience.mockReturnValue( {
+			data: {
+				location: 'selected',
+				countries: UNSUPPORTED,
+				unsupported_countries: UNSUPPORTED,
+			},
+		} );
+
+		render( <UnsupportedCountriesPendingNotice /> );
+
+		expect(
+			screen.getByText(
+				"Google Merchant Center doesn't support Malta and Lithuania yet, so product syncing is paused. Edit your primary market on the Markets tab to choose a supported country."
 			)
 		).toBeInTheDocument();
 	} );

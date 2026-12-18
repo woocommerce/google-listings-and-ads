@@ -14,7 +14,7 @@ import MarketFields from '../market-fields';
 import ModalFooter from './modal-footer';
 import UnsupportedCountriesNotice from './unsupported-countries-notice';
 import isPrimaryMarket from '../../utils/isPrimaryMarket';
-import { hasOnlyUnsupportedCountries } from './utils';
+import { hasOnlyUnsupportedCountries } from '~/components/unsupported-countries-notices/utils';
 import './index.scss';
 
 /**
@@ -61,11 +61,11 @@ const EditMarketModal = ( { market, onRequestClose } ) => {
 				<AppSpinner />
 			) : (
 				<>
-					{ isPrimary && <UnsupportedCountriesNotice /> }
 					<MarketForm
 						initialMarket={ initialMarket }
 						onSubmit={ onRequestClose }
 					>
+						{ isPrimary && <UnsupportedCountriesNotice /> }
 						<MarketFields />
 						<ModalFooter onCancel={ onRequestClose } />
 					</MarketForm>

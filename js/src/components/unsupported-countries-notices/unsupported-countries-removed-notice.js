@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { __, sprintf } from '@wordpress/i18n';
+import { _n, sprintf } from '@wordpress/i18n';
 import { useDispatch } from '@wordpress/data';
 import { Notice } from '@wordpress/components';
 import { store as preferencesStore } from '@wordpress/preferences';
@@ -45,9 +45,11 @@ const UnsupportedCountriesRemovedNotice = () => {
 			onRemove={ handleDismiss }
 		>
 			{ sprintf(
-				/* translators: %s: list of country names, separated by commas. */
-				__(
+				/* translators: %s: list of country names, e.g. "Slovenia and Lithuania". */
+				_n(
+					"Google Merchant Center doesn't support %s yet. We removed it from your target countries and markets, so your products are no longer listed there.",
 					"Google Merchant Center doesn't support %s yet. We removed these countries from your target countries and markets, so your products are no longer listed there.",
+					countries.length,
 					'google-listings-and-ads'
 				),
 				getCountryNames( countries, keyNameMap )
