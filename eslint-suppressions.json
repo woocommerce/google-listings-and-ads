@@ -144,6 +144,11 @@
       "count": 1
     }
   },
+  "js/src/components/mpn-migration-banner/index.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
   "js/src/components/order-value-condition-section/offer-free-shipping-checkbox.js": {
     "wpds/use-recommended-components": {
       "count": 1
@@ -525,6 +530,11 @@
     }
   },
   "js/src/pages/reports/compare-table-card.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
+  "js/src/pages/reports/partial-data-notice.js": {
     "wpds/use-recommended-components": {
       "count": 1
     }
