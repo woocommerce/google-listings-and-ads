@@ -24,7 +24,7 @@ jest.mock( '~/components/main-page-header', () =>
 	jest.fn( () => <div data-testid="main-page-header" /> )
 );
 
-jest.mock( '~/components/gtin-migration-banner', () => () => null );
+jest.mock( '~/components/migration-banners', () => () => null );
 
 jest.mock( './product-comparison-chart', () =>
 	jest.fn( () => <div data-testid="product-comparison-chart" /> )

@@ -13,7 +13,7 @@ import useDataViewsScript from '~/hooks/useDataViewsScript';
 import Banner from './banner';
 import ExperienceRatingBanner from '~/components/experience-rating-banner';
 import MainPageHeader from '~/components/main-page-header';
-import GtinMigrationBanner from '~/components/gtin-migration-banner';
+import MigrationBanners from '~/components/migration-banners';
 import PriceBenchmarkSuggestions from './price-benchmark-suggestions';
 import ProductComparisonChart from './product-comparison-chart';
 import './index.scss';
@@ -25,7 +25,7 @@ const PriceBenchmark = () => {
 		<div className="gla-price-benchmark">
 			<MainPageHeader />
 			<ExperienceRatingBanner />
-			<GtinMigrationBanner />
+			<MigrationBanners />
 			<Banner />
 			<ProductComparisonChart />
 

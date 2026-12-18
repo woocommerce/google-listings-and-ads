@@ -10,7 +10,7 @@ import { getNewPath, getQuery, getHistory } from '@woocommerce/navigation';
  */
 import DifferentCurrencyNotice from '~/components/different-currency-notice';
 import MainPageHeader from '~/components/main-page-header';
-import GtinMigrationBanner from '~/components/gtin-migration-banner';
+import MigrationBanners from '~/components/migration-banners';
 import CustomerEffortScorePrompt from '~/components/customer-effort-score-prompt';
 import AppDateRangeFilterPicker from './app-date-range-filter-picker';
 import SummarySection from './summary-section';
@@ -99,8 +99,8 @@ const Dashboard = () => {
 						<AddPaidCampaignButton
 							isSmall={ false }
 							isSecondary={ false }
-							isPrimary
 							eventProps={ { context: 'dashboard-header' } }
+							isPrimary
 						/>
 					}
 				/>
@@ -108,7 +108,7 @@ const Dashboard = () => {
 				<PMaxImproveAssetsBanner />
 				<ExperienceRatingBanner />
 				<DifferentCurrencyNotice context="dashboard" />
-				<GtinMigrationBanner />
+				<MigrationBanners />
 				<RaiseBudgetRecommendationBanner />
 				{ hasGoogleMCConnection && <YouTubeShoppingTour /> }
 				<div className="gla-dashboard__filter">

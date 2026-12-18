@@ -9,7 +9,7 @@ import { getQuery } from '@woocommerce/navigation';
  * Internal dependencies
  */
 import MainPageHeader from '~/components/main-page-header';
-import GtinMigrationBanner from '~/components/gtin-migration-banner';
+import MigrationBanners from '~/components/migration-banners';
 import IssuesTableCard from './issues-table-card';
 import ProductFeedTableCard from './product-feed-table-card';
 import SubmissionSuccessGuide from './submission-success-guide';
@@ -52,7 +52,7 @@ const ProductFeed = () => {
 		<>
 			<MainPageHeader />
 			<ExperienceRatingBanner />
-			<GtinMigrationBanner />
+			<MigrationBanners />
 			{ isSubmissionSuccessOpen && <SubmissionSuccessGuide /> }
 			{ canCESPromptOpen && (
 				<CustomerEffortScorePrompt

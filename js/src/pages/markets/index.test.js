@@ -13,7 +13,7 @@ jest.mock( '~/components/main-page-header', () =>
 	jest.fn( () => <div data-testid="main-page-header" /> )
 );
 
-jest.mock( '~/components/gtin-migration-banner', () => () => null );
+jest.mock( '~/components/migration-banners', () => () => null );
 
 jest.mock( '~/components/experience-rating-banner', () =>
 	jest.fn().mockReturnValue( null ).mockName( 'ExperienceRatingBanner' )

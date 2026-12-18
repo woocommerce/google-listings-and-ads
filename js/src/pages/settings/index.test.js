@@ -35,7 +35,7 @@ jest.mock( '~/data', () => ( {
 } ) );
 
 jest.mock( '~/components/main-page-header', () => () => null );
-jest.mock( '~/components/gtin-migration-banner', () => () => null );
+jest.mock( '~/components/migration-banners', () => () => null );
 jest.mock( '~/components/experience-rating-banner', () => () => null );
 jest.mock( '~/components/target-audience-section', () => () => null );
 jest.mock( '~/components/contact-information', () => ( {

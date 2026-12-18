@@ -15,7 +15,7 @@ import '~/data';
 jest.mock( '@wordpress/api-fetch' );
 jest.mock( '~/utils/tracks', () => ( { recordGlaEvent: jest.fn() } ) );
 jest.mock( '~/components/main-page-header', () => () => <div /> );
-jest.mock( '~/components/gtin-migration-banner', () => () => null );
+jest.mock( '~/components/migration-banners', () => () => null );
 jest.mock( '../reports-navigation', () => () => <div /> );
 jest.mock( './search-console-report-filters', () => () => (
 	<div>Date filters</div>

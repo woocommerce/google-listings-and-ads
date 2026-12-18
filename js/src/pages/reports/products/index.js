@@ -25,7 +25,7 @@ import useAdsCampaigns from '~/hooks/useAdsCampaigns';
 import AppSpinner from '~/components/app-spinner';
 import DifferentCurrencyNotice from '~/components/different-currency-notice';
 import MainPageHeader from '~/components/main-page-header';
-import GtinMigrationBanner from '~/components/gtin-migration-banner';
+import MigrationBanners from '~/components/migration-banners';
 import ProductsReportFilters from './products-report-filters';
 import SummarySection from '../summary-section';
 import ChartSection from '../chart-section';
@@ -149,7 +149,7 @@ const ProductsReportPage = () => {
 		<>
 			<MainPageHeader />
 			<DifferentCurrencyNotice context="reports-products" />
-			<GtinMigrationBanner />
+			<MigrationBanners />
 			<ReportsNavigation />
 			{ loaded ? (
 				<ProductsReport hasPaidSource={ hasPaidSource } />

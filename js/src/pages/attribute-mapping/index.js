@@ -10,7 +10,7 @@ import Section from '~/components/section';
 import AttributeMappingDescription from './attribute-mapping-description';
 import AttributeMappingTable from './attribute-mapping-table';
 import MainPageHeader from '~/components/main-page-header';
-import GtinMigrationBanner from '~/components/gtin-migration-banner';
+import MigrationBanners from '~/components/migration-banners';
 import ExperienceRatingBanner from '~/components/experience-rating-banner';
 import './index.scss';
 
@@ -24,7 +24,7 @@ const AttributeMapping = () => {
 		<div className="gla-attribute-mapping">
 			<MainPageHeader />
 			<ExperienceRatingBanner />
-			<GtinMigrationBanner />
+			<MigrationBanners />
 			<Section
 				title={ __( 'Manage attributes', 'google-listings-and-ads' ) }
 				description={ <AttributeMappingDescription /> }

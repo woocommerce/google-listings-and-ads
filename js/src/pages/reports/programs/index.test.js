@@ -21,7 +21,7 @@ jest.mock( './useProgramsReport', () => ( {
 jest.mock( '../useMetricsWithFormatter', () => ( metrics ) => metrics );
 jest.mock( '~/components/different-currency-notice', () => () => null );
 jest.mock( '~/components/main-page-header', () => () => null );
-jest.mock( '~/components/gtin-migration-banner', () => () => null );
+jest.mock( '~/components/migration-banners', () => () => null );
 jest.mock( './programs-report-filters', () => () => null );
 jest.mock( '../summary-section', () => () => null );
 jest.mock( '../chart-section', () => () => null );

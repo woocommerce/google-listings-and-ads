@@ -12,7 +12,7 @@ import useProgramsReport, { usePerformanceReport } from './useProgramsReport';
 import useMetricsWithFormatter from '../useMetricsWithFormatter';
 import DifferentCurrencyNotice from '~/components/different-currency-notice';
 import MainPageHeader from '~/components/main-page-header';
-import GtinMigrationBanner from '~/components/gtin-migration-banner';
+import MigrationBanners from '~/components/migration-banners';
 import ProgramsReportFilters from './programs-report-filters';
 import SummarySection from '../summary-section';
 import ChartSection from '../chart-section';
@@ -112,7 +112,7 @@ const ProgramsReport = () => {
 		<>
 			<MainPageHeader />
 			<DifferentCurrencyNotice context={ trackEventId } />
-			<GtinMigrationBanner />
+			<MigrationBanners />
 			<ReportsNavigation />
 			<ProgramsReportFilters
 				query={ getQuery() }

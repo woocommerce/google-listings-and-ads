@@ -21,8 +21,10 @@ jest.mock( './hooks/useRefreshGoogleSearchConsoleAccount', () => ( {
 } ) );
 
 jest.mock( '~/components/app-spinner', () => () => <div>Loading</div> );
-jest.mock( '~/components/main-page-header', () => () => <div>Page header</div> );
-jest.mock( '~/components/gtin-migration-banner', () => () => null );
+jest.mock( '~/components/main-page-header', () => () => (
+	<div>Page header</div>
+) );
+jest.mock( '~/components/migration-banners', () => () => null );
 jest.mock( '../reports-navigation', () => () => <div>Reports tabs</div> );
 jest.mock( './search-console-report-content', () => () => (
 	<div>Report content</div>
