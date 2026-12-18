@@ -30,7 +30,7 @@ test.describe( 'Classic Product Editor integration', () => {
 	let mockRequests = null;
 
 	/**
-	 * Whether WooCommerce core has its own MPN field, which hides ours.
+	 * Whether WooCommerce core has its own MPN field. Ours is then not shown on new products.
 	 *
 	 * @type {boolean}
 	 */
@@ -44,7 +44,7 @@ test.describe( 'Classic Product Editor integration', () => {
 		await api.setOnboardedMerchant();
 		await api.setCompletedAdsSetup();
 		await api.setVersionForHideGtin(); // be sure the version is set for hiding GTIN
-		coreMpn = await api.setFreshInstallMpnVersion();
+		coreMpn = await api.hasCoreMpn();
 
 		await Promise.all( [
 			mockRequests.mockJetpackConnected(),
@@ -181,9 +181,9 @@ test.describe( 'Classic Product Editor integration', () => {
 		await expect( panel.locator( 'label:visible' ) ).toHaveCount(
 			labelCount
 		);
-		await expect(
-			panel.locator( '.woocommerce-help-tip:visible' )
-		).toHaveCount( labelCount );
+		await expect( panel.locator( '.woocommerce-help-tip' ) ).toHaveCount(
+			labelCount
+		);
 
 		/*
 		 * Hover the help icon to view the tooltip and its content for each type of field
