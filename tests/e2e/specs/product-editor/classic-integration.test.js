@@ -131,8 +131,7 @@ test.describe( 'Classic Product Editor integration', () => {
 		await expect( panel.getByRole( 'combobox' ) ).toHaveCount( 8 );
 
 		/*
-		 * 7 <input type="text|date|time">:
-		 * - MPN
+		 * 6 <input type="text|date|time">:
 		 * - Size
 		 * - Color
 		 * - Material
@@ -140,7 +139,7 @@ test.describe( 'Classic Product Editor integration', () => {
 		 * - Availability date
 		 * - Availability time
 		 */
-		await expect( panel.getByRole( 'textbox' ) ).toHaveCount( 7 );
+		await expect( panel.getByRole( 'textbox' ) ).toHaveCount( 6 );
 
 		/*
 		 * 1 <input type="number">:
@@ -149,8 +148,7 @@ test.describe( 'Classic Product Editor integration', () => {
 		await expect( panel.getByRole( 'spinbutton' ) ).toHaveCount( 1 );
 
 		/*
-		 * 15 pairs of <label> and help icon buttons:
-		 * - MPN
+		 * 14 pairs of <label> and help icon buttons:
 		 * - Brand
 		 * - Condition
 		 * - Gender
@@ -166,9 +164,9 @@ test.describe( 'Classic Product Editor integration', () => {
 		 * - Availability date and time
 		 * - Adult content
 		 */
-		await expect( panel.locator( 'label:visible' ) ).toHaveCount( 15 );
+		await expect( panel.locator( 'label:visible' ) ).toHaveCount( 14 );
 		await expect( panel.locator( '.woocommerce-help-tip' ) ).toHaveCount(
-			15
+			14
 		);
 
 		/*
@@ -177,10 +175,7 @@ test.describe( 'Classic Product Editor integration', () => {
 		 */
 		const fields = [
 			// Text
-			[
-				'.gla_attributes_mpn_field',
-				/This code uniquely identifies the product to its manufacturer/i,
-			],
+			[ '.gla_attributes_color_field', /Color of the product/i ],
 
 			// Select with text
 			[
@@ -299,8 +294,7 @@ test.describe( 'Classic Product Editor integration', () => {
 		await expect( variation.getByRole( 'combobox' ) ).toHaveCount( 7 );
 
 		/*
-		 * 7 <input type="text|date|time"> for variation product:
-		 * - MPN
+		 * 6 <input type="text|date|time"> for variation product:
 		 * - Size
 		 * - Color
 		 * - Material
@@ -308,7 +302,7 @@ test.describe( 'Classic Product Editor integration', () => {
 		 * - Availability date
 		 * - Availability time
 		 */
-		await expect( variation.getByRole( 'textbox' ) ).toHaveCount( 7 );
+		await expect( variation.getByRole( 'textbox' ) ).toHaveCount( 6 );
 
 		/*
 		 * 1 <input type="number"> for variation product:
@@ -595,7 +589,7 @@ test.describe( 'Classic Product Editor integration', () => {
 		const pairs =
 			await editorUtils.getAvailableProductAttributesWithTestValues();
 
-		expect( pairs ).toHaveLength( 16 );
+		expect( pairs ).toHaveLength( 15 );
 
 		/*
 		 * Assert:
@@ -642,7 +636,7 @@ test.describe( 'Classic Product Editor integration', () => {
 				editorUtils.getPluginVariationMetaBox()
 			);
 
-		expect( pairs ).toHaveLength( 15 );
+		expect( pairs ).toHaveLength( 14 );
 
 		/*
 		 * Assert:
