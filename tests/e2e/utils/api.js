@@ -207,6 +207,17 @@ export async function setVersionForHideGtin() {
 }
 
 /**
+ * Set gla_install_wc_version to the running WooCommerce version, as a fresh install does.
+ *
+ * @return {Promise<boolean>} Whether WooCommerce core has its own MPN field, which hides ours.
+ */
+export async function setFreshInstallMpnVersion() {
+	return await api()
+		.post( 'gla-test/mpn-fresh-install' )
+		.then( ( response ) => response.data.core_mpn );
+}
+
+/**
  * Set gla_install_version for disabling GTIN
  */
 export async function setVersionForDisabledGtin() {

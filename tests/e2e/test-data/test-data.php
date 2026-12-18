@@ -100,6 +100,18 @@ function register_routes() {
 
 	register_rest_route(
 		'wc/v3',
+		'gla-test/mpn-fresh-install',
+		[
+			[
+				'methods'             => 'POST',
+				'callback'            => __NAMESPACE__ . '\set_fresh_install_mpn_version',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+			],
+		],
+	);
+
+	register_rest_route(
+		'wc/v3',
 		'gla-test/gtin-hidden',
 		[
 			[
@@ -519,6 +531,23 @@ function set_hidden_gtin_version() {
 	/** @var OptionsInterface $options */
 	$options = woogle_get_container()->get( OptionsInterface::class );
 	$options->update( OptionsInterface::INSTALL_VERSION, '2.9.0' );
+}
+
+/**
+ * Set gla_install_wc_version to the running WooCommerce version, as a fresh install does.
+ * The MPN field is then hidden when WooCommerce core has its own MPN field (11.4+),
+ * and shown as an editable field otherwise.
+ *
+ * @return WP_REST_Response Whether WooCommerce core has its own MPN field.
+ */
+function set_fresh_install_mpn_version() {
+	/** @var OptionsInterface $options */
+	$options = woogle_get_container()->get( OptionsInterface::class );
+	$options->update( OptionsInterface::INSTALL_WC_VERSION, WC_VERSION );
+
+	return new WP_REST_Response(
+		[ 'core_mpn' => method_exists( \WC_Product::class, 'get_mpn' ) ]
+	);
 }
 
 /**
