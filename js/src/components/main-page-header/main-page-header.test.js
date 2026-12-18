@@ -160,7 +160,7 @@ describe( 'MainPageHeader', () => {
 		render( <MainPageHeader /> );
 
 		expect( document.title ).toBe(
-			'Settings ‹ Google for WooCommerce ‹ Marketing ‹ WooCommerce ‹ My Store & Co — WooCommerce'
+			'Settings ‹ Google ‹ Marketing ‹ WooCommerce ‹ My Store & Co — WooCommerce'
 		);
 	} );
 

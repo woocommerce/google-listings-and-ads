@@ -8,7 +8,7 @@ import { getSetting } from '@woocommerce/settings';
 
 /**
  * Sets the browser tab title of a main page, in the format the wc-admin header uses,
- * e.g. "Dashboard ‹ Google for WooCommerce ‹ Marketing ‹ WooCommerce ‹ My Store — WooCommerce".
+ * e.g. "Dashboard ‹ Google ‹ Marketing ‹ WooCommerce ‹ My Store — WooCommerce".
  *
  * The wc-admin header sets the title on the other wc-admin pages. The main pages turn
  * that header off, so they set it here.
@@ -26,7 +26,7 @@ const useDocumentTitle = ( sectionTitle ) => {
 			__( 'WooCommerce', 'google-listings-and-ads' );
 		const sections = [
 			sectionTitle,
-			__( 'Google for WooCommerce', 'google-listings-and-ads' ),
+			__( 'Google', 'google-listings-and-ads' ),
 			__( 'Marketing', 'google-listings-and-ads' ),
 			woocommerceTranslation,
 		];
