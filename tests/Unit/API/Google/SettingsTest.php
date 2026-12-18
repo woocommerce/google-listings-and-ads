@@ -902,6 +902,65 @@ class SettingsTest extends UnitTest {
 		$this->assertSame( 1, $skipped() );
 	}
 
+	public function test_sync_shipping_skips_insert_when_no_flat_rate_gives_a_service(): void {
+		// The flat rate method: the store's only rate is for a country without a shipping time, so
+		// its service is left out and none remains. No test in this class may give this country a
+		// shipping time, because Settings::get_shipping_times() keeps its first result.
+		$primary_market = [
+			'countries'     => [ 'GB' ],
+			'currency'      => [ 'GBP' ],
+			'shipping_rate' => 'flat',
+			'shipping_time' => 'flat',
+		];
+
+		$this->market_service->method( 'has_syncable_markets' )->willReturn( true );
+		$this->market_service->method( 'get_primary_market' )->willReturn( $primary_market );
+		$this->market_service->method( 'get_participating_markets' )->willReturn( [ 'primary' => $primary_market ] );
+		$this->market_service->method( 'get_excluded_market_countries' )->willReturn( [] );
+
+		$this->options->method( 'get' )->willReturnCallback(
+			function ( $key, $fallback = null ) {
+				switch ( $key ) {
+					case OptionsInterface::MERCHANT_CENTER:
+						return [ 'shipping_rate' => 'flat' ];
+					case OptionsInterface::MERCHANT_ID:
+						return 1234567890;
+					default:
+						return $fallback;
+				}
+			}
+		);
+
+		$this->wc_proxy->method( 'get_woocommerce_currency' )->willReturn( 'GBP' );
+		$this->shipping_time_query->method( 'get_all_shipping_times' )->willReturn(
+			[
+				'US' => [
+					'time'     => 1,
+					'max_time' => 3,
+				],
+			]
+		);
+		$this->shipping_rate_query->method( 'get_results' )->willReturn(
+			[
+				[
+					'country' => 'GB',
+					'rate'    => 5,
+					'options' => [],
+				],
+			]
+		);
+
+		$this->assertInstanceOf( DBShippingSettingsAdapter::class, $this->invoke( 'generate_shipping_settings' ) );
+
+		$this->shipping_service->expects( $this->never() )->method( 'insert_shipping_settings' );
+
+		$skipped = $this->count_skipped_sync_messages();
+
+		$this->assertFalse( $this->settings->sync_shipping() );
+
+		$this->assertSame( 1, $skipped() );
+	}
+
 	public function test_sync_shipping_inserts_the_generated_services(): void {
 		$this->set_up_automatic_shipping_for_us(
 			[
