@@ -11,6 +11,7 @@ import useProgramsReport from './useProgramsReport';
 import useReportsAvailability from '~/hooks/useReportsAvailability';
 import useUrlQuery from '~/hooks/useUrlQuery';
 import { MISSING_FREE_LISTINGS_DATA } from '~/data/utils';
+import { FREE_LISTINGS_PROGRAM_ID, REPORT_PROGRAM_PARAM } from '~/constants';
 
 jest.mock( '@wordpress/data', () => ( {
 	useSelect: jest.fn(),
@@ -100,5 +101,48 @@ describe( 'useProgramsReport', () => {
 				missingFreeListingsData: MISSING_FREE_LISTINGS_DATA.NONE,
 			} )
 		);
+	} );
+
+	it( 'passes on the truncated flag and row limit of the paid report', () => {
+		useReportsAvailability.mockReturnValue( { hasMC: true } );
+		const truncatedPaidReport = {
+			...paidReport,
+			data: { ...paidReport.data, truncated: true, per_page: 200 },
+		};
+		getReport.mockImplementation( ( category, type ) =>
+			type === 'paid' ? truncatedPaidReport : freeReport
+		);
+
+		const { result } = renderHook( () => useProgramsReport() );
+
+		expect( result.current.data.truncated ).toBe( true );
+		expect( result.current.data.perPage ).toBe( 200 );
+	} );
+
+	it( 'is not truncated when the paid report has no truncated flag', () => {
+		useReportsAvailability.mockReturnValue( { hasMC: true } );
+
+		const { result } = renderHook( () => useProgramsReport() );
+
+		expect( result.current.data.truncated ).toBe( false );
+		expect( result.current.data.perPage ).toBeUndefined();
+	} );
+
+	it( 'is not truncated when only free listings are selected', () => {
+		useReportsAvailability.mockReturnValue( { hasMC: true } );
+		useUrlQuery.mockReturnValue( {
+			[ REPORT_PROGRAM_PARAM ]: String( FREE_LISTINGS_PROGRAM_ID ),
+		} );
+
+		const { result } = renderHook( () => useProgramsReport() );
+
+		expect( getReport ).not.toHaveBeenCalledWith(
+			'programs',
+			'paid',
+			expect.anything(),
+			expect.anything()
+		);
+		expect( result.current.data.truncated ).toBe( false );
+		expect( result.current.data.perPage ).toBeUndefined();
 	} );
 } );
