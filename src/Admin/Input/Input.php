@@ -202,9 +202,11 @@ class Input extends Form implements InputInterface {
 			'desc_tip'    => true,
 		];
 
+		// Disabled rather than readonly, so the field can't take focus and look editable.
+		// Saving is safe: AttributesForm::remove_non_editable_values() drops read-only values.
 		if ( $this->is_readonly ) {
 			$view_data['custom_attributes'] = [
-				'readonly' => 'readonly',
+				'disabled' => 'disabled',
 			];
 		}
 

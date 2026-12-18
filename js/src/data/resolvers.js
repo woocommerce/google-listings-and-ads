@@ -67,6 +67,7 @@ import {
 	receiveStoreCategories,
 	receiveTours,
 	receiveGtinMigrationStatus,
+	receiveMpnMigrationStatus,
 	receiveAdsRecommendations,
 	receiveCYOIncentives,
 	receiveEnhancedConversionsStatus,
@@ -778,6 +779,27 @@ export function* getGtinMigrationStatus() {
 			error,
 			__(
 				'There was an error getting the GTIN Migration Status.',
+				'google-listings-and-ads'
+			)
+		);
+	}
+}
+
+/**
+ * Resolver for getting the MPN Migration status.
+ */
+export function* getMpnMigrationStatus() {
+	try {
+		const response = yield apiFetch( {
+			path: `${ API_NAMESPACE }/mpn-migration`,
+		} );
+
+		yield receiveMpnMigrationStatus( response );
+	} catch ( error ) {
+		handleApiError(
+			error,
+			__(
+				'There was an error getting the MPN Migration Status.',
 				'google-listings-and-ads'
 			)
 		);

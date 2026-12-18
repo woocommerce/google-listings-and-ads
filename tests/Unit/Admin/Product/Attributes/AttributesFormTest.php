@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Admin\Product\A
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\SelectWithTextInput;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Text;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\AttributesForm;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\ContainerAwareUnitTest;
 
@@ -22,6 +23,11 @@ class AttributesFormTest extends ContainerAwareUnitTest {
 	public function setUp(): void {
 		parent::setUp();
 		$this->attribute_manager = $this->container->get( AttributeManager::class );
+	}
+
+	public function tearDown(): void {
+		$this->container->get( OptionsInterface::class )->delete( OptionsInterface::INSTALL_WC_VERSION );
+		parent::tearDown();
 	}
 
 	public function test_add_attribute_remove_attribute() {
@@ -130,6 +136,78 @@ class AttributesFormTest extends ContainerAwareUnitTest {
 		$this->assertEquals( $mpn_input->get_description(), $transformed_mpn_input->get_description() );
 	}
 
+	/**
+	 * @dataProvider mpn_select_with_text_visibility_provider
+	 *
+	 * @param string|null $install_wc_version
+	 * @param bool        $hidden_with_core_mpn
+	 */
+	public function test_init_input_copies_mpn_visibility_to_select_with_text_input( ?string $install_wc_version, bool $hidden_with_core_mpn ) {
+		$options = $this->container->get( OptionsInterface::class );
+		if ( null === $install_wc_version ) {
+			$options->delete( OptionsInterface::INSTALL_WC_VERSION );
+		} else {
+			$options->update( OptionsInterface::INSTALL_WC_VERSION, $install_wc_version );
+		}
+
+		add_filter(
+			'woocommerce_gla_product_attribute_value_options_mpn',
+			function ( array $value_options ) {
+				$value_options['yoast_seo'] = 'From Yoast WooCommerce SEO';
+				return $value_options;
+			}
+		);
+
+		$attribute_types    = $this->attribute_manager->get_attribute_types_for_product_types( [ 'simple', 'variation' ] );
+		$mpn_attribute_type = $attribute_types['mpn'];
+		$mpn_input_type     = call_user_func( [ $mpn_attribute_type, 'get_input_type' ] );
+
+		$mpn_input = AttributesForm::init_input( new $mpn_input_type(), new $mpn_attribute_type() );
+		$form      = new AttributesForm( $attribute_types );
+
+		$this->assertInstanceOf( SelectWithTextInput::class, $mpn_input );
+		if ( method_exists( \WC_Product::class, 'get_mpn' ) ) {
+			$this->assertSame( $hidden_with_core_mpn, $mpn_input->is_hidden() );
+			$this->assertSame( ! $hidden_with_core_mpn, $mpn_input->is_readonly() );
+			$this->assertSame( ! $hidden_with_core_mpn, $form->has( 'mpn' ) );
+		} else {
+			$this->assertFalse( $mpn_input->is_hidden() );
+			$this->assertFalse( $mpn_input->is_readonly() );
+			$this->assertTrue( $form->has( 'mpn' ) );
+		}
+	}
+
+	public function mpn_select_with_text_visibility_provider(): array {
+		return [
+			'installed on 11.4.0'        => [ '11.4.0', true ],
+			'installed on 11.4.0-beta.1' => [ '11.4.0-beta.1', true ],
+			'installed on 11.3.1'        => [ '11.3.1', false ],
+			'install version missing'    => [ null, false ],
+		];
+	}
+
+	public function test_remove_non_editable_values() {
+		$form = new AttributesForm( [] );
+		$form->add( ( new Text() )->set_id( 'editable' )->set_name( 'editable' ) );
+		$form->add( ( new Text() )->set_id( 'read_only' )->set_name( 'read_only' )->set_readonly( true ) );
+		$form->add( ( new Text() )->set_id( 'hidden' )->set_name( 'hidden' )->set_hidden( true ) );
+
+		$this->assertEquals(
+			[
+				'editable'    => 'a',
+				'not_in_form' => 'd',
+			],
+			$form->remove_non_editable_values(
+				[
+					'editable'    => 'a',
+					'read_only'   => 'b',
+					'hidden'      => 'c',
+					'not_in_form' => 'd',
+				]
+			)
+		);
+	}
+
 	public function test_get_attribute_product_types() {
 		$attribute_types       = $this->attribute_manager->get_attribute_types_for_product_types( [ 'simple' ] );
 		$bundle_attribute_type = $attribute_types['isBundle'];
@@ -186,6 +264,41 @@ class AttributesFormTest extends ContainerAwareUnitTest {
 		);
 	}
 
+	/**
+	 * @dataProvider mpn_view_data_provider
+	 *
+	 * @param string|null $mpn_value
+	 * @param bool        $shown_with_core_mpn
+	 */
+	public function test_get_view_data_hides_empty_read_only_mpn( ?string $mpn_value, bool $shown_with_core_mpn ) {
+		$attribute_types = $this->attribute_manager->get_attribute_types_for_product_types( [ 'simple' ] );
+		$data            = null === $mpn_value ? [] : [ 'mpn' => $mpn_value ];
+
+		$view_data = ( new AttributesForm( $attribute_types, $data ) )->get_view_data();
+
+		if ( method_exists( \WC_Product::class, 'get_mpn' ) ) {
+			$this->assertSame( $shown_with_core_mpn, isset( $view_data['children']['mpn'] ) );
+		} else {
+			$this->assertArrayHasKey( 'mpn', $view_data['children'] );
+		}
+	}
+
+	public function mpn_view_data_provider(): array {
+		return [
+			'no MPN'         => [ null, false ],
+			'empty MPN'      => [ '', false ],
+			'whitespace MPN' => [ '  ', false ],
+			'MPN with value' => [ 'MPN-123', true ],
+		];
+	}
+
+	public function test_get_view_data_keeps_empty_editable_mpn() {
+		$form = new AttributesForm( [] );
+		$form->add( ( new Text() )->set_id( 'mpn' )->set_name( 'mpn' ) );
+
+		$this->assertArrayHasKey( 'mpn', $form->get_view_data()['children'] );
+	}
+
 	public function test_get_view_data() {
 		add_filter(
 			'woocommerce_gla_attribute_hidden_product_types_isBundle',
@@ -197,7 +310,8 @@ class AttributesFormTest extends ContainerAwareUnitTest {
 
 		$attribute_types = $this->attribute_manager->get_attribute_types_for_product_types( [ 'simple' ] );
 
-		$form = new AttributesForm( $attribute_types );
+		// An MPN value keeps the read-only MPN field in the view when WooCommerce has a core MPN field.
+		$form = new AttributesForm( $attribute_types, [ 'mpn' => 'MPN-123' ] );
 		$form->set_name( 'attributes' );
 
 		$view_data = $form->get_view_data();
