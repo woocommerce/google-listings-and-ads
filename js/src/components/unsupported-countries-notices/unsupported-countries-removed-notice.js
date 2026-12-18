@@ -38,12 +38,7 @@ const UnsupportedCountriesRemovedNotice = () => {
 	};
 
 	return (
-		<Notice
-			className="gla-unsupported-countries-notice"
-			status="info"
-			isDismissible={ true }
-			onRemove={ handleDismiss }
-		>
+		<Notice status="info" onRemove={ handleDismiss }>
 			{ sprintf(
 				/* translators: %s: list of country names, e.g. "Slovenia and Lithuania". */
 				_n(

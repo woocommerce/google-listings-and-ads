@@ -40,23 +40,21 @@ const UnsupportedCountriesPendingNotice = () => {
 		return null;
 	}
 
-	const message = hasOnlyUnsupportedCountries( data )
-		? sprintf(
-				/* translators: %s: list of country names, e.g. "Slovenia and Lithuania". */
-				__(
-					"Google Merchant Center doesn't support %s yet, so product syncing is paused. Edit your primary market on the Markets tab to choose a supported country.",
-					'google-listings-and-ads'
-				),
-				getCountryNames( countries, keyNameMap )
+	const template = hasOnlyUnsupportedCountries( data )
+		? /* translators: %s: list of country names, e.g. "Slovenia and Lithuania". */
+			__(
+				"Google Merchant Center doesn't support %s yet, so product syncing is paused. Edit your primary market on the Markets tab to choose a supported country.",
+				'google-listings-and-ads'
 			)
-		: sprintf(
-				/* translators: %s: list of country names, e.g. "Slovenia and Lithuania". */
-				__(
-					"Google Merchant Center doesn't support %s yet, so your products aren't listed there. Edit your primary market on the Markets tab to choose a supported country.",
-					'google-listings-and-ads'
-				),
-				getCountryNames( countries, keyNameMap )
+		: /* translators: %s: list of country names, e.g. "Slovenia and Lithuania". */
+			__(
+				"Google Merchant Center doesn't support %s yet, so your products aren't listed there. Edit your primary market on the Markets tab to choose a supported country.",
+				'google-listings-and-ads'
 			);
+	const message = sprintf(
+		template,
+		getCountryNames( countries, keyNameMap )
+	);
 
 	const handleDismiss = () => {
 		set(
@@ -67,12 +65,7 @@ const UnsupportedCountriesPendingNotice = () => {
 	};
 
 	return (
-		<Notice
-			className="gla-unsupported-countries-notice"
-			status="warning"
-			isDismissible={ true }
-			onRemove={ handleDismiss }
-		>
+		<Notice status="warning" onRemove={ handleDismiss }>
 			{ message }
 		</Notice>
 	);
