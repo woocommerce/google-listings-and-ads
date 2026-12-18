@@ -13,9 +13,9 @@ if ( ! function_exists( 'wp_has_consent' ) ) {
 	/**
 	 * @param string $category Consent category.
 	 *
-	 * @return bool
+	 * @return mixed The filtered value as is, like WP Consent API 1.x. Version 2 declares a bool return type.
 	 */
-	function wp_has_consent( $category ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
-		return true;
+	function wp_has_consent( $category ) {
+		return apply_filters( 'wp_has_consent', true, $category );
 	}
 }

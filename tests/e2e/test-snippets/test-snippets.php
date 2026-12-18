@@ -43,9 +43,20 @@ add_filter(
 add_filter(
 	'wp_get_consent_type',
 	function () {
-		return 'optin';
+		// Allow tests to simulate an opt-out store or a store without a banner.
+		$type = sanitize_key( wp_unslash( $_GET['consent_type'] ?? 'optin' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( 'none' === $type ) {
+			return '';
+		}
+
+		return 'optout' === $type ? 'optout' : 'optin';
 	}
 );
+
+// Simulate a banner that determines the shopper's region in the browser.
+if ( isset( $_GET['wait_for_consent_type'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	add_filter( 'wp_consent_api_waitfor_consent_hook', '__return_true' );
+}
 
 /*
  * Mimic the `WooCommerceBrands` class to test plugin integration in product editor.
