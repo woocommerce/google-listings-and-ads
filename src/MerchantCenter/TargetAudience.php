@@ -81,6 +81,37 @@ class TargetAudience implements Service {
 	}
 
 	/**
+	 * Whether the merchant selected countries and Merchant Center supports none of them.
+	 *
+	 * In that case get_target_countries() falls back to the store base country, which the
+	 * merchant never chose. Syncing is paused until they pick a supported country.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return bool
+	 */
+	public function has_only_unsupported_countries(): bool {
+		$target_audience = $this->options->get( OptionsInterface::TARGET_AUDIENCE );
+
+		if ( ! is_array( $target_audience ) || 'selected' !== strtolower( (string) ( $target_audience['location'] ?? '' ) ) ) {
+			return false;
+		}
+
+		$countries = $target_audience['countries'] ?? [];
+		if ( ! is_array( $countries ) || empty( $countries ) ) {
+			return false;
+		}
+
+		foreach ( $countries as $country ) {
+			if ( $this->google_helper->is_country_supported( (string) $country ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
 	 * Return the main target country (default Store country).
 	 * If the store country is not included then use the first target country.
 	 *

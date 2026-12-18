@@ -520,6 +520,25 @@ class MerchantCenterServiceTest extends UnitTest {
 		$this->assertFalse( $this->mc_service->is_ready_for_syncing() );
 	}
 
+	public function test_is_ready_for_syncing_with_only_unsupported_countries() {
+		$this->mock_jetpack_connection( true, true );
+		$this->target_audience->method( 'has_only_unsupported_countries' )->willReturn( true );
+		$this->options->method( 'get' )
+			->withConsecutive(
+				[ OptionsInterface::GOOGLE_CONNECTED, false ],
+				[ OptionsInterface::MC_SETUP_COMPLETED_AT, false ]
+			)
+			->willReturnOnConsecutiveCalls(
+				true,
+				self::TEST_SETUP_COMPLETED
+			);
+
+		$this->merchant->expects( $this->never() )->method( 'get_claimed_url_hash' );
+		$this->transients->expects( $this->never() )->method( 'get' );
+
+		$this->assertFalse( $this->mc_service->is_ready_for_syncing() );
+	}
+
 	public function test_is_ready_for_syncing_while_jetpack_auth_paused() {
 		$this->mock_jetpack_connection( true, true, true );
 		$this->options->method( 'get' )

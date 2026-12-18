@@ -104,4 +104,38 @@ class TargetAudienceTest extends UnitTest {
 
 		$this->assertSame( 'DE', $this->target_audience->get_main_target_country() );
 	}
+
+	public function test_has_only_unsupported_countries_when_no_selected_country_is_supported() {
+		$this->options->method( 'get' )->willReturn(
+			[
+				'location'  => 'selected',
+				'countries' => [ 'LT', 'MT' ],
+			]
+		);
+
+		$this->assertTrue( $this->target_audience->has_only_unsupported_countries() );
+	}
+
+	public function test_has_only_unsupported_countries_when_some_selected_countries_are_supported() {
+		$this->options->method( 'get' )->willReturn(
+			[
+				'location'  => 'selected',
+				'countries' => [ 'LT', 'DE' ],
+			]
+		);
+
+		$this->assertFalse( $this->target_audience->has_only_unsupported_countries() );
+	}
+
+	public function test_has_only_unsupported_countries_for_all_location() {
+		$this->options->method( 'get' )->willReturn( [ 'location' => 'all' ] );
+
+		$this->assertFalse( $this->target_audience->has_only_unsupported_countries() );
+	}
+
+	public function test_has_only_unsupported_countries_without_saved_audience() {
+		$this->options->method( 'get' )->willReturn( null );
+
+		$this->assertFalse( $this->target_audience->has_only_unsupported_countries() );
+	}
 }

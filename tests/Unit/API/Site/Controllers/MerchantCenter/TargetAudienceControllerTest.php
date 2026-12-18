@@ -323,4 +323,26 @@ class TargetAudienceControllerTest extends RESTControllerUnitTest {
 		$this->assertEquals( 'Invalid parameter(s): countries', $response->get_data()['message'] );
 		$this->assertEquals( 400, $response->get_status() );
 	}
+
+	/**
+	 * Test that an update with a country Google Merchant Center does not support is rejected.
+	 */
+	public function test_update_target_audience_rejects_unsupported_country() {
+		$this->unsupported_countries = [ 'LT' ];
+
+		$this->options->expects( $this->never() )->method( 'update' );
+
+		$payload = [
+			'location'  => 'selected',
+			'countries' => [ 'DE', 'LT' ],
+		];
+
+		$response = $this->do_request( self::ROUTE_TARGET_AUDIENCE, 'POST', $payload );
+
+		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals(
+			'Google Merchant Center does not support LT yet. Remove it to save your settings.',
+			$response->get_data()['data']['params']['countries']
+		);
+	}
 }
