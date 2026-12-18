@@ -24,7 +24,8 @@ import useMetricsWithFormatter from '../useMetricsWithFormatter';
 import useAdsCampaigns from '~/hooks/useAdsCampaigns';
 import AppSpinner from '~/components/app-spinner';
 import DifferentCurrencyNotice from '~/components/different-currency-notice';
-import MainTabNav from '~/components/main-tab-nav';
+import MainPageHeader from '~/components/main-page-header';
+import MigrationBanners from '~/components/migration-banners';
 import ProductsReportFilters from './products-report-filters';
 import SummarySection from '../summary-section';
 import ChartSection from '../chart-section';
@@ -146,8 +147,9 @@ const ProductsReportPage = () => {
 
 	return (
 		<>
+			<MainPageHeader />
 			<DifferentCurrencyNotice context="reports-products" />
-			<MainTabNav />
+			<MigrationBanners />
 			<ReportsNavigation />
 			{ loaded ? (
 				<ProductsReport hasPaidSource={ hasPaidSource } />

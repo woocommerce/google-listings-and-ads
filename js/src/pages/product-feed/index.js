@@ -8,7 +8,8 @@ import { getQuery } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import MainTabNav from '~/components/main-tab-nav';
+import MainPageHeader from '~/components/main-page-header';
+import MigrationBanners from '~/components/migration-banners';
 import IssuesTableCard from './issues-table-card';
 import ProductFeedTableCard from './product-feed-table-card';
 import SubmissionSuccessGuide from './submission-success-guide';
@@ -49,8 +50,9 @@ const ProductFeed = () => {
 
 	return (
 		<>
+			<MainPageHeader />
 			<ExperienceRatingBanner />
-			<MainTabNav />
+			<MigrationBanners />
 			{ isSubmissionSuccessOpen && <SubmissionSuccessGuide /> }
 			{ canCESPromptOpen && (
 				<CustomerEffortScorePrompt
