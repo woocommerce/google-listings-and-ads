@@ -3,7 +3,6 @@
  */
 import { __ } from '@wordpress/i18n';
 import { useMemo } from '@wordpress/element';
-import { format } from '@wordpress/date';
 import { Chart } from '@woocommerce/components';
 import { getChartTypeForQuery } from '@woocommerce/date';
 
@@ -12,31 +11,12 @@ import { getChartTypeForQuery } from '@woocommerce/date';
  */
 import useUrlQuery from '~/hooks/useUrlQuery';
 import useStoreCurrency from '~/hooks/useStoreCurrency';
-import { getComparisonChartData } from './utils';
+import { getComparisonChartData, getChartDates } from './utils';
 
 const emptyMessage = __(
 	'No data for the selected date range',
 	'google-listings-and-ads'
 );
-
-/**
- * Utility to generate all dates between start and end (inclusive)
- *
- * @param {string} start - Start date in YYYY-MM-DD format.
- * @param {string} end - End date in YYYY-MM-DD format.
- * @return {string[]} Array of date strings in YYYY-MM-DD format.
- */
-function generateDateRange( start, end ) {
-	const dates = [];
-	const current = new Date( start );
-	const endDate = new Date( end );
-
-	while ( current <= endDate ) {
-		dates.push( format( 'Y-m-d', current ) );
-		current.setDate( current.getDate() + 1 );
-	}
-	return dates;
-}
 
 /**
  * The largest value for `key` within one period's intervals, or 0 if there are none.
@@ -166,10 +146,7 @@ export default function ChartSection( {
 			{}
 		);
 
-		// Generate full date range
-		const startDate = intervals[ 0 ].interval;
-		const endDate = intervals[ intervals.length - 1 ].interval;
-		const allDates = generateDateRange( startDate, endDate );
+		const allDates = getChartDates( intervals, query );
 
 		// Build chart data ensuring all dates are included
 		return allDates.map( ( date ) => {
@@ -182,7 +159,7 @@ export default function ChartSection( {
 				},
 			};
 		} );
-	}, [ key, label, loaded, intervals, comparison, scale ] );
+	}, [ key, label, loaded, intervals, query, comparison, scale ] );
 
 	const comparisonProps = comparison && {
 		yFormat: localizedChartFormatFn,

@@ -27,6 +27,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Middleware;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductResponse;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleProductService;
 use Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits\GTINMigrationUtilities;
+use Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits\JetpackConnectionTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Registerable;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
@@ -57,6 +58,7 @@ class ConnectionTest implements ContainerAwareInterface, Service, Registerable {
 
 	use ContainerAwareTrait;
 	use GTINMigrationUtilities;
+	use JetpackConnectionTrait;
 	use PluginHelper;
 
 	/**
@@ -839,15 +841,7 @@ class ConnectionTest implements ContainerAwareInterface, Service, Registerable {
 		$manager = $this->container->get( Manager::class );
 
 		if ( 'connect' === $_GET['action'] && check_admin_referer( 'connect' ) ) {
-			// Register the site to WPCOM, or repair a broken connection.
-			// A healthy connection is left untouched: only the user authorization is needed.
-			// Keep in sync with Jetpack\AccountController::get_connect_callback().
-			$result = true;
-			if ( ! $manager->is_connected() ) {
-				$result = $manager->register();
-			} elseif ( ! $manager->get_tokens()->validate_blog_token() ) {
-				$result = $manager->reconnect();
-			}
+			$result = $this->prepare_jetpack_connection( $manager );
 
 			if ( is_wp_error( $result ) ) {
 				$this->response .= $result->get_error_message();
