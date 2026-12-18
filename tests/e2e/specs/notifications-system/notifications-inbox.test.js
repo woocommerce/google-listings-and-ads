@@ -149,11 +149,16 @@ async function getSyncedNotificationCount( id ) {
 /**
  * Get the count element of the Marketing menu notifications badge.
  *
+ * The badge sits in a menu link, either the top-level Marketing item or the
+ * Overview submenu item. When the server renders it on the top-level item,
+ * WordPress copies the item's title, badge included, into the hidden
+ * `.wp-submenu-head` element. Matching only links skips that copy.
+ *
  * @return {import('@playwright/test').Locator} The badge count element.
  */
 function getBadgeCount() {
 	return page.locator(
-		'#toplevel_page_woocommerce-marketing .update-plugins .update-count'
+		'#toplevel_page_woocommerce-marketing a .update-plugins .update-count'
 	);
 }
 

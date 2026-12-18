@@ -3,6 +3,7 @@
  */
 import MockRequests from '../mock-requests';
 import { LOAD_STATE } from '../constants';
+import { removeCountryFromSearchBox } from '../page';
 
 export const PRIMARY_MARKET = {
 	id: 'primary',
@@ -523,6 +524,22 @@ export default class MarketsPage extends MockRequests {
 		return this.page.getByRole( 'dialog', {
 			name: 'Edit primary market',
 		} );
+	}
+
+	/**
+	 * Remove a country in the "Edit primary market" dialog and close the country dropdown.
+	 *
+	 * Removing a country always opens the dropdown. While it is open, the Save button
+	 * can be covered by it or pushed below the viewport, so click the heading to close it.
+	 *
+	 * @param {string} name The country name.
+	 * @return {Promise<void>}
+	 */
+	async removeCountryFromPrimaryMarket( name ) {
+		await removeCountryFromSearchBox( this.page, name );
+		await this.getEditPrimaryMarketModal()
+			.getByRole( 'heading', { name: 'Edit primary market' } )
+			.click();
 	}
 
 	/**

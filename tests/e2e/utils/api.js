@@ -207,6 +207,17 @@ export async function setVersionForHideGtin() {
 }
 
 /**
+ * Check whether WooCommerce core has its own MPN field (11.4+).
+ *
+ * @return {Promise<boolean>} Whether WooCommerce core has its own MPN field.
+ */
+export async function hasCoreMpn() {
+	return await api()
+		.get( 'gla-test/core-mpn' )
+		.then( ( response ) => response.data.core_mpn );
+}
+
+/**
  * Set gla_install_version for disabling GTIN
  */
 export async function setVersionForDisabledGtin() {

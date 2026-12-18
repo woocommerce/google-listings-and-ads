@@ -11,7 +11,6 @@ import {
 	clearServiceBasedMerchant,
 	setOnboardedMerchant,
 } from '../../utils/api';
-import { removeCountryFromSearchBox } from '../../utils/page';
 import MarketsPage, {
 	TERTIARY_MARKET,
 	PRIMARY_MARKET,
@@ -211,7 +210,7 @@ test.describe( 'Markets – multilingual store', () => {
 			await expect( modal ).toBeVisible();
 
 			// Save stays disabled until a value differs from what was loaded.
-			await removeCountryFromSearchBox( page, 'Canada' );
+			await marketsPage.removeCountryFromPrimaryMarket( 'Canada' );
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
@@ -238,7 +237,7 @@ test.describe( 'Markets – multilingual store', () => {
 			await marketsPage.getEditButtonForRow( /Primary Market/ ).click();
 			const modal = marketsPage.getEditPrimaryMarketModal();
 
-			await removeCountryFromSearchBox( page, 'Canada' );
+			await marketsPage.removeCountryFromPrimaryMarket( 'Canada' );
 
 			const updateRequest = page.waitForRequest(
 				( request ) =>
@@ -363,7 +362,7 @@ test.describe( 'Markets – multilingual store', () => {
 			await expect( modal ).toBeVisible();
 
 			// Save stays disabled until a value differs from what was loaded.
-			await removeCountryFromSearchBox( page, 'Canada' );
+			await marketsPage.removeCountryFromPrimaryMarket( 'Canada' );
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
@@ -781,7 +780,7 @@ test.describe( 'Markets – multilingual store', () => {
 			await expect( modal ).toBeVisible();
 
 			// Save stays disabled until a value differs from what was loaded.
-			await removeCountryFromSearchBox( page, 'Canada' );
+			await marketsPage.removeCountryFromPrimaryMarket( 'Canada' );
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
@@ -812,7 +811,7 @@ test.describe( 'Markets – multilingual store', () => {
 			await expect( modal ).toBeVisible();
 
 			// Save stays disabled until a value differs from what was loaded.
-			await removeCountryFromSearchBox( page, 'Canada' );
+			await marketsPage.removeCountryFromPrimaryMarket( 'Canada' );
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
@@ -1080,7 +1079,7 @@ test.describe( 'Markets – multilingual store', () => {
 			await expect( modal ).toBeVisible();
 
 			// Save stays disabled until a value differs from what was loaded.
-			await removeCountryFromSearchBox( page, 'Canada' );
+			await marketsPage.removeCountryFromPrimaryMarket( 'Canada' );
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
@@ -1111,7 +1110,7 @@ test.describe( 'Markets – multilingual store', () => {
 			await expect( modal ).toBeVisible();
 
 			// Save stays disabled until a value differs from what was loaded.
-			await removeCountryFromSearchBox( page, 'Canada' );
+			await marketsPage.removeCountryFromPrimaryMarket( 'Canada' );
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
