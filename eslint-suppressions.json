@@ -299,6 +299,11 @@
       "count": 1
     }
   },
+  "js/src/components/shipping-rate-section/no-shipping-rates-to-sync-notice/index.js": {
+    "wpds/use-recommended-components": {
+      "count": 1
+    }
+  },
   "js/src/components/tree-select-control/options.js": {
     "wpds/use-recommended-components": {
       "count": 1

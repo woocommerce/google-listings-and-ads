@@ -63,7 +63,7 @@ class SettingsSyncController extends BaseController {
 	protected function get_sync_endpoint_callback(): callable {
 		return function ( Request $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
 			try {
-				$this->settings->sync_shipping();
+				$shipping_synced = $this->settings->sync_shipping();
 
 				do_action( 'woocommerce_gla_mc_settings_sync' );
 
@@ -85,8 +85,10 @@ class SettingsSyncController extends BaseController {
 
 				return new Response(
 					[
-						'status'  => 'success',
-						'message' => __( 'Successfully synchronized settings with Google.', 'google-listings-and-ads' ),
+						'status'          => 'success',
+						'message'         => __( 'Successfully synchronized settings with Google.', 'google-listings-and-ads' ),
+						// False only when the sync says that it had nothing to send to Merchant Center.
+						'shipping_synced' => false !== $shipping_synced,
 					],
 					201
 				);
