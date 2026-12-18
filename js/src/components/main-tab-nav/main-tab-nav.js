@@ -11,6 +11,7 @@ import useReportsAvailability from '~/hooks/useReportsAvailability';
 import AppTabNav from '~/components/app-tab-nav';
 import useMenuEffect from '~/hooks/useMenuEffect';
 import GtinMigrationBanner from '~/components/gtin-migration-banner';
+import MpnMigrationBanner from '~/components/mpn-migration-banner';
 
 export const ALL_TABS = [
 	{
@@ -79,6 +80,7 @@ const MainTabNav = () => {
 	return (
 		<>
 			<GtinMigrationBanner />
+			<MpnMigrationBanner />
 			<AppTabNav tabs={ tabs } selectedKey={ selectedKey } />
 		</>
 	);

@@ -136,7 +136,13 @@ class VariationsAttributes implements Service, Registerable, Conditional {
 		$form_data = $form->get_data();
 
 		if ( ! empty( $form_data[ $variation_index ] ) ) {
-			$this->update_data( $variation, $form_data[ $variation_index ] );
+			$variation_data = $form_data[ $variation_index ];
+			$attribute_form = $form->get_children()[ (string) $variation_index ] ?? null;
+			if ( $attribute_form instanceof AttributesForm ) {
+				$variation_data = $attribute_form->remove_non_editable_values( $variation_data );
+			}
+
+			$this->update_data( $variation, $variation_data );
 		}
 	}
 

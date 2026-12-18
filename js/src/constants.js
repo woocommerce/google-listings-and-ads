@@ -147,6 +147,17 @@ export const GOOGLE_SERVICE_OAUTH_PARAM = 'google-service';
  */
 export const FOCUS_ACCOUNT_CARD_PARAM = 'focus-account-card';
 
+/**
+ * Query arg that opens the MPN migration confirmation dialog on the Google for WooCommerce
+ * pages when set to `confirm`. Removed from the URL once handled.
+ */
+export const MPN_MIGRATION_PARAM = 'mpn-migration';
+
+/**
+ * The `MPN_MIGRATION_PARAM` value that opens the MPN migration confirmation dialog.
+ */
+export const MPN_MIGRATION_CONFIRM = 'confirm';
+
 export const GOOGLE_SERVICE = {
 	TAG_MANAGER: 'tag-manager',
 	SEARCH_CONSOLE: 'search-console',
