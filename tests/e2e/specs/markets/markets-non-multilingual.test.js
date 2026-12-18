@@ -505,6 +505,11 @@ test.describe( 'Markets – non-multilingual store', () => {
 			// Save stays disabled until a value differs from what was loaded.
 			await removeCountryFromSearchBox( page, 'Canada' );
 
+			// Close the country dropdown, which otherwise covers the Save button.
+			await modal
+				.getByRole( 'heading', { name: 'Edit primary market' } )
+				.click();
+
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
 			await expect( modal ).not.toBeVisible();
@@ -535,6 +540,11 @@ test.describe( 'Markets – non-multilingual store', () => {
 
 			// Save stays disabled until a value differs from what was loaded.
 			await removeCountryFromSearchBox( page, 'Canada' );
+
+			// Close the country dropdown, which otherwise covers the Save button.
+			await modal
+				.getByRole( 'heading', { name: 'Edit primary market' } )
+				.click();
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
@@ -864,6 +874,11 @@ test.describe( 'Markets – non-multilingual store', () => {
 			// Save stays disabled until a value differs from what was loaded.
 			await removeCountryFromSearchBox( page, 'Canada' );
 
+			// Close the country dropdown, which otherwise covers the Save button.
+			await modal
+				.getByRole( 'heading', { name: 'Edit primary market' } )
+				.click();
+
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
 			await expect( modal ).not.toBeVisible();
@@ -894,6 +909,11 @@ test.describe( 'Markets – non-multilingual store', () => {
 
 			// Save stays disabled until a value differs from what was loaded.
 			await removeCountryFromSearchBox( page, 'Canada' );
+
+			// Close the country dropdown, which otherwise covers the Save button.
+			await modal
+				.getByRole( 'heading', { name: 'Edit primary market' } )
+				.click();
 
 			await modal.getByRole( 'button', { name: 'Save' } ).click();
 
