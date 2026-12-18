@@ -47,6 +47,10 @@ class PaidOrdersEvaluatorTest extends UnitTest {
 		$this->assertEquals( NotificationSnoozeDurations::PAID_ORDERS, $this->evaluator->get_snooze_duration() );
 	}
 
+	public function test_get_suppressed_by() {
+		$this->assertEquals( [ 'sales-not-growing', 'campaign-no-sales' ], $this->evaluator->get_suppressed_by() );
+	}
+
 	public function test_should_show_when_ten_or_more_revenue_orders() {
 		$evaluator = $this->create_evaluator_with_revenue_order_threshold( true );
 

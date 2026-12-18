@@ -104,6 +104,9 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	 * Cached evaluators report their stored result; when any of them is stale, one background
 	 * refresh is scheduled instead of evaluating it during this request.
 	 *
+	 * Leaves out a suppressible notification while the condition of a notification that hides it
+	 * is met. The left-out notification has no trigger time, so it shows as new once nothing hides it.
+	 *
 	 * @return array[] List of [ 'id' => string, 'triggered_at' => int ] entries.
 	 */
 	public function get_notifications(): array {
@@ -111,17 +114,52 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 			return [];
 		}
 
-		$evaluators         = $this->get_evaluators();
-		$user_state         = $this->get_user_state();
-		$site_state         = $this->get_site_state();
-		$user_state_changed = false;
-		$site_state_changed = false;
-		$needs_refresh      = false;
-		$notifications      = [];
+		$evaluators           = $this->get_evaluators();
+		$user_state           = $this->get_user_state();
+		$site_state           = $this->get_site_state();
+		$user_state_changed   = false;
+		$site_state_changed   = false;
+		$needs_refresh        = false;
+		$conditions_met       = [];
+		$dismissed_evaluators = [];
+		$shown_evaluators     = [];
+		$notifications        = [];
 
 		foreach ( $evaluators as $evaluator ) {
 			$id          = $evaluator->get_id();
-			$site_scoped = $evaluator instanceof SiteScopedNotificationEvaluatorInterface;
+			$scope_state = $evaluator instanceof SiteScopedNotificationEvaluatorInterface ? $site_state : $user_state;
+
+			if ( $this->is_dismissed( $evaluator, $scope_state[ $id ] ?? [] ) ) {
+				$dismissed_evaluators[ $id ] = $evaluator;
+				continue;
+			}
+
+			if ( $this->is_stale( $evaluator ) ) {
+				$needs_refresh = true;
+			}
+
+			$conditions_met[ $id ] = $this->is_condition_met( $evaluator );
+
+			if ( $conditions_met[ $id ] ) {
+				$shown_evaluators[] = $evaluator;
+			}
+		}
+
+		foreach ( $shown_evaluators as $evaluator ) {
+			// A dismissed notification still hides others. Check its condition only when it would hide
+			// this one, since checking a condition can be slow.
+			foreach ( $this->get_unchecked_suppressors( $evaluator, $dismissed_evaluators, $conditions_met ) as $suppressing_id => $suppressor ) {
+				if ( $this->is_stale( $suppressor ) ) {
+					$needs_refresh = true;
+				}
+
+				$conditions_met[ $suppressing_id ] = $this->is_condition_met( $suppressor );
+			}
+
+			$id            = $evaluator->get_id();
+			$site_scoped   = $evaluator instanceof SiteScopedNotificationEvaluatorInterface;
+			$suppressed    = $this->is_suppressed( $evaluator, $conditions_met );
+			$state_changed = false;
 
 			if ( $site_scoped ) {
 				$state = &$site_state;
@@ -129,43 +167,33 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 				$state = &$user_state;
 			}
 
-			if ( $this->is_dismissed( $evaluator, $state[ $id ] ?? [] ) ) {
-				unset( $state );
-				continue;
-			}
+			if ( $suppressed && isset( $state[ $id ]['triggered_at'] ) ) {
+				// Forget the trigger time, so the notification shows as new once nothing hides it.
+				unset( $state[ $id ]['triggered_at'] );
 
-			if ( $evaluator instanceof CachedNotificationEvaluatorInterface && $evaluator->needs_refresh() ) {
-				$needs_refresh = true;
-			}
-
-			// A notification is optional, so failing to evaluate one must never break the admin page.
-			try {
-				$should_show = $evaluator->should_show();
-			} catch ( Throwable $e ) {
-				do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
-				$should_show = false;
-			}
-
-			if ( ! $should_show ) {
-				unset( $state );
-				continue;
-			}
-
-			// Record the trigger time the first time the condition is met, and never overwrite it.
-			if ( ! isset( $state[ $id ]['triggered_at'] ) ) {
-				$state[ $id ]['triggered_at'] = time();
-
-				if ( $site_scoped ) {
-					$site_state_changed = true;
-				} else {
-					$user_state_changed = true;
+				if ( empty( $state[ $id ] ) ) {
+					unset( $state[ $id ] );
 				}
+
+				$state_changed = true;
+			} elseif ( ! $suppressed && ! isset( $state[ $id ]['triggered_at'] ) ) {
+				// Record the trigger time the first time the notification shows, and keep it while it shows.
+				$state[ $id ]['triggered_at'] = time();
+				$state_changed                = true;
 			}
 
-			$notifications[] = [
-				'id'           => $id,
-				'triggered_at' => $state[ $id ]['triggered_at'],
-			];
+			if ( $state_changed && $site_scoped ) {
+				$site_state_changed = true;
+			} elseif ( $state_changed ) {
+				$user_state_changed = true;
+			}
+
+			if ( ! $suppressed ) {
+				$notifications[] = [
+					'id'           => $id,
+					'triggered_at' => $state[ $id ]['triggered_at'],
+				];
+			}
 
 			unset( $state );
 		}
@@ -191,12 +219,15 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	 * Runs in the background job, where there is no current user, so it does no capability
 	 * check. A failing evaluator is reported and skipped so the others are still refreshed.
 	 *
+	 * Each evaluator is refreshed after the evaluators that hide it. After a cleared or expired
+	 * result, a hidden notification would otherwise show until their results are recalculated.
+	 *
 	 * @since 3.11.0
 	 *
 	 * @return void
 	 */
 	public function refresh_stale_evaluators(): void {
-		foreach ( $this->get_evaluators() as $evaluator ) {
+		foreach ( $this->get_evaluators_in_refresh_order() as $evaluator ) {
 			if ( ! $evaluator instanceof CachedNotificationEvaluatorInterface || ! $evaluator->needs_refresh() ) {
 				continue;
 			}
@@ -407,6 +438,131 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 		);
 
 		return $evaluators;
+	}
+
+	/**
+	 * Get all registered notification evaluators, each one after the evaluators that hide it and
+	 * otherwise in priority order.
+	 *
+	 * @return NotificationEvaluatorInterface[]
+	 */
+	private function get_evaluators_in_refresh_order(): array {
+		$evaluators = [];
+
+		foreach ( $this->get_evaluators() as $evaluator ) {
+			$evaluators[ $evaluator->get_id() ] = $evaluator;
+		}
+
+		$ordered = [];
+		$visited = [];
+
+		foreach ( $evaluators as $evaluator ) {
+			$this->add_in_refresh_order( $evaluator, $evaluators, $ordered, $visited );
+		}
+
+		return $ordered;
+	}
+
+	/**
+	 * Add the evaluator to the refresh order, after the evaluators that hide it.
+	 *
+	 * An evaluator is visited once, so a cycle in the hiding rules can't recurse forever.
+	 *
+	 * @param NotificationEvaluatorInterface   $evaluator  The notification evaluator.
+	 * @param NotificationEvaluatorInterface[] $evaluators All evaluators, keyed by ID.
+	 * @param NotificationEvaluatorInterface[] $ordered    The evaluators in refresh order so far.
+	 * @param bool[]                           $visited    The visited evaluators, keyed by ID.
+	 *
+	 * @return void
+	 */
+	private function add_in_refresh_order( NotificationEvaluatorInterface $evaluator, array $evaluators, array &$ordered, array &$visited ): void {
+		$id = $evaluator->get_id();
+
+		if ( isset( $visited[ $id ] ) ) {
+			return;
+		}
+
+		$visited[ $id ] = true;
+
+		if ( $evaluator instanceof SuppressibleNotificationEvaluatorInterface ) {
+			foreach ( $evaluator->get_suppressed_by() as $suppressing_id ) {
+				if ( isset( $evaluators[ $suppressing_id ] ) ) {
+					$this->add_in_refresh_order( $evaluators[ $suppressing_id ], $evaluators, $ordered, $visited );
+				}
+			}
+		}
+
+		$ordered[] = $evaluator;
+	}
+
+	/**
+	 * Whether the notification's condition is met.
+	 *
+	 * A notification is optional, so failing to evaluate one must never break the admin page.
+	 *
+	 * @param NotificationEvaluatorInterface $evaluator The notification evaluator.
+	 *
+	 * @return bool
+	 */
+	private function is_condition_met( NotificationEvaluatorInterface $evaluator ): bool {
+		try {
+			return $evaluator->should_show();
+		} catch ( Throwable $e ) {
+			do_action( 'woocommerce_gla_exception', $e, __METHOD__ );
+			return false;
+		}
+	}
+
+	/**
+	 * Whether the evaluator's stored result is missing or stale.
+	 *
+	 * @param NotificationEvaluatorInterface $evaluator The notification evaluator.
+	 *
+	 * @return bool
+	 */
+	private function is_stale( NotificationEvaluatorInterface $evaluator ): bool {
+		return $evaluator instanceof CachedNotificationEvaluatorInterface && $evaluator->needs_refresh();
+	}
+
+	/**
+	 * Get the dismissed evaluators that hide the notification and whose condition isn't checked yet.
+	 *
+	 * @param NotificationEvaluatorInterface   $evaluator            The notification evaluator.
+	 * @param NotificationEvaluatorInterface[] $dismissed_evaluators The dismissed evaluators, keyed by ID.
+	 * @param bool[]                           $conditions_met       Whether each checked notification's condition is met, keyed by ID.
+	 *
+	 * @return NotificationEvaluatorInterface[] The evaluators, keyed by ID.
+	 */
+	private function get_unchecked_suppressors( NotificationEvaluatorInterface $evaluator, array $dismissed_evaluators, array $conditions_met ): array {
+		if ( ! $evaluator instanceof SuppressibleNotificationEvaluatorInterface ) {
+			return [];
+		}
+
+		$suppressors = array_intersect_key( $dismissed_evaluators, array_flip( $evaluator->get_suppressed_by() ) );
+
+		return array_diff_key( $suppressors, $conditions_met );
+	}
+
+	/**
+	 * Whether the notification is hidden by another notification whose condition is met.
+	 *
+	 * @param NotificationEvaluatorInterface $evaluator      The notification evaluator.
+	 * @param bool[]                         $conditions_met Whether each checked notification's condition is met, keyed by ID.
+	 *
+	 * @return bool
+	 */
+	private function is_suppressed( NotificationEvaluatorInterface $evaluator, array $conditions_met ): bool {
+		if ( ! $evaluator instanceof SuppressibleNotificationEvaluatorInterface ) {
+			return false;
+		}
+
+		foreach ( $evaluator->get_suppressed_by() as $id ) {
+			if ( ! empty( $conditions_met[ $id ] ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
