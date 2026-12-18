@@ -100,6 +100,18 @@ function register_routes() {
 
 	register_rest_route(
 		'wc/v3',
+		'gla-test/core-mpn',
+		[
+			[
+				'methods'             => 'GET',
+				'callback'            => __NAMESPACE__ . '\get_core_mpn',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+			],
+		],
+	);
+
+	register_rest_route(
+		'wc/v3',
 		'gla-test/gtin-hidden',
 		[
 			[
@@ -519,6 +531,18 @@ function set_hidden_gtin_version() {
 	/** @var OptionsInterface $options */
 	$options = woogle_get_container()->get( OptionsInterface::class );
 	$options->update( OptionsInterface::INSTALL_VERSION, '2.9.0' );
+}
+
+/**
+ * Check whether WooCommerce core has its own MPN field (11.4+).
+ * The plugin's MPN field is then not shown on products without a plugin MPN value.
+ *
+ * @return WP_REST_Response Whether WooCommerce core has its own MPN field.
+ */
+function get_core_mpn() {
+	return new WP_REST_Response(
+		[ 'core_mpn' => method_exists( \WC_Product::class, 'get_mpn' ) ]
+	);
 }
 
 /**

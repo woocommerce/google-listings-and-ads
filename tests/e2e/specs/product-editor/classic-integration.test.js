@@ -29,6 +29,13 @@ test.describe( 'Classic Product Editor integration', () => {
 	 */
 	let mockRequests = null;
 
+	/**
+	 * Whether WooCommerce core has its own MPN field. Ours is then not shown on new products.
+	 *
+	 * @type {boolean}
+	 */
+	let coreMpn = false;
+
 	test.beforeAll( async ( { browser } ) => {
 		page = await browser.newPage();
 		editorUtils = getClassicProductEditorUtils( page );
@@ -37,6 +44,7 @@ test.describe( 'Classic Product Editor integration', () => {
 		await api.setOnboardedMerchant();
 		await api.setCompletedAdsSetup();
 		await api.setVersionForHideGtin(); // be sure the version is set for hiding GTIN
+		coreMpn = await api.hasCoreMpn();
 
 		await Promise.all( [
 			mockRequests.mockJetpackConnected(),
@@ -131,7 +139,8 @@ test.describe( 'Classic Product Editor integration', () => {
 		await expect( panel.getByRole( 'combobox' ) ).toHaveCount( 8 );
 
 		/*
-		 * 6 <input type="text|date|time">:
+		 * 7 <input type="text|date|time">, or 6 when WooCommerce core has its own MPN field:
+		 * - MPN
 		 * - Size
 		 * - Color
 		 * - Material
@@ -139,7 +148,9 @@ test.describe( 'Classic Product Editor integration', () => {
 		 * - Availability date
 		 * - Availability time
 		 */
-		await expect( panel.getByRole( 'textbox' ) ).toHaveCount( 6 );
+		await expect( panel.getByRole( 'textbox' ) ).toHaveCount(
+			coreMpn ? 6 : 7
+		);
 
 		/*
 		 * 1 <input type="number">:
@@ -148,7 +159,8 @@ test.describe( 'Classic Product Editor integration', () => {
 		await expect( panel.getByRole( 'spinbutton' ) ).toHaveCount( 1 );
 
 		/*
-		 * 14 pairs of <label> and help icon buttons:
+		 * 15 pairs of <label> and help icon buttons, or 14 when WooCommerce core has its own MPN field:
+		 * - MPN
 		 * - Brand
 		 * - Condition
 		 * - Gender
@@ -164,9 +176,13 @@ test.describe( 'Classic Product Editor integration', () => {
 		 * - Availability date and time
 		 * - Adult content
 		 */
-		await expect( panel.locator( 'label:visible' ) ).toHaveCount( 14 );
+		const labelCount = coreMpn ? 14 : 15;
+
+		await expect( panel.locator( 'label:visible' ) ).toHaveCount(
+			labelCount
+		);
 		await expect( panel.locator( '.woocommerce-help-tip' ) ).toHaveCount(
-			14
+			labelCount
 		);
 
 		/*
@@ -175,7 +191,14 @@ test.describe( 'Classic Product Editor integration', () => {
 		 */
 		const fields = [
 			// Text
-			[ '.gla_attributes_color_field', /Color of the product/i ],
+			[
+				coreMpn
+					? '.gla_attributes_size_field'
+					: '.gla_attributes_mpn_field',
+				coreMpn
+					? /size of the product/i
+					: /This code uniquely identifies the product to its manufacturer/i,
+			],
 
 			// Select with text
 			[
@@ -294,7 +317,8 @@ test.describe( 'Classic Product Editor integration', () => {
 		await expect( variation.getByRole( 'combobox' ) ).toHaveCount( 7 );
 
 		/*
-		 * 6 <input type="text|date|time"> for variation product:
+		 * 7 <input type="text|date|time"> for variation product, or 6 when WooCommerce core has its own MPN field:
+		 * - MPN
 		 * - Size
 		 * - Color
 		 * - Material
@@ -302,7 +326,9 @@ test.describe( 'Classic Product Editor integration', () => {
 		 * - Availability date
 		 * - Availability time
 		 */
-		await expect( variation.getByRole( 'textbox' ) ).toHaveCount( 6 );
+		await expect( variation.getByRole( 'textbox' ) ).toHaveCount(
+			coreMpn ? 6 : 7
+		);
 
 		/*
 		 * 1 <input type="number"> for variation product:
@@ -589,7 +615,7 @@ test.describe( 'Classic Product Editor integration', () => {
 		const pairs =
 			await editorUtils.getAvailableProductAttributesWithTestValues();
 
-		expect( pairs ).toHaveLength( 15 );
+		expect( pairs ).toHaveLength( coreMpn ? 15 : 16 );
 
 		/*
 		 * Assert:
@@ -636,7 +662,7 @@ test.describe( 'Classic Product Editor integration', () => {
 				editorUtils.getPluginVariationMetaBox()
 			);
 
-		expect( pairs ).toHaveLength( 14 );
+		expect( pairs ).toHaveLength( coreMpn ? 14 : 15 );
 
 		/*
 		 * Assert:
