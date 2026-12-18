@@ -21,6 +21,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Handler\MockHa
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\HandlerStack;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Psr7\Request;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Psr7\Response;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Psr\Http\Message\RequestInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Psr\Http\Message\StreamInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\Container;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
@@ -286,7 +287,7 @@ class ClientTest extends UnitTest {
 		// POST is one is_retryable_request() rejects, so a 429 can only retry via the response
 		// branch, proving retry sees the response before handle_response_status throws.
 		$handler_stack = HandlerStack::create(
-			new MockHandler(
+			$this->mock_handler_without_delay(
 				[
 					new Response( 429, [], 'rate limited' ),
 					new Response( 200, [], 'ok' ),
@@ -878,9 +879,30 @@ class ClientTest extends UnitTest {
 	 * @return Client Mock client.
 	 */
 	protected function mock_client_with_handler( string $handler_function, array $mocked_responses ) {
-		$mock     = new MockHandler( $mocked_responses );
-		$handlers = HandlerStack::create( $mock );
+		$handlers = HandlerStack::create( $this->mock_handler_without_delay( $mocked_responses ) );
 		$handlers->push( $this->invoke_handler( $handler_function ) );
 		return new Client( [ 'handler' => $handlers ] );
+	}
+
+	/**
+	 * Returns a mock handler that answers without pausing for the `delay` request option.
+	 *
+	 * Guzzle's handlers sleep for that delay, which is how the retry middleware backs off.
+	 * The retry tests only check which requests are retried, so waiting out each backoff
+	 * adds seconds per test and proves nothing. The tests about the length of the delay
+	 * call `retry_delay()` directly.
+	 *
+	 * @param array $mocked_responses List of responses to return.
+	 *
+	 * @return callable Handler callback.
+	 */
+	protected function mock_handler_without_delay( array $mocked_responses ): callable {
+		$mock = new MockHandler( $mocked_responses );
+
+		return function ( RequestInterface $request, array $options ) use ( $mock ) {
+			unset( $options['delay'] );
+
+			return $mock( $request, $options );
+		};
 	}
 }
