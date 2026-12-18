@@ -11,6 +11,7 @@ import {
 	getAccountAwareUrl,
 	getAccountsSettingsUrl,
 	getReportsUrl,
+	getScheduledActionsUrl,
 	getSearchConsolePropertyUrl,
 	getSearchConsolePerformanceReportUrl,
 } from '~/utils/urls';
@@ -58,6 +59,14 @@ describe( 'getAccountsSettingsUrl', () => {
 	} );
 } );
 
+describe( 'getScheduledActionsUrl', () => {
+	it( 'returns the Scheduled Actions URL filtered by the search, newest first', () => {
+		expect( getScheduledActionsUrl( 'migrate_mpn' ) ).toBe(
+			'admin.php?page=wc-status&tab=action-scheduler&s=migrate_mpn&orderby=schedule&order=desc'
+		);
+	} );
+} );
+
 describe( 'getAccountAwareUrl', () => {
 	it( 'wraps the destination URL in an accountchooser redirect for the given email', () => {
 		expect(
@@ -74,6 +83,13 @@ describe( 'getAccountAwareUrl', () => {
 		expect(
 			getAccountAwareUrl( 'https://example.com/report', undefined )
 		).toBe( 'https://example.com/report' );
+	} );
+
+	it( 'returns an empty destination URL unwrapped, even when email is known', () => {
+		expect( getAccountAwareUrl( '', 'merchant@example.com' ) ).toBe( '' );
+		expect(
+			getAccountAwareUrl( undefined, 'merchant@example.com' )
+		).toBeUndefined();
 	} );
 } );
 

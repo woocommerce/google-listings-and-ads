@@ -12,7 +12,9 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\Condition;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeSystem;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\SizeType;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AgeGroup;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\CoreMpnUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ProductDescriptionUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\GooglePriceConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\ImageUrlConstraint;
 use Automattic\WooCommerce\GoogleListingsAndAds\Validator\Validatable;
@@ -29,6 +31,7 @@ use WC_DateTime;
 use WC_Product;
 use WC_Product_Variable;
 use WC_Product_Variation;
+use WP_Term;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -140,6 +143,7 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 		$this->map_attribute_mapping_rules( $mapping_rules );
 		$this->map_gla_attributes( $gla_attributes );
 		$this->map_gtin();
+		$this->map_mpn();
 
 		// Allow users to override the product's attributes using a WordPress filter.
 		$this->override_attributes();
@@ -332,11 +336,15 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 			$this->wc_product->get_description() :
 			$this->wc_product->get_short_description();
 
+		// Render any blocks, such as synced patterns, so Merchant Center gets HTML instead of block markup.
+		$description = ProductDescriptionUtility::render_blocks( $description, $this->wc_product->get_id() );
+
 		// prepend the parent product description to the variation product
 		if ( $this->is_variation() ) {
 			$parent_description = ! empty( $this->parent_wc_product->get_description() ) && ! $use_short_description ?
 				$this->parent_wc_product->get_description() :
 				$this->parent_wc_product->get_short_description();
+			$parent_description = ProductDescriptionUtility::render_blocks( $parent_description, $this->parent_wc_product->get_id() );
 			$new_line           = ! empty( $description ) && ! empty( $parent_description ) ? PHP_EOL : '';
 			$description        = $parent_description . $new_line . $description;
 		}
@@ -1134,6 +1142,25 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 	}
 
 	/**
+	 * Map the WooCommerce core MPN value if it's available.
+	 *
+	 * The core value takes precedence over the attribute mapping rules and the
+	 * Google for WooCommerce MPN attribute. The override filter still runs after it.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return $this
+	 */
+	protected function map_mpn(): WCProductAdapter {
+		$mpn = CoreMpnUtility::get_core_mpn( $this->wc_product );
+		if ( null !== $mpn ) {
+			$this->setMpn( $mpn );
+		}
+
+		return $this;
+	}
+
+	/**
 	 * @param string $targetCountry
 	 *
 	 * phpcs:disable WordPress.NamingConventions.ValidVariableName.VariableNotSnakeCase
@@ -1268,7 +1295,7 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 			return false;
 		}
 
-		$categories                = explode( ',', $rule['categories'] );
+		$categories                = $this->with_category_ids_in_current_language( explode( ',', $rule['categories'] ) );
 		$contains_rules_categories = ! empty( array_intersect( $categories, $this->product_category_ids ) );
 
 		if ( $category_condition_type === AttributeMappingHelper::CATEGORY_CONDITION_TYPE_ONLY ) {
@@ -1276,6 +1303,31 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 		}
 
 		return ! $contains_rules_categories;
+	}
+
+	/**
+	 * Get the category IDs of a mapping rule, with what each of them is in the current language.
+	 *
+	 * A rule stores the IDs of the categories it was saved with. With WPML's "Adjust IDs for
+	 * multilingual functionality" setting, a term lookup answers with the translation in the
+	 * current language, which is the product's language while the product is adapted. So a rule
+	 * on a category also covers the products in a translation of that category. Without WPML,
+	 * or with that setting off, the lookup answers with the same term.
+	 *
+	 * @param string[] $category_ids The category IDs stored in the rule.
+	 *
+	 * @return string[]
+	 */
+	private function with_category_ids_in_current_language( array $category_ids ): array {
+		$ids = $category_ids;
+		foreach ( $category_ids as $category_id ) {
+			$term = is_numeric( $category_id ) ? get_term( (int) $category_id, 'product_cat' ) : null;
+			if ( $term instanceof WP_Term ) {
+				$ids[] = (string) $term->term_id;
+			}
+		}
+
+		return array_values( array_unique( $ids ) );
 	}
 
 	/**

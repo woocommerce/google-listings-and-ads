@@ -12,6 +12,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\GoogleGtagJs;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
+use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\MockObject\MockObject;
 use ArrayObject;
 use ReflectionMethod;
@@ -69,6 +70,13 @@ class GlobalSiteTagTest extends UnitTest {
 	public function setUp(): void {
 		parent::setUp();
 
+		$this->set_up_tag();
+	}
+
+	/**
+	 * Creates the tag under test with a fresh set of mocks.
+	 */
+	protected function set_up_tag(): void {
 		$this->options                = $this->createMock( OptionsInterface::class );
 		$this->assets_handler         = $this->createMock( AssetsHandlerInterface::class );
 		$this->gtag_js                = $this->createMock( GoogleGtagJs::class );
@@ -260,6 +268,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_site_kit_gtag_is_reused_when_already_printed() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		$this->options->method( 'get' )->willReturnMap(
 			[ [ OptionsInterface::ADS_ENHANCED_CONVERSIONS_ENABLED, null, true ] ]
 		);
@@ -354,13 +364,62 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	/**
+	 * Every case that models a store with the WP Consent API plugin active.
+	 *
+	 * The plugin's global function cannot be removed once declared, so these cases need a
+	 * separate process. They share one, because each separate process boots WordPress and
+	 * WooCommerce again, which costs far more than the cases themselves.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_wp_consent_api_bridge() {
+		require_once dirname( __DIR__, 2 ) . '/data/wp-consent-api-functions.php';
+
+		$cases = [
+			'enqueued for a Tag Manager only connection' => function () {
+				$this->check_wp_consent_api_bridge_is_enqueued_for_a_tag_manager_only_connection();
+			},
+		];
+
+		foreach ( $this->wp_consent_api_bridge_cases() as $name => $arguments ) {
+			$cases[ "follows the printed global site tag: {$name}" ] = function () use ( $arguments ) {
+				$this->check_wp_consent_api_bridge_follows_printed_global_site_tag( ...$arguments );
+			};
+		}
+
+		$cases['shim and consent default print before the Ads tag when the Woo Analytics script is missing'] = function () {
+			$this->check_shim_and_consent_default_print_before_the_ads_tag_when_woo_analytics_script_is_missing();
+		};
+		$cases['no shim, consent default or bridge when Woo Analytics prints the Google tag']                = function () {
+			$this->check_no_shim_consent_default_or_bridge_when_woo_analytics_prints_the_google_tag();
+		};
+
+		$failures = [];
+		foreach ( $cases as $name => $case ) {
+			// Give each case the mocks a test of its own would start with. Each case clears
+			// the head and footer actions itself before it registers the tag.
+			$this->set_up_tag();
+
+			try {
+				$case();
+			} catch ( AssertionFailedError $e ) {
+				// Keep going, so one failing case does not hide the others.
+				$failures[] = "{$name} (line {$this->get_failed_assertion_line( $e )}): {$e->getMessage()}";
+			}
+		}
+
+		// A plain failure message, because PHPUnit cannot send a comparison of the two lists back
+		// from the separate process.
+		$this->assertEmpty( $failures, implode( "\n", $failures ) );
+	}
+
+	/**
 	 * The WP Consent API bridge is the only GLA script that lifts the consent default
 	 * printed with GLA's own tag, so GLA enqueues it whenever it prints that tag,
 	 * whether or not Woo Analytics is active.
 	 *
-	 * @dataProvider wp_consent_api_bridge_provider
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
+	 * Runs as a case of {@see self::test_wp_consent_api_bridge()}.
 	 *
 	 * @param bool $wcga_active          Whether Woo Analytics is active (its gtag class is defined).
 	 * @param bool $wcga_adds_framework  Whether Woo Analytics adds its framework for this visitor.
@@ -370,10 +429,9 @@ class GlobalSiteTagTest extends UnitTest {
 	 * @param bool $override_display     Whether a subclass replaces display_global_site_tag() without calling the parent.
 	 * @param bool $site_kit_printed     Whether Site Kit already printed its gtag.js, so GLA prints only its config.
 	 */
-	public function test_wp_consent_api_bridge_follows_printed_global_site_tag( bool $wcga_active, bool $wcga_adds_framework, bool $wcga_handle_enqueued, bool $run_head, bool $expect_bridge, bool $override_display = false, bool $site_kit_printed = false ) {
-		require_once dirname( __DIR__, 2 ) . '/data/wp-consent-api-functions.php';
-		if ( $wcga_active && ! class_exists( '\\WC_Google_Gtag_JS', false ) ) {
-			class_alias( self::class, 'WC_Google_Gtag_JS' );
+	protected function check_wp_consent_api_bridge_follows_printed_global_site_tag( bool $wcga_active, bool $wcga_adds_framework, bool $wcga_handle_enqueued, bool $run_head, bool $expect_bridge, bool $override_display = false, bool $site_kit_printed = false ): void {
+		if ( $wcga_active ) {
+			$this->declare_woo_analytics_class();
 		}
 
 		if ( $override_display ) {
@@ -440,16 +498,18 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->assertSame( $expect_bridge, in_array( 'gla-wp-consent-api', $enqueued, true ) );
 	}
 
-	public function wp_consent_api_bridge_provider(): array {
+	public function wp_consent_api_bridge_cases(): array {
+		// The cases without Woo Analytics come first: the later ones declare its class, which
+		// stays declared for the rest of the process they share.
 		return [
 			'Woo Analytics not installed'                  => [ false, false, false, true, true ],
+			'Site Kit printed its gtag.js'                 => [ false, false, false, true, true, false, true ],
 			'Woo Analytics active, not adding a framework' => [ true, false, false, true, true ],
 			'Woo Analytics active, handle not enqueued'    => [ true, true, false, true, true ],
 			// Without wp_head, WordPress never fires wp_enqueue_scripts, so the bridge is enqueued but never printed.
 			'Woo Analytics active, no wp_head'             => [ true, false, false, false, true ],
 			'Woo Analytics carries the Ads configuration'  => [ true, true, true, true, false ],
 			'Subclass replaces display_global_site_tag()'  => [ true, false, false, true, true, true ],
-			'Site Kit printed its gtag.js'                 => [ false, false, false, true, true, false, true ],
 		];
 	}
 
@@ -457,12 +517,9 @@ class GlobalSiteTagTest extends UnitTest {
 	 * Without GLA's own Ads tag, a connected Tag Manager container still gets the consent default,
 	 * so the WP Consent API bridge must be enqueued to lift it once the shopper chooses.
 	 *
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
+	 * Runs as a case of {@see self::test_wp_consent_api_bridge()}.
 	 */
-	public function test_wp_consent_api_bridge_is_enqueued_for_a_tag_manager_only_connection() {
-		require_once dirname( __DIR__, 2 ) . '/data/wp-consent-api-functions.php';
-
+	protected function check_wp_consent_api_bridge_is_enqueued_for_a_tag_manager_only_connection(): void {
 		$this->gtag_js->method( 'is_adding_framework' )->willReturn( false );
 		$this->options->method( 'get' )->willReturn( false );
 
@@ -478,12 +535,10 @@ class GlobalSiteTagTest extends UnitTest {
 	 * Woo Analytics 2.0+ is set up, but its script isn't on the page, so GLA prints the shim and
 	 * consent default itself, ahead of its Ads tag, and enqueues the WP Consent API bridge.
 	 *
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
+	 * Runs as a case of {@see self::test_wp_consent_api_bridge()}.
 	 */
-	public function test_shim_and_consent_default_print_before_the_ads_tag_when_woo_analytics_script_is_missing() {
-		require_once dirname( __DIR__, 2 ) . '/data/wp-consent-api-functions.php';
-		class_alias( self::class, 'WC_Google_Gtag_JS' );
+	protected function check_shim_and_consent_default_print_before_the_ads_tag_when_woo_analytics_script_is_missing(): void {
+		$this->declare_woo_analytics_class();
 
 		$this->gtag_js->ga4w_v2 = true;
 		$this->gtag_js->method( 'is_adding_framework' )->willReturn( true );
@@ -513,12 +568,10 @@ class GlobalSiteTagTest extends UnitTest {
 	 * Woo Analytics 2.0+ prints the Google tag, so GLA prints no shim or consent default of its
 	 * own and doesn't enqueue the WP Consent API bridge.
 	 *
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
+	 * Runs as a case of {@see self::test_wp_consent_api_bridge()}.
 	 */
-	public function test_no_shim_consent_default_or_bridge_when_woo_analytics_prints_the_google_tag() {
-		require_once dirname( __DIR__, 2 ) . '/data/wp-consent-api-functions.php';
-		class_alias( self::class, 'WC_Google_Gtag_JS' );
+	protected function check_no_shim_consent_default_or_bridge_when_woo_analytics_prints_the_google_tag(): void {
+		$this->declare_woo_analytics_class();
 
 		$this->gtag_js->ga4w_v2 = true;
 		$this->gtag_js->method( 'is_adding_framework' )->willReturn( true );
@@ -1012,9 +1065,7 @@ class GlobalSiteTagTest extends UnitTest {
 	 * @preserveGlobalState disabled
 	 */
 	public function test_purchase_event_is_printed_when_wcga_class_exists_but_framework_is_unavailable() {
-		if ( ! class_exists( '\\WC_Google_Gtag_JS', false ) ) {
-			class_alias( self::class, 'WC_Google_Gtag_JS' );
-		}
+		$this->declare_woo_analytics_class();
 
 		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
 
@@ -1479,6 +1530,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_null_when_no_customer_data() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Setup empty customer data.
 		$this->wc->expects( $this->once() )
 			->method( 'get_customer_details' )
@@ -1494,6 +1547,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_set_with_customer_email() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Setup test customer with email address only.
 		$email      = 'test@mail.test';
 		$email_hash = hash( 'sha256', strtolower( trim( $email ) ) );
@@ -1513,6 +1568,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_set_with_customer_phone() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Test GB phone number with hashed e614 format.
 		$phone      = '01629 582299';
 		$phone_hash = hash( 'sha256', strtolower( trim( '+441629582299' ) ) );
@@ -1538,6 +1595,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_empty_when_only_customer_phone_available() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Test GB phone number with hashed e614 format.
 		$phone      = '01629 582299';
 		$phone_hash = hash( 'sha256', strtolower( trim( '+441629582299' ) ) );
@@ -1561,6 +1620,8 @@ class GlobalSiteTagTest extends UnitTest {
 	}
 
 	public function test_enhanced_conversion_data_is_set_with_customer_address() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
 		// Test GB address with hashed names.
 		$first      = 'Test';
 		$last       = 'Customer';
@@ -1593,6 +1654,70 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->assertStringContainsString( $first_hash, $gtag );
 		$this->assertStringContainsString( $last_hash, $gtag );
 		$this->assertStringContainsString( $postcode, $gtag );
+	}
+
+	public function test_enhanced_conversion_data_is_not_printed_outside_order_received_page() {
+		// Session data printed on a cacheable page can be served to other visitors by a full-page cache.
+		add_filter( 'woocommerce_is_order_received_page', '__return_false' );
+
+		$this->wc->expects( $this->never() )->method( 'get_customer_details' );
+		$this->options->method( 'get' )->willReturn( true );
+
+		$this->assertEmpty( $this->tag->get_enhanced_conversion_tag() );
+	}
+
+	public function test_global_site_tag_omits_user_data_outside_order_received_page() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_false' );
+
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[
+					OptionsInterface::ADS_CONVERSION_ACTION,
+					null,
+					[
+						'conversion_id'    => self::TEST_CONVERSION_ID,
+						'conversion_label' => self::TEST_CONVERSION_LABEL,
+					],
+				],
+				[ OptionsInterface::ADS_ENHANCED_CONVERSIONS_ENABLED, null, true ],
+			]
+		);
+		$this->wc->method( 'get_customer_details' )->willReturn( [ 'email' => 'customer@example.com' ] );
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( false );
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'gtag("config"', $output );
+		$this->assertStringNotContainsString( 'user_data', $output );
+	}
+
+	public function test_global_site_tag_includes_user_data_on_order_received_page() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[
+					OptionsInterface::ADS_CONVERSION_ACTION,
+					null,
+					[
+						'conversion_id'    => self::TEST_CONVERSION_ID,
+						'conversion_label' => self::TEST_CONVERSION_LABEL,
+					],
+				],
+				[ OptionsInterface::ADS_ENHANCED_CONVERSIONS_ENABLED, null, true ],
+			]
+		);
+		$this->wc->method( 'get_customer_details' )->willReturn( [ 'email' => 'customer@example.com' ] );
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( false );
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'gtag("set", "user_data"', $output );
+		$this->assertStringContainsString( hash( 'sha256', 'customer@example.com' ), $output );
 	}
 
 	public function test_register_wires_up_view_item_hook_for_a_tag_manager_only_connection() {
@@ -1916,6 +2041,33 @@ class GlobalSiteTagTest extends UnitTest {
 		);
 
 		$this->tag->register();
+	}
+
+	/**
+	 * Returns the line of this file where a failed assertion was made.
+	 *
+	 * @param AssertionFailedError $failure
+	 *
+	 * @return int The line, or 0 when the assertion was not made from this file.
+	 */
+	protected function get_failed_assertion_line( AssertionFailedError $failure ): int {
+		foreach ( $failure->getTrace() as $frame ) {
+			if ( __FILE__ === ( $frame['file'] ?? '' ) ) {
+				return (int) $frame['line'];
+			}
+		}
+
+		return 0;
+	}
+
+	/**
+	 * Declares the class that marks Woo Analytics as active. It stays declared for the rest of
+	 * the process, so only call it from a test that runs in a separate one.
+	 */
+	protected function declare_woo_analytics_class(): void {
+		if ( ! class_exists( '\\WC_Google_Gtag_JS', false ) ) {
+			class_alias( self::class, 'WC_Google_Gtag_JS' );
+		}
 	}
 
 	/**

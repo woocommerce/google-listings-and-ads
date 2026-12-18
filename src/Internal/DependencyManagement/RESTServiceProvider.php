@@ -32,6 +32,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\Ads\AssetSu
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\Ads\AssetImageProxyController;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\Ads\RecommendationsController;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\GTINMigrationController;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\MPNMigrationController;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\NotificationController;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\OnboardingController;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\TourController;
@@ -75,6 +76,12 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\TopProductPagesService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\TopStorePagesService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\YouTube\Connection as YouTubeConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\Connection as BusinessProfileConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\LocalPostService as BusinessProfileLocalPostService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\LocationService as BusinessProfileLocationService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\BusinessProfile\AccountController as BusinessProfileAccountController;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\BusinessProfile\LocalPostController as BusinessProfileLocalPostController;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\BusinessProfile\LocationController as BusinessProfileLocationController;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\TagManager\AccountController as TagManagerAccountController;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\TagManagerSiteTag;
@@ -175,10 +182,14 @@ class RESTServiceProvider extends AbstractServiceProvider {
 		$this->share( TourController::class );
 		$this->share( NotificationController::class, NotificationService::class );
 		$this->share( GTINMigrationController::class, JobRepository::class );
+		$this->share( MPNMigrationController::class, JobRepository::class );
 		$this->share( PriceBenchmarksController::class );
 		$this->share( RecommendationsController::class, AdsAccountService::class );
 		$this->share( AdsSettingsController::class );
 		$this->share( YouTubeAccountController::class, YouTubeConnection::class );
+		$this->share( BusinessProfileAccountController::class, BusinessProfileConnection::class );
+		$this->share( BusinessProfileLocationController::class, BusinessProfileLocationService::class );
+		$this->share( BusinessProfileLocalPostController::class, BusinessProfileLocalPostService::class, BusinessProfileLocationService::class );
 		$this->share( TagManagerAccountController::class, TagManagerConnection::class, TagManagerSiteTag::class, JobRepository::class );
 		$this->share( SearchConsoleAccountController::class, SearchConsoleConnection::class, SearchAnalyticsService::class );
 		$this->share( SearchConsoleReportsController::class, SearchConsoleConnection::class, SearchAnalyticsService::class );

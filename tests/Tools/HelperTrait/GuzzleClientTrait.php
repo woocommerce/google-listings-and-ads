@@ -25,6 +25,9 @@ trait GuzzleClientTrait {
 	/** @var array|null Captured request body from create account mock. */
 	protected $captured_request_body;
 
+	/** @var array[] Captured request bodies from create account exception mock, in the order they were sent. */
+	protected $captured_request_bodies = [];
+
 	/**
 	 * Generate a mocked GuzzleClient.
 	 */
@@ -92,10 +95,14 @@ trait GuzzleClientTrait {
 	 * 2. Exception with error message
 	 * 3. Created account (only repeated when InvalidTerm is caught)
 	 *
+	 * Each create account request body is added to $this->captured_request_bodies.
+	 *
 	 * @param string $error
 	 * @param mixed  $response
 	 */
 	protected function generate_create_account_exception_mock( string $error, $response = false ) {
+		$this->captured_request_bodies = [];
+
 		$body = $this->createMock( StreamInterface::class );
 		$body->method( 'getContents' )
 			->will(
@@ -112,12 +119,21 @@ trait GuzzleClientTrait {
 		$exception = $this->generate_exception_mock( $error, 400 );
 
 		$this->client->method( 'post' )
-			->will(
-				$this->onConsecutiveCalls(
-					$result,
-					$this->throwException( $exception ),
-					$result
-				)
+			->willReturnCallback(
+				function ( $url, $options ) use ( $result, $exception ) {
+					if ( ! preg_match( '/create-(merchant|customer)/', $url ) ) {
+						return $result;
+					}
+
+					$this->captured_request_bodies[] = json_decode( $options['body'], true );
+
+					// Only the first create account request fails.
+					if ( 1 === count( $this->captured_request_bodies ) ) {
+						throw $exception;
+					}
+
+					return $result;
+				}
 			);
 	}
 

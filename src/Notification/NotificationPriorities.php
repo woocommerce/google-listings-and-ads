@@ -18,6 +18,7 @@ class NotificationPriorities {
 	public const GOOGLE_ACCOUNT_NO_ACCESS     = 6;
 	public const PRODUCT_ISSUES               = 10;
 	public const SMALL_PRODUCT_IMAGES         = 15;
+	public const MPN_MIGRATION_AVAILABLE      = 17;
 	public const SKIPPED_CAMPAIGN_CREATION    = 20;
 	public const ABANDONED_ONBOARDING         = 30;
 	public const NOT_ONBOARDED                = 40;
@@ -34,5 +35,6 @@ class NotificationPriorities {
 	public const BADGE_WIDGET                 = 150;
 	public const TAG_MANAGER_AVAILABLE        = 160;
 	public const SEARCH_CONSOLE_NOT_CONNECTED = 165;
+	public const BUSINESS_PROFILE_AVAILABLE   = 168;
 	public const CYO_SURVEY                   = 170;
 }

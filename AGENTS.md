@@ -5,6 +5,10 @@ Guidelines for AI coding agents working in this repository (the `google-listings
 - **Namespace root:** `Automattic\WooCommerce\GoogleListingsAndAds\` (`src/`)
 - **Text domain / slug:** `google-listings-and-ads`
 
+## Docblocks
+
+- **Version placeholders.** In PHP and JS docblocks, write `@since x.x.x` for code that has not been released yet, and `@deprecated x.x.x` when deprecating something, instead of guessing the next version. Never change the `@since` of a symbol that has already shipped: it records the version that introduced it. During release prep, the Bump Versions workflow (`.github/workflows/bump-versions.yml`) replaces these placeholders in `src/`, `views/`, `js/src/`, `google-listings-and-ads.php`, and `uninstall.php` with the release version, in the same commit as the version bump. Only an exact `x.x.x` directly after one of those tags is replaced. The older `n.e.x.t` spelling is still replaced for now, but use `x.x.x` in new code. This is a convention, not a lint rule: a guessed version is not blocked, it just is not updated automatically. Placeholders elsewhere, such as the version a DB migration returns from `get_applicable_version()`, are not replaced and still need setting by hand.
+
 ## Backward Compatibility
 
 Any change to a **public or externally exposed** class, interface, function, method, hook, or REST endpoint signature is **high-risk** and **must state its backward-compatibility impact in the PR description**. An internal-looking name or location — including this plugin's `Internal` namespace — is not by itself a guarantee that a symbol is safe to change: other extensions, themes, and custom site code implement and consume some of these contracts in practice. See the exposed-surface list for what counts and the **Scope** note for what does not; when a symbol is genuinely reachable and useful to outside code, err toward treating it as exposed.

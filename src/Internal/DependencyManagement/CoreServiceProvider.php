@@ -56,6 +56,17 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\TopProductPage
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\TopStorePagesService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\VerificationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\YouTube\Connection as YouTubeConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\AccountManagementApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\BusinessInformationApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\BusinessProfileApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\Connection as BusinessProfileConnection;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\LocalPostImageService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\LocalPostService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\LocationService;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\PostDeleteTrigger;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\PostPublishTrigger;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\PostShareControl;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\VerificationsApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\TagManagerApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\TagManagerSiteTag;
@@ -128,6 +139,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ZoneLocationsParser;
 use Automattic\WooCommerce\GoogleListingsAndAds\TaskList\CompleteSetupTask;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\ActivatedEvents;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\GenericEvents;
+use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\BusinessProfileEvents;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\SearchConsoleConnectionEvents;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\SiteClaimEvents;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tracking\Events\SiteVerificationEvents;
@@ -141,6 +153,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Utility\DateTimeUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ISOUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\WPCLIMigrationGTIN;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\WPCLIMigrationMPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\Validator\ValidatorInterface;
 use wpdb;
 
@@ -174,7 +187,15 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		EstimatedDeliveryTimeResolver::class   => true,
 		ReviewsOptIn::class                    => true,
 		BadgeWidget::class                     => true,
+		LocationService::class                 => true,
+		BusinessProfileConnection::class       => true,
+		LocalPostImageService::class           => true,
+		LocalPostService::class                => true,
+		PostDeleteTrigger::class               => true,
+		PostPublishTrigger::class              => true,
+		PostShareControl::class                => true,
 		ISOUtility::class                      => true,
+		BusinessProfileEvents::class           => true,
 		SiteVerificationEvents::class          => true,
 		SearchConsoleConnectionEvents::class   => true,
 		OptionsInterface::class                => true,
@@ -226,6 +247,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		MerchantAccountService::class          => true,
 		MarketingChannelRegistrar::class       => true,
 		WPCLIMigrationGTIN::class              => true,
+		WPCLIMigrationMPN::class               => true,
 		OnboardingCompleted::class             => true,
 		ServiceBasedMerchantState::class       => true,
 		ServiceBasedMerchantHooks::class       => true,
@@ -324,6 +346,13 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( AdsAccountService::class, AdsAccountState::class );
 		$this->share_with_tags( MerchantAccountService::class, MerchantAccountState::class );
 		$this->share_with_tags( YouTubeConnection::class );
+		$this->share( LocationService::class, AccountManagementApiClient::class, BusinessInformationApiClient::class, VerificationsApiClient::class );
+		$this->share_with_tags( BusinessProfileConnection::class, LocationService::class );
+		$this->share_with_tags( LocalPostImageService::class );
+		$this->share_with_tags( LocalPostService::class, BusinessProfileApiClient::class, WP::class, ISOUtility::class, LocalPostImageService::class, LocationService::class, WPML::class );
+		$this->share_with_tags( PostDeleteTrigger::class, LocalPostService::class, JobRepository::class );
+		$this->share_with_tags( PostShareControl::class, AssetsHandlerInterface::class, LocalPostService::class, LocationService::class, OptionsInterface::class );
+		$this->share_with_tags( PostPublishTrigger::class, LocalPostService::class, JobRepository::class );
 		$this->share_with_tags( TagManagerConnection::class, TagManagerApiClient::class );
 		$this->share( SitesService::class, SearchConsoleApiClient::class );
 		$this->share( SearchAnalyticsService::class, SearchConsoleApiClient::class );
@@ -413,6 +442,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 
 		// Share other classes.
 		$this->share_with_tags( ActivatedEvents::class, $_SERVER );
+		$this->share_with_tags( BusinessProfileEvents::class );
 		$this->share_with_tags( GenericEvents::class );
 		$this->share_with_tags( SiteClaimEvents::class );
 		$this->share_with_tags( SiteVerificationEvents::class );
@@ -445,5 +475,6 @@ class CoreServiceProvider extends AbstractServiceProvider {
 
 		// ClI Classes
 		$this->conditionally_share_with_tags( WPCLIMigrationGTIN::class, ProductRepository::class, AttributeManager::class );
+		$this->conditionally_share_with_tags( WPCLIMigrationMPN::class, ProductRepository::class, AttributeManager::class );
 	}
 }

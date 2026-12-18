@@ -18,6 +18,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\DateTimeUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ISOUtility;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\SiteInfoUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\TosAccepted;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Client;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Psr\Http\Client\ClientExceptionInterface;
@@ -153,8 +154,8 @@ class Middleware implements ContainerAwareInterface, OptionsAwareInterface {
 
 			$response = json_decode( $result->getBody()->getContents(), true );
 
-			if ( 200 === $result->getStatusCode() && isset( $response['id'] ) ) {
-				$id = absint( $response['id'] );
+			$id = absint( $response['id'] ?? 0 );
+			if ( 200 === $result->getStatusCode() && $id ) {
 				$this->container->get( Merchant::class )->update_merchant_id( $id );
 				return $id;
 			}
@@ -544,8 +545,11 @@ class Middleware implements ContainerAwareInterface, OptionsAwareInterface {
 	 * @return string
 	 */
 	protected function new_account_name(): string {
-		$site_name = get_bloginfo( 'name' );
-		return ! empty( $site_name ) ? $site_name : $this->default_account_name();
+		// Merchant Center rejects angle brackets; the same name is used for Ads accounts.
+		$site_name = str_replace( [ '<', '>' ], '', SiteInfoUtility::get_site_name() );
+		$site_name = trim( preg_replace( '/[\s\x{00A0}]+/u', ' ', $site_name ) );
+
+		return '' !== $site_name ? $site_name : $this->default_account_name();
 	}
 
 	/**

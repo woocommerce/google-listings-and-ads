@@ -1,9 +1,15 @@
 /**
+ * External dependencies
+ */
+import { format } from '@wordpress/date';
+
+/**
  * Internal dependencies
  */
 import {
 	paidFields,
 	fieldsToPerformance,
+	getQueryDateRange,
 	MISSING_FREE_LISTINGS_DATA,
 } from '~/data/utils';
 
@@ -195,4 +201,52 @@ export function getComparisonChartData(
 			},
 		};
 	} );
+}
+
+/**
+ * Utility to generate all dates between start and end (inclusive)
+ *
+ * @param {string} start - Start date in YYYY-MM-DD format.
+ * @param {string} end - End date in YYYY-MM-DD format.
+ * @return {string[]} Array of date strings in YYYY-MM-DD format.
+ */
+export function generateDateRange( start, end ) {
+	const dates = [];
+	// Parse as local dates at noon. `new Date( 'YYYY-MM-DD' )` is UTC midnight, which formats
+	// as the previous day in timezones behind UTC. Local midnight doesn't work either: where
+	// daylight saving time starts at midnight (e.g. America/Santiago), that midnight doesn't
+	// exist, so the date moves to 01:00 and the last day of the range is dropped. No timezone
+	// changes its clocks at noon.
+	const toLocalDate = ( value ) => {
+		const [ year, month, day ] = value.split( '-' ).map( Number );
+		return new Date( year, month - 1, day, 12 );
+	};
+	const current = toLocalDate( start );
+	const endDate = toLocalDate( end );
+
+	while ( current <= endDate ) {
+		dates.push( format( 'Y-m-d', current ) );
+		current.setDate( current.getDate() + 1 );
+	}
+	return dates;
+}
+
+/**
+ * Get every date the chart should show: the whole selected date range, so days without
+ * data at either end of the range still appear (the reports API returns no row for them).
+ * The range is widened if any interval falls outside it.
+ *
+ * @param {Array<IntervalsData>} intervals Report's intervals data, sorted by date.
+ * @param {Object} query Query parameters in the URL, holding the selected date range.
+ * @return {string[]} Dates in YYYY-MM-DD format.
+ */
+export function getChartDates( intervals, query ) {
+	const { after, before } = getQueryDateRange( query, 'primary' );
+	const firstInterval = intervals[ 0 ].interval;
+	const lastInterval = intervals[ intervals.length - 1 ].interval;
+
+	return generateDateRange(
+		firstInterval < after ? firstInterval : after,
+		lastInterval > before ? lastInterval : before
+	);
 }

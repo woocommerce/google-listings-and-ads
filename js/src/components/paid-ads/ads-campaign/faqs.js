@@ -55,7 +55,7 @@ const Faqs = () => {
 				'google-listings-and-ads'
 			),
 			answer: __(
-				'With Google Ads, you decide how much to spend. There’s no minimum spend, and no time commitment. Your costs may vary from day to day, but you won’t be charged more than your daily budget times the number of days in a month. You pay only for the actual clicks and calls that your ad receives.',
+				'With Google Ads, you decide how much to spend, with no time commitment. If you set a custom daily budget, it needs to be at least 30% of the recommended budget for your target country. Your costs may vary from day to day, but you won’t be charged more than your daily budget times the number of days in a month. You pay only for the actual clicks and calls that your ad receives.',
 				'google-listings-and-ads'
 			),
 		},

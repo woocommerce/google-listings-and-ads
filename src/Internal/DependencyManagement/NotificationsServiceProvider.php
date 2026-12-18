@@ -3,9 +3,12 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Internal\DependencyManagement;
 
+defined( 'ABSPATH' ) || exit;
+
 use Automattic\WooCommerce\GoogleListingsAndAds\Ads\AdsRecommendationsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Ads\AdsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsCampaign;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\Connection as BusinessProfileConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsReport;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\Connection as SearchConsoleConnection;
@@ -16,6 +19,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterSer
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\TargetAudience;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\AbandonedOnboardingEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\BadgeWidgetEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\BusinessProfileAvailableEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CampaignNoSalesEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CollectReviewsEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CouponsNotSyncedEvaluator;
@@ -24,6 +28,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\CyoSurve
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\EnhancedConversionsOffEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\GoogleAccountDisconnectedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\GoogleAccountNoAccessEvaluator;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\MpnMigrationAvailableEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\NotOnboardedEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\PausedCampaignEvaluator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators\ProductIssuesEvaluator;
@@ -41,11 +46,11 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationEvaluat
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OnboardingCompleted;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\ServiceBasedMerchantState;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductImageSizeAudit;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
-
-defined( 'ABSPATH' ) || exit;
+use wpdb;
 
 /**
  * Class NotificationsServiceProvider
@@ -68,6 +73,7 @@ class NotificationsServiceProvider extends AbstractServiceProvider {
 		NotificationCacheInvalidator::class       => true,
 		AbandonedOnboardingEvaluator::class       => true,
 		BadgeWidgetEvaluator::class               => true,
+		BusinessProfileAvailableEvaluator::class  => true,
 		CampaignNoSalesEvaluator::class           => true,
 		CollectReviewsEvaluator::class            => true,
 		CouponsNotSyncedEvaluator::class          => true,
@@ -76,6 +82,7 @@ class NotificationsServiceProvider extends AbstractServiceProvider {
 		EnhancedConversionsOffEvaluator::class    => true,
 		GoogleAccountDisconnectedEvaluator::class => true,
 		GoogleAccountNoAccessEvaluator::class     => true,
+		MpnMigrationAvailableEvaluator::class     => true,
 		NotOnboardedEvaluator::class              => true,
 		PausedCampaignEvaluator::class            => true,
 		ProductIssuesEvaluator::class             => true,
@@ -107,6 +114,7 @@ class NotificationsServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( TrackingOffEvaluator::class );
 		$this->share_with_tags( ProductIssuesEvaluator::class, ServiceBasedMerchantState::class );
 		$this->share_with_tags( SmallProductImagesEvaluator::class, ServiceBasedMerchantState::class, ProductImageSizeAudit::class );
+		$this->share_with_tags( MpnMigrationAvailableEvaluator::class, wpdb::class, ServiceBasedMerchantState::class, AttributeManager::class );
 		$this->share_with_tags( PaidOrdersEvaluator::class );
 		$this->share_with_tags( ReadyButNoSalesEvaluator::class, WC::class );
 		$this->share_with_tags( CouponsNotSyncedEvaluator::class, MerchantCenterService::class, TargetAudience::class );
@@ -114,6 +122,7 @@ class NotificationsServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( PausedCampaignEvaluator::class, AdsCampaign::class );
 		$this->share_with_tags( CampaignNoSalesEvaluator::class, AdsCampaign::class, AdsReport::class, AdsRecommendationsService::class );
 		$this->share_with_tags( RecommendationsAvailableEvaluator::class, AdsRecommendationsService::class, AdsCampaign::class );
+		$this->share_with_tags( BusinessProfileAvailableEvaluator::class, BusinessProfileConnection::class, OnboardingCompleted::class );
 		$this->share_with_tags( TagManagerAvailableEvaluator::class, TagManagerConnection::class, OnboardingCompleted::class );
 		$this->share_with_tags( SearchConsoleNotConnectedEvaluator::class, SearchConsoleConnection::class, OnboardingCompleted::class );
 		$this->share_with_tags( CyoSurveySpendEvaluator::class, OnboardingCompleted::class, AdsReport::class );

@@ -9,6 +9,10 @@ import { useMemo } from '@wordpress/element';
  */
 import useStoreCurrency from '~/hooks/useStoreCurrency';
 
+/**
+ * @typedef {import('../../index.js').Metric} Metric
+ */
+
 const unavailable = __( 'Unavailable', 'google-listings-and-ads' );
 
 /**
@@ -18,8 +22,7 @@ const unavailable = __( 'Unavailable', 'google-listings-and-ads' );
  * Console returns, and average position has one decimal. Average position is better when it
  * decreases, so its trend colours are reversed.
  *
- * @return {Array<import('../../index.js').Metric & { reverseTrend?: boolean, labelTooltipText?: string }>}
- *   The metrics, in display order.
+ * @return {Array<Metric>} The metrics, in display order.
  */
 const useOrganicOverviewMetrics = () => {
 	const { formatNumber } = useStoreCurrency();

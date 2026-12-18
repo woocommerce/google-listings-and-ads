@@ -2,7 +2,7 @@
  * External dependencies
  */
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import MarketForm from './market-form';
 import useSettings from '~/hooks/useSettings';
 import { useAppDispatch } from '~/data';
+import queueSettingsSync from '~/utils/queueSettingsSync';
 import useDispatchCoreNotices from '~/hooks/useDispatchCoreNotices';
 import useCountryKeyNameMap from '~/hooks/useCountryKeyNameMap';
 import useAvailableLanguagesCurrencies from '~/hooks/useAvailableLanguagesCurrencies';
@@ -26,6 +27,7 @@ jest.mock( '~/utils/handleError', () => ( {
 	handleApiError: jest.fn(),
 } ) );
 jest.mock( '~/hooks/useCountryKeyNameMap' );
+jest.mock( '~/utils/queueSettingsSync', () => jest.fn() );
 jest.mock( '~/hooks/useAvailableLanguagesCurrencies', () =>
 	jest.fn( () => ( {
 		languages: [],
@@ -71,7 +73,6 @@ jest.mock( '~/components/adaptive-form', () => {
 describe( 'MarketForm handleSubmit', () => {
 	const createMarket = jest.fn();
 	const updateMarket = jest.fn();
-	const syncSettings = jest.fn();
 	const invalidateResolution = jest.fn();
 	const createNotice = jest.fn();
 
@@ -79,12 +80,11 @@ describe( 'MarketForm handleSubmit', () => {
 		jest.clearAllMocks();
 		createMarket.mockResolvedValue();
 		updateMarket.mockResolvedValue();
-		syncSettings.mockResolvedValue();
+		queueSettingsSync.mockResolvedValue();
 
 		useAppDispatch.mockReturnValue( {
 			createMarket,
 			updateMarket,
-			syncSettings,
 			invalidateResolution,
 		} );
 		useSettings.mockReturnValue( {
@@ -112,7 +112,9 @@ describe( 'MarketForm handleSubmit', () => {
 		expect( createMarket ).toHaveBeenCalledWith(
 			expect.objectContaining( { country: 'US' } )
 		);
-		expect( syncSettings ).toHaveBeenCalledTimes( 1 );
+		await waitFor( () => {
+			expect( queueSettingsSync ).toHaveBeenCalledTimes( 1 );
+		} );
 		expect( invalidateResolution ).toHaveBeenCalledWith(
 			'getTargetAudience',
 			[]
@@ -322,8 +324,13 @@ describe( 'MarketForm handleSubmit', () => {
 		expect( createNotice ).not.toHaveBeenCalled();
 	} );
 
-	test( 'does not invalidate getMarkets or call onSubmit when syncSettings fails', async () => {
-		syncSettings.mockRejectedValue( new Error( 'sync failed' ) );
+	test( 'calls onSubmit without waiting for the settings sync to finish', async () => {
+		let resolveSync;
+		queueSettingsSync.mockReturnValue(
+			new Promise( ( resolve ) => {
+				resolveSync = resolve;
+			} )
+		);
 		const user = userEvent.setup();
 		const onSubmit = jest.fn();
 
@@ -331,7 +338,43 @@ describe( 'MarketForm handleSubmit', () => {
 
 		await user.click( screen.getByRole( 'button', { name: 'Submit' } ) );
 
-		expect( handleApiError ).toHaveBeenCalledTimes( 1 );
+		await waitFor( () => {
+			expect( queueSettingsSync ).toHaveBeenCalledTimes( 1 );
+		} );
+		expect( onSubmit ).toHaveBeenCalledTimes( 1 );
+
+		resolveSync();
+	} );
+
+	test( 'still calls onSubmit and shows an error notice when the settings sync fails', async () => {
+		queueSettingsSync.mockRejectedValue( new Error( 'sync failed' ) );
+		const user = userEvent.setup();
+		const onSubmit = jest.fn();
+
+		render( <MarketForm onSubmit={ onSubmit } /> );
+
+		await user.click( screen.getByRole( 'button', { name: 'Submit' } ) );
+
+		expect( onSubmit ).toHaveBeenCalledTimes( 1 );
+		expect( invalidateResolution ).toHaveBeenCalledWith(
+			'getTargetAudience',
+			[]
+		);
+		await waitFor( () => {
+			expect( handleApiError ).toHaveBeenCalledTimes( 1 );
+		} );
+	} );
+
+	test( 'does not sync or call onSubmit when the save fails', async () => {
+		createMarket.mockRejectedValue( new Error( 'save failed' ) );
+		const user = userEvent.setup();
+		const onSubmit = jest.fn();
+
+		render( <MarketForm onSubmit={ onSubmit } /> );
+
+		await user.click( screen.getByRole( 'button', { name: 'Submit' } ) );
+
+		expect( queueSettingsSync ).not.toHaveBeenCalled();
 		expect( invalidateResolution ).not.toHaveBeenCalled();
 		expect( onSubmit ).not.toHaveBeenCalled();
 	} );
@@ -343,7 +386,6 @@ describe( 'MarketForm initial values', () => {
 		useAppDispatch.mockReturnValue( {
 			createMarket: jest.fn().mockResolvedValue(),
 			updateMarket: jest.fn().mockResolvedValue(),
-			syncSettings: jest.fn().mockResolvedValue(),
 			invalidateResolution: jest.fn(),
 		} );
 	} );
@@ -535,7 +577,6 @@ describe( 'MarketForm handleChange', () => {
 		useAppDispatch.mockReturnValue( {
 			createMarket: jest.fn().mockResolvedValue(),
 			updateMarket: jest.fn().mockResolvedValue(),
-			syncSettings: jest.fn().mockResolvedValue(),
 			invalidateResolution: jest.fn(),
 		} );
 		useSettings.mockReturnValue( {

@@ -8,6 +8,7 @@ import { setWith, clone, keyBy } from 'lodash';
  */
 import { generateKeyFromObject } from '~/utils/generateKeyFromObject';
 import {
+	GOOGLE_BUSINESS_PROFILE_ACCOUNT_STATUS,
 	GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS,
 	GOOGLE_TAG_MANAGER_ACCOUNT_STATUS,
 } from '~/constants';
@@ -20,9 +21,13 @@ const DEFAULT_STATE = {
 		adsId: null,
 	},
 	accounts: {
+		google_business_profile: null,
 		google_tag_manager: null,
 		existing_google_tag_manager: null,
 		google_search_console: null,
+	},
+	google_business_profile: {
+		locations: null,
 	},
 	google_tag_manager: {
 		containers: null,
@@ -98,6 +103,7 @@ const DEFAULT_STATE = {
 	},
 	notifications: [],
 	gtinMigrationStatus: null,
+	mpnMigrationStatus: null,
 	price_benchmark: {
 		suggestions: {
 			items: {},
@@ -573,6 +579,11 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 			return setIn( state, 'gtinMigrationStatus', data?.status );
 		}
 
+		case TYPES.RECEIVE_MPN_MIGRATION_STATUS: {
+			const { data } = action;
+			return setIn( state, 'mpnMigrationStatus', data?.status );
+		}
+
 		case TYPES.RECEIVE_ADS_ENHANCED_CONVERSIONS: {
 			const { status } = action;
 
@@ -784,12 +795,37 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 			return setIn( state, 'mc.accounts.youtube', null );
 		}
 
+		case TYPES.RECEIVE_ACCOUNTS_GOOGLE_BUSINESS_PROFILE: {
+			return setIn(
+				state,
+				'accounts.google_business_profile',
+				action.account
+			);
+		}
+
 		case TYPES.RECEIVE_ACCOUNTS_GOOGLE_SEARCH_CONSOLE: {
 			return setIn(
 				state,
 				'accounts.google_search_console',
 				action.account
 			);
+		}
+
+		case TYPES.RECEIVE_GOOGLE_BUSINESS_PROFILE_LOCATIONS: {
+			return setIn(
+				state,
+				'google_business_profile.locations',
+				action.locations
+			);
+		}
+
+		case TYPES.DISCONNECT_ACCOUNTS_GOOGLE_BUSINESS_PROFILE: {
+			return chainState( state )
+				.setIn( 'accounts.google_business_profile', {
+					status: GOOGLE_BUSINESS_PROFILE_ACCOUNT_STATUS.DISCONNECTED,
+				} )
+				.setIn( 'google_business_profile.locations', null )
+				.end();
 		}
 
 		case TYPES.DISCONNECT_ACCOUNTS_GOOGLE_SEARCH_CONSOLE: {

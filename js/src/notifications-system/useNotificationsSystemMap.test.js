@@ -12,7 +12,7 @@ import useGoogleAccount from '~/hooks/useGoogleAccount';
 import useGoogleMCAccount from '~/hooks/useGoogleMCAccount';
 import useSettings from '~/hooks/useSettings';
 import { handleApiError } from '~/utils/handleError';
-import { getAccountsSettingsUrl } from '~/utils/urls';
+import { getAccountsSettingsUrl, getProductFeedUrl } from '~/utils/urls';
 import { glaData } from '~/constants';
 import { useAppDispatch } from '~/data';
 
@@ -77,6 +77,34 @@ describe( 'useNotificationsSystemMap', () => {
 			dismissNotification: persistDismissal,
 		} );
 		getHistory.mockReturnValue( { push } );
+	} );
+
+	describe( 'business-profile-available', () => {
+		it( 'returns the Business Profile availability copy', () => {
+			const { result } = renderHook( () => useNotificationsSystemMap() );
+			const config = result.current[ 'business-profile-available' ];
+
+			expect( config.title ).toBe(
+				'Share your WordPress posts on Google'
+			);
+			expect( config.description ).toBe(
+				'Connect your Google Business Profile to publish WordPress posts to your selected business location on Google.'
+			);
+		} );
+
+		it( 'links the CTA to the Business Profile card on the accounts settings page', () => {
+			const { result } = renderHook( () => useNotificationsSystemMap() );
+			const { actions } = result.current[ 'business-profile-available' ];
+
+			expect( actions ).toHaveLength( 1 );
+			expect( actions[ 0 ] ).toMatchObject( {
+				id: 'connect-business-profile',
+				href: getAccountsSettingsUrl( {
+					'focus-account-card': 'business-profile',
+				} ),
+				children: 'Connect now',
+			} );
+		} );
 	} );
 
 	it( 'defines the google-customer-reviews-collect-reviews notification content and CTA', () => {
@@ -308,6 +336,24 @@ describe( 'useNotificationsSystemMap', () => {
 			result.current[ 'google-customer-reviews-collect-reviews' ]
 				.actions[ 0 ].disabled
 		).toBe( false );
+	} );
+
+	it( 'defines the mpn-migration-available notification with a CTA that opens the migration dialog on Product Feed', () => {
+		const { result } = renderHook( () => useNotificationsSystemMap() );
+		const config = result.current[ 'mpn-migration-available' ];
+
+		expect( config.title ).toBe(
+			'Migrate your MPNs to the new WooCommerce MPN field'
+		);
+		expect( config.description ).toBe(
+			'Since version 11.4, WooCommerce includes an MPN field under Product data > Inventory. Migrate the MPNs from the Google for WooCommerce tab to this field to manage all your product identifiers in one place.'
+		);
+		expect( config.actions ).toHaveLength( 1 );
+		expect( config.actions[ 0 ] ).toMatchObject( {
+			id: 'start-mpn-migration',
+			href: getProductFeedUrl( { 'mpn-migration': 'confirm' } ),
+			children: 'Start migration',
+		} );
 	} );
 
 	describe( 'tag-manager-available', () => {

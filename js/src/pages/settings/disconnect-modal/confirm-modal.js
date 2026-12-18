@@ -18,6 +18,7 @@ import {
 	ALL_ACCOUNTS,
 	ADS_ONLY,
 	YOUTUBE_ACCOUNT,
+	GOOGLE_BUSINESS_PROFILE_ACCOUNT,
 	GOOGLE_TAG_MANAGER_ACCOUNT,
 	SEARCH_CONSOLE_ACCOUNT,
 } from './constants';
@@ -138,6 +139,23 @@ const textDict = {
 			),
 		],
 	},
+	[ GOOGLE_BUSINESS_PROFILE_ACCOUNT ]: {
+		title: __(
+			'Disconnect Google Business Profile?',
+			'google-listings-and-ads'
+		),
+		confirmButton: __( 'Disconnect', 'google-listings-and-ads' ),
+		confirmation: __(
+			'Yes, I want to disconnect my Google Business Profile.',
+			'google-listings-and-ads'
+		),
+		contents: [
+			__(
+				'Posts you already shared stay on Google. Your other Google accounts stay connected.',
+				'google-listings-and-ads'
+			),
+		],
+	},
 };
 
 /**
@@ -149,6 +167,11 @@ const disconnectEventsByTarget = {
 	[ YOUTUBE_ACCOUNT ]: {
 		eventName: 'gla_youtube_account_disconnect_button_click',
 		eventProps: { context: 'settings-youtube' },
+	},
+	[ GOOGLE_BUSINESS_PROFILE_ACCOUNT ]: {
+		eventName:
+			'gla_google_business_profile_account_disconnect_button_click',
+		eventProps: { context: 'settings-business-profile' },
 	},
 	[ GOOGLE_TAG_MANAGER_ACCOUNT ]: {
 		eventName: 'gla_google_tag_manager_account_disconnect_button_click',
@@ -167,6 +190,8 @@ const disconnectEventsByTarget = {
 const disconnectActionNameByTarget = {
 	[ ALL_ACCOUNTS ]: 'disconnectAllAccounts',
 	[ YOUTUBE_ACCOUNT ]: 'disconnectYouTubeAccount',
+	[ GOOGLE_BUSINESS_PROFILE_ACCOUNT ]:
+		'disconnectGoogleBusinessProfileAccount',
 	[ GOOGLE_TAG_MANAGER_ACCOUNT ]: 'disconnectGoogleTagManagerAccount',
 	[ SEARCH_CONSOLE_ACCOUNT ]: 'disconnectGoogleSearchConsoleAccount',
 };
@@ -176,6 +201,13 @@ const disconnectActionNameByTarget = {
  *
  * @event gla_youtube_account_disconnect_button_click
  * @property {string} context Indicates from which page the button was clicked. Possible value: 'settings-youtube'.
+ */
+
+/**
+ * Clicking on the button to disconnect the Google Business Profile account.
+ *
+ * @event gla_google_business_profile_account_disconnect_button_click
+ * @property {string} context Indicates from which page the button was clicked. Possible value: 'settings-business-profile'.
  */
 
 /**
@@ -196,6 +228,7 @@ const disconnectActionNameByTarget = {
  * Renders the disconnect confirmation modal.
  *
  * @fires gla_youtube_account_disconnect_button_click When the user confirms the disconnection of the YouTube account.
+ * @fires gla_google_business_profile_account_disconnect_button_click When the user confirms the disconnection of the Google Business Profile account.
  * @fires gla_google_tag_manager_account_disconnect_button_click When the user confirms the disconnection of the Google Tag Manager account.
  * @fires gla_google_search_console_account_disconnect_button_click When the user confirms the disconnection of the Google Search Console account.
  *
@@ -220,6 +253,8 @@ export default function ConfirmModal( {
 	let targetTextDict = ALL_ACCOUNTS;
 	if ( disconnectTarget === YOUTUBE_ACCOUNT ) {
 		targetTextDict = YOUTUBE_ACCOUNT;
+	} else if ( disconnectTarget === GOOGLE_BUSINESS_PROFILE_ACCOUNT ) {
+		targetTextDict = GOOGLE_BUSINESS_PROFILE_ACCOUNT;
 	} else if ( disconnectTarget === GOOGLE_TAG_MANAGER_ACCOUNT ) {
 		targetTextDict = GOOGLE_TAG_MANAGER_ACCOUNT;
 	} else if ( disconnectTarget === SEARCH_CONSOLE_ACCOUNT ) {

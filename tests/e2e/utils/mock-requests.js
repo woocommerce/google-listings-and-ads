@@ -3,6 +3,17 @@
  */
 import lodash from 'lodash';
 
+/**
+ * Scopes granted by a baseline Google connection.
+ */
+const BASE_GOOGLE_SCOPES = [
+	'https://www.googleapis.com/auth/content',
+	'https://www.googleapis.com/auth/adwords',
+	'https://www.googleapis.com/auth/userinfo.email',
+	'https://www.googleapis.com/auth/siteverification.verify_only',
+	'openid',
+];
+
 const proxyFulfill = ( instance, options ) => {
 	return new Proxy( instance.originalTarget || instance, {
 		get( target, property ) {
@@ -31,6 +42,13 @@ const proxyFulfill = ( instance, options ) => {
 		},
 	} );
 };
+
+/**
+ * The message the plugin returns when Google refuses to link a store to a channel
+ * that is not eligible for YouTube Shopping.
+ */
+const YOUTUBE_CHANNEL_NOT_ELIGIBLE_MESSAGE =
+	"Google refused this channel because it isn't eligible for YouTube Shopping. Disconnect YouTube and connect again, then pick a different channel or Brand Account.";
 
 /**
  * Mock Requests
@@ -798,13 +816,7 @@ export default class MockRequests {
 		await this.fulfillGoogleConnection( {
 			active: 'yes',
 			email,
-			scope: [
-				'https://www.googleapis.com/auth/content',
-				'https://www.googleapis.com/auth/adwords',
-				'https://www.googleapis.com/auth/userinfo.email',
-				'https://www.googleapis.com/auth/siteverification.verify_only',
-				'openid',
-			],
+			scope: [ ...BASE_GOOGLE_SCOPES ],
 		} );
 	}
 
@@ -1436,18 +1448,40 @@ export default class MockRequests {
 	}
 
 	/**
+	 * Mock the YouTube connection request for a store whose channel Google refused to link:
+	 * setup is incomplete, and the response carries the saved refusal next to the channel.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockYouTubeAccountRefused() {
+		await this.fulfillYouTubeAccountConnection( {
+			status: 'incomplete',
+			channel: {
+				id: 'a89ahifdaffe234',
+				label: 'My YouTube Channel',
+			},
+			error: '',
+			link_failure: {
+				reason: 'CHANNEL_NOT_ELIGIBLE',
+				message: YOUTUBE_CHANNEL_NOT_ELIGIBLE_MESSAGE,
+			},
+		} );
+	}
+
+	/**
 	 * Mock helper that simulates a YouTube account connection with an ineligible channel by calling
-	 * `fulfillYouTubeAccountConnection` with a predefined payload.
-	 * The payload includes an error message and code indicating that the channel is not eligible for the linking program.
+	 * `fulfillYouTubeCompleteSetup` with a predefined payload.
+	 * The payload carries the plugin's message for the merchant, next to the error object
+	 * in which Google says that the channel is not eligible for the linking program.
 	 *
 	 * This method is asynchronous and awaits the underlying fulfillment call.
 	 *
-	 * @return {Promise<*>} Resolves with whatever value `fulfillYouTubeAccountConnection` returns.
+	 * @return {Promise<*>} Resolves with whatever value `fulfillYouTubeCompleteSetup` returns.
 	 */
 	async mockNotEligibleYouTubeChannel() {
 		await this.fulfillYouTubeCompleteSetup(
 			{
-				message: 'The channel is not eligible for the linking program.',
+				message: YOUTUBE_CHANNEL_NOT_ELIGIBLE_MESSAGE,
 				error: {
 					code: 403,
 					message:
@@ -1493,6 +1527,166 @@ export default class MockRequests {
 			/\/wc\/gla\/youtube\/setup\/complete\b/,
 			payload,
 			status,
+			[ 'POST' ]
+		);
+	}
+
+	/**
+	 * Mock Google as connected with the Google Business Profile `business.manage` scope granted,
+	 * alongside the baseline scopes `mockGoogleConnected()` already grants.
+	 *
+	 * @param {string} email
+	 * @return {Promise<void>}
+	 */
+	async mockGoogleConnectedWithBusinessProfileScope(
+		email = 'mail@example.com'
+	) {
+		await this.fulfillGoogleConnection( {
+			active: 'yes',
+			email,
+			scope: [
+				...BASE_GOOGLE_SCOPES,
+				'https://www.googleapis.com/auth/business.manage',
+			],
+		} );
+	}
+
+	/**
+	 * Fulfill the Google Business Profile connect request, which returns the URL for granting access.
+	 *
+	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @return {Promise<void>}
+	 */
+	async fulfillGoogleBusinessProfileConnect( payload, status = 200 ) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/business-profile\/connect\b/,
+			payload,
+			status,
+			[ 'GET' ]
+		);
+	}
+
+	/**
+	 * Mock the Google Business Profile connect request.
+	 *
+	 * @param {string} [url] The URL returned by the connect endpoint.
+	 * @return {Promise<void>}
+	 */
+	async mockGoogleBusinessProfileConnect(
+		url = '/wp-admin/admin.php?page=wc-admin&path=%2Fgoogle%2Fsettings&section=accounts'
+	) {
+		await this.fulfillGoogleBusinessProfileConnect( { url } );
+	}
+
+	/**
+	 * Fulfill the Google Business Profile connection status/disconnect request.
+	 *
+	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @param {Array} [methods=[]]
+	 * @return {Promise<void>}
+	 */
+	async fulfillGoogleBusinessProfileConnection(
+		payload,
+		status = 200,
+		methods = []
+	) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/business-profile\/connection\b/,
+			payload,
+			status,
+			methods
+		);
+	}
+
+	/**
+	 * Mock the Google Business Profile account as not connected to a location.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockGoogleBusinessProfileNotConnected() {
+		await this.fulfillGoogleBusinessProfileConnection( {
+			status: 'disconnected',
+		} );
+	}
+
+	/**
+	 * Mock the Google Business Profile account as connected to the given location.
+	 *
+	 * @param {Object} location The connected location, in the shape the locations endpoint returns.
+	 * @return {Promise<void>}
+	 */
+	async mockGoogleBusinessProfileConnected( location ) {
+		await this.fulfillGoogleBusinessProfileConnection( {
+			status: 'connected',
+			...location,
+		} );
+	}
+
+	/**
+	 * Mock the Google Business Profile disconnect request.
+	 *
+	 * wordpress/api-fetch's http-v1 middleware converts DELETE to POST with an
+	 * X-HTTP-Method-Override: DELETE header, so we intercept POST here and let
+	 * GET requests fall through to the connection-state mock.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockGoogleBusinessProfileDisconnect() {
+		await this.fulfillGoogleBusinessProfileConnection(
+			{ status: 'disconnected' },
+			200,
+			[ 'POST' ]
+		);
+	}
+
+	/**
+	 * Fulfill the Google Business Profile locations list/select-location request.
+	 *
+	 * @param {Object} payload
+	 * @param {number} [status=200]
+	 * @param {Array} [methods=[]]
+	 * @return {Promise<void>}
+	 */
+	async fulfillGoogleBusinessProfileLocations(
+		payload,
+		status = 200,
+		methods = []
+	) {
+		await this.fulfillRequest(
+			/\/wc\/gla\/business-profile\/locations\b/,
+			payload,
+			status,
+			methods
+		);
+	}
+
+	/**
+	 * Mock the list of Google Business Profile locations available to the connected Google user.
+	 *
+	 * @param {Array<Object>} locations The locations, in the shape the locations endpoint returns.
+	 * @return {Promise<void>}
+	 */
+	async mockGoogleBusinessProfileLocations( locations ) {
+		await this.fulfillGoogleBusinessProfileLocations( locations, 200, [
+			'GET',
+		] );
+	}
+
+	/**
+	 * Mock a successful request to connect a Google Business Profile location.
+	 *
+	 * @return {Promise<void>}
+	 */
+	async mockGoogleBusinessProfileSelectLocationSuccess() {
+		await this.fulfillGoogleBusinessProfileLocations(
+			{
+				status: 'success',
+				message:
+					'Successfully connected Google Business Profile location.',
+			},
+			200,
 			[ 'POST' ]
 		);
 	}

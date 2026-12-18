@@ -362,13 +362,79 @@ class CsvExportWriterTest extends UnitTest {
 
 		$this->writer->append_row( $file_path, $row );
 
-		global $wp_filesystem;
-		$content = $wp_filesystem->get_contents( $file_path );
-		// Verify the CSV is properly formatted (fputcsv handles escaping).
-		$this->assertNotEmpty( $content );
-		// The content should be valid CSV format.
-		$lines = str_getcsv( $content, "\n", '"', '\\' );
-		$this->assertGreaterThanOrEqual( 1, count( $lines ) );
+		$records = $this->read_csv_records( $file_path );
+
+		$this->assertCount( 2, $records );
+		$this->assertSame( [ 'column1', 'column2', 'column3' ], $records[0] );
+		$this->assertSame(
+			[ 'value with "quotes"', 'value,with,commas', 'value with newlines' ],
+			$records[1]
+		);
+	}
+
+	/**
+	 * @dataProvider csv_cell_values
+	 *
+	 * @param string $value    Cell value passed to the writer.
+	 * @param string $expected Cell value expected after reading the CSV back.
+	 */
+	public function test_append_row_writes_cell_that_reads_back_as_one_field( string $value, string $expected ) {
+		$file_path = $this->writer->create_file( 'test-cell-round-trip', self::SUBFOLDER );
+
+		$this->writer->append_row(
+			$file_path,
+			[
+				'a' => 'x',
+				'b' => $value,
+				'c' => 'y',
+			]
+		);
+
+		$records = $this->read_csv_records( $file_path );
+
+		$this->assertCount( 2, $records, 'Expected a header and exactly one record.' );
+		$this->assertSame( [ 'a', 'b', 'c' ], $records[0] );
+		$this->assertCount( 3, $records[1] );
+		$this->assertSame( 'x', $records[1][0] );
+		$this->assertSame( $expected, $records[1][1] );
+		$this->assertSame( 'y', $records[1][2] );
+	}
+
+	public function csv_cell_values(): array {
+		return [
+			'comma'                         => [ 'A,B', 'A,B' ],
+			'double quote'                  => [ 'A"B', 'A"B' ],
+			'backslash then quote'          => [ 'A\\"B', 'A\\"B' ],
+			'backslash, quote and comma'    => [ 'A\\",B', 'A\\",B' ],
+			'trailing backslash'            => [ 'A\\', 'A\\' ],
+			'line feed entity'              => [ 'A&#10;B', 'A B' ],
+			'carriage return and line feed' => [ "A\r\nB", 'A B' ],
+			'tab'                           => [ "A\tB", 'A B' ],
+			'null byte and delete'          => [ "A\0B\x7FC", 'A B C' ],
+			'ampersand entity'              => [ 'A&amp;B', 'A&B' ],
+			'quote entity and comma'        => [ 'A&quot;,B', 'A",B' ],
+		];
+	}
+
+	/**
+	 * Read a CSV file back with a strict RFC 4180 reader (no escape character).
+	 *
+	 * @param string $file_path Full path to the CSV file.
+	 * @return array[] One array of fields per record.
+	 */
+	private function read_csv_records( string $file_path ): array {
+		$records = [];
+		$fp      = fopen( $file_path, 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+
+		$record = fgetcsv( $fp, 0, ',', '"', '' );
+		while ( false !== $record ) {
+			$records[] = $record;
+			$record    = fgetcsv( $fp, 0, ',', '"', '' );
+		}
+
+		fclose( $fp ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+		return $records;
 	}
 
 	public function test_append_row_handles_empty_values() {
