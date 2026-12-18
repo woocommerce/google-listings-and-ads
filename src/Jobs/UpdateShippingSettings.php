@@ -131,7 +131,7 @@ class UpdateShippingSettings extends AbstractActionSchedulerJob implements Optio
 		}
 
 		try {
-			$this->google_settings->sync_shipping();
+			$synced = $this->google_settings->sync_shipping();
 		} catch ( Exception $exception ) {
 			$this->options->update(
 				OptionsInterface::SHIPPING_SYNC_FAILURE,
@@ -143,6 +143,11 @@ class UpdateShippingSettings extends AbstractActionSchedulerJob implements Optio
 			$this->merchant_statuses->clear_cache();
 
 			throw $exception;
+		}
+
+		// A skipped sync sent nothing, so a failure that was reported earlier still stands.
+		if ( false === $synced ) {
+			return;
 		}
 
 		$this->clear_reported_failure();

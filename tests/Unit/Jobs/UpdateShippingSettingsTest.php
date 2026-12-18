@@ -156,6 +156,27 @@ class UpdateShippingSettingsTest extends UnitTest {
 		do_action( $this->job->get_process_item_hook(), [] );
 	}
 
+	public function test_process_items_keeps_stored_failure_after_skipped_sync() {
+		$this->merchant_center->method( 'is_connected' )->willReturn( true );
+		$this->market_service->method( 'has_syncable_markets' )->willReturn( true );
+
+		$this->options->method( 'get' )
+			->with( OptionsInterface::SHIPPING_SYNC_FAILURE )
+			->willReturn(
+				[
+					'message'   => 'API rejected the settings.',
+					'failed_at' => '2026-07-09 10:00:00',
+				]
+			);
+
+		// False means the sync had nothing to send.
+		$this->google_settings->expects( $this->once() )->method( 'sync_shipping' )->willReturn( false );
+		$this->options->expects( $this->never() )->method( 'delete' );
+		$this->merchant_statuses->expects( $this->never() )->method( 'clear_cache' );
+
+		do_action( $this->job->get_process_item_hook(), [] );
+	}
+
 	public function test_process_items_success_without_stored_failure_clears_nothing() {
 		$this->merchant_center->method( 'is_connected' )->willReturn( true );
 		$this->market_service->method( 'has_syncable_markets' )->willReturn( true );
