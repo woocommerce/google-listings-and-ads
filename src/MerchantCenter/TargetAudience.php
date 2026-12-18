@@ -46,6 +46,9 @@ class TargetAudience implements Service {
 	}
 
 	/**
+	 * Selected countries that Merchant Center no longer supports are left out, so a country
+	 * removed from the supported list stops being targeted even if it is still stored.
+	 *
 	 * @return string[] List of target countries specified in options. Defaults to WooCommerce store base country.
 	 */
 	public function get_target_countries(): array {
@@ -60,10 +63,52 @@ class TargetAudience implements Service {
 		if ( 'all' === $location ) {
 			$target_countries = $this->google_helper->get_mc_supported_countries();
 		} elseif ( 'selected' === $location && ! empty( $target_audience['countries'] ) ) {
-			$target_countries = $target_audience['countries'];
+			$supported_countries = array_values(
+				array_filter(
+					$target_audience['countries'],
+					function ( $country ) {
+						return $this->google_helper->is_country_supported( (string) $country );
+					}
+				)
+			);
+
+			if ( ! empty( $supported_countries ) ) {
+				$target_countries = $supported_countries;
+			}
 		}
 
 		return $target_countries;
+	}
+
+	/**
+	 * Whether the merchant selected countries and Merchant Center supports none of them.
+	 *
+	 * In that case get_target_countries() falls back to the store base country, which the
+	 * merchant never chose. Syncing is paused until they pick a supported country.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return bool
+	 */
+	public function has_only_unsupported_countries(): bool {
+		$target_audience = $this->options->get( OptionsInterface::TARGET_AUDIENCE );
+
+		if ( ! is_array( $target_audience ) || 'selected' !== strtolower( (string) ( $target_audience['location'] ?? '' ) ) ) {
+			return false;
+		}
+
+		$countries = $target_audience['countries'] ?? [];
+		if ( ! is_array( $countries ) || empty( $countries ) ) {
+			return false;
+		}
+
+		foreach ( $countries as $country ) {
+			if ( $this->google_helper->is_country_supported( (string) $country ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**

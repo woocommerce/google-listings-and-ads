@@ -430,6 +430,7 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	public function reset_markets(): void {
 		$this->options->delete( OptionsInterface::TARGET_AUDIENCE );
 		$this->options->delete( OptionsInterface::MARKETS );
+		$this->options->delete( OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED );
 	}
 
 	/**

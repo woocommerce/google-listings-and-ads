@@ -5,8 +5,10 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\API\Site\Contro
 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\MerchantCenter\MarketsController;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\RESTControllerUnitTest;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\ISO3166\ISO3166DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 
 defined( 'ABSPATH' ) || exit;
@@ -23,6 +25,12 @@ class MarketsControllerTest extends RESTControllerUnitTest {
 
 	/** @var MockObject|MarketService */
 	protected $market_service;
+
+	/** @var MockObject|GoogleHelper */
+	protected $google_helper;
+
+	/** @var MockObject|ISO3166DataProvider */
+	protected $iso_provider;
 
 	protected const ROUTE_MARKETS              = '/wc/gla/mc/markets';
 	protected const ROUTE_LANGUAGES_CURRENCIES = '/wc/gla/mc/markets/languages-currencies';
@@ -77,7 +85,17 @@ class MarketsControllerTest extends RESTControllerUnitTest {
 			]
 		);
 
+		$this->google_helper = $this->createMock( GoogleHelper::class );
+		$this->google_helper->method( 'is_country_supported' )->willReturnCallback(
+			function ( string $country ): bool {
+				return 'LT' !== $country;
+			}
+		);
+		$this->iso_provider = $this->createMock( ISO3166DataProvider::class );
+
 		$this->controller = new MarketsController( $this->server, $this->market_service );
+		$this->controller->set_google_helper_object( $this->google_helper );
+		$this->controller->set_iso3166_provider( $this->iso_provider );
 		$this->controller->register();
 	}
 
@@ -744,6 +762,56 @@ class MarketsControllerTest extends RESTControllerUnitTest {
 		);
 
 		$this->assertEquals( 400, $response->get_status() );
+	}
+
+	public function test_put_primary_with_supported_countries_delegates_to_market_service(): void {
+		$this->market_service->method( 'get_market' )
+			->with( 'primary' )
+			->willReturn( self::PRIMARY_MARKET );
+
+		$this->market_service->expects( $this->once() )
+			->method( 'update_market' )
+			->with(
+				'primary',
+				$this->callback(
+					function ( $params ) {
+						return [ 'US', 'DE' ] === $params['countries'];
+					}
+				)
+			)
+			->willReturn( self::PRIMARY_MARKET );
+
+		$response = $this->do_request(
+			self::ROUTE_MARKET . 'primary',
+			'PUT',
+			[
+				'countries' => [ 'us', 'DE' ],
+			]
+		);
+
+		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	public function test_put_primary_returns_400_for_unsupported_country(): void {
+		$this->market_service->method( 'get_market' )
+			->with( 'primary' )
+			->willReturn( self::PRIMARY_MARKET );
+
+		$this->market_service->expects( $this->never() )->method( 'update_market' );
+
+		$response = $this->do_request(
+			self::ROUTE_MARKET . 'primary',
+			'PUT',
+			[
+				'countries' => [ 'US', 'LT' ],
+			]
+		);
+
+		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals(
+			'Google Merchant Center does not support LT yet. Remove it to save your settings.',
+			$response->get_data()['data']['params']['countries']
+		);
 	}
 
 	public function test_put_primary_returns_400_invalid_shipping_rate(): void {
