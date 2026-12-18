@@ -187,6 +187,24 @@ class AccountControllerTest extends RESTControllerUnitTest {
 		$this->assertEquals( 200, $response->get_status() );
 	}
 
+	public function test_link_account_without_saved_account_id() {
+		$this->account->expects( $this->once() )
+			->method( 'use_existing_account_id' )
+			->with( self::TEST_ACCOUNT_ID );
+
+		$this->account->expects( $this->once() )
+			->method( 'setup_account' )
+			->willThrowException(
+				new ExceptionWithResponseData( 'Unable to connect a Merchant Center account. Please try again.', 400 )
+			);
+
+		$response = $this->do_request( self::ROUTE_ACCOUNTS, 'POST', self::TEST_ACCOUNT_DATA );
+
+		$this->assertEquals( 'Unable to connect a Merchant Center account. Please try again.', $response->get_data()['message'] );
+		$this->assertArrayNotHasKey( 'id', $response->get_data() );
+		$this->assertEquals( 400, $response->get_status() );
+	}
+
 	public function test_overwrite_claim() {
 		$this->account->expects( $this->once() )
 			->method( 'overwrite_claim' )

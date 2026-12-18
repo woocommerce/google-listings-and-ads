@@ -484,7 +484,7 @@ Event fired when the "Cancel" button in the AddMarketModal is clicked.
 `context` | `string` | The context in which the cancel button click happened, e.g. "add_market_modal".
 #### Emitters
 - [`ModalFooter`](../../js/src/pages/markets/components/add-market-modal/modal-footer.js#L37) when the cancel button is clicked with context of "add_market_modal"
-- [`ModalFooter`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L35) when the cancel button is clicked with context of "edit_market_modal"
+- [`ModalFooter`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L36) when the cancel button is clicked with context of "edit_market_modal"
 
 ### [`gla_cancel_button_clicked`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L14)
 Event fired when the "Cancel" button in the EditMarketModal is clicked.
@@ -494,7 +494,7 @@ Event fired when the "Cancel" button in the EditMarketModal is clicked.
 `context` | `string` | The context in which the cancel button click happened, e.g. "edit_market_modal".
 #### Emitters
 - [`ModalFooter`](../../js/src/pages/markets/components/add-market-modal/modal-footer.js#L37) when the cancel button is clicked with context of "add_market_modal"
-- [`ModalFooter`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L35) when the cancel button is clicked with context of "edit_market_modal"
+- [`ModalFooter`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L36) when the cancel button is clicked with context of "edit_market_modal"
 
 ### [`gla_ces_feedback`](../../js/src/components/customer-effort-score-prompt/index.js#L29)
 CES feedback recorded
@@ -1382,6 +1382,7 @@ Clicking on the "Yes, I want a new account" button in the warning modal for crea
 - [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal', action }`
 - [`ChangePrice`](../../js/src/pages/price-benchmark/change-price.js#L36) with `{ context: 'price-benchmark-change-price-modal', action: 'change-price' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal', action: 'close' }` and the product ID.
+- [`ConfirmMigrationModal`](../../js/src/components/mpn-migration-banner/confirm-migration-modal.js#L37) with `context: 'mpn_migration_banner'`
 - [`Dashboard`](../../js/src/pages/dashboard/index.js#L43) when CES modal is closed.
 - [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal', action }`
 - [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal', action }`
@@ -1399,6 +1400,7 @@ A modal is closed.
 - [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal', action }`
 - [`ChangePrice`](../../js/src/pages/price-benchmark/change-price.js#L36) with `{ context: 'price-benchmark-change-price-modal', action: 'change-price' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal', action: 'close' }` and the product ID.
+- [`ConfirmMigrationModal`](../../js/src/components/mpn-migration-banner/confirm-migration-modal.js#L37) with `context: 'mpn_migration_banner'`
 - [`Dashboard`](../../js/src/pages/dashboard/index.js#L43) when CES modal is closed.
 - [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal', action }`
 - [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal', action }`
@@ -1425,6 +1427,7 @@ Clicking on a text link within the modal content
 #### Emitters
 - [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal' }` and the product ID.
+- [`ConfirmMigrationModal`](../../js/src/components/mpn-migration-banner/confirm-migration-modal.js#L37) with `context: 'mpn_migration_banner'`
 - [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal' }`
 - [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal' }`
 - [`ReviewRequest`](../../js/src/pages/product-feed/review-request/index.js#L30) with `context: REQUEST_REVIEW`
@@ -1439,10 +1442,48 @@ A modal is open
 #### Emitters
 - [`AttributeMappingTable`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L135) with `{ context: 'attribute-mapping-create-rule-modal' }`
 - [`ChangePriceModal`](../../js/src/pages/price-benchmark/change-price-modal/index.js#L74) with `{ context: 'price-benchmark-change-price-modal' }` and the product ID.
+- [`ConfirmMigrationModal`](../../js/src/components/mpn-migration-banner/confirm-migration-modal.js#L37) with `context: 'mpn_migration_banner'`
 - [`DeleteRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L98) with `{ context: 'attribute-mapping-delete-rule-modal' }`
 - [`EditRuleButton`](../../js/src/pages/attribute-mapping/attribute-mapping-table.js#L60) with `{ context: 'attribute-mapping-manage-rule-modal' }`
 - [`ReviewRequest`](../../js/src/pages/product-feed/review-request/index.js#L30) with `context: REQUEST_REVIEW`
 - [`SubmissionSuccessGuide`](../../js/src/pages/product-feed/submission-success-guide/index.js#L259) with `context: GUIDE_NAMES.SUBMISSION_SUCCESS`
+
+### [`gla_mpn_migration_banner_migration_failed`](../../js/src/components/mpn-migration-banner/index.js#L39)
+The MPN migration could not be scheduled.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+`error` | `string` | The error message returned when scheduling the migration.
+#### Emitters
+- [`MpnMigrationBanner`](../../js/src/components/mpn-migration-banner/index.js#L58) with `{ context: 'mpn_migration_banner', error }` when the migration cannot be scheduled.
+
+### [`gla_mpn_migration_banner_migration_scheduled`](../../js/src/components/mpn-migration-banner/index.js#L32)
+The MPN migration was scheduled successfully.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+#### Emitters
+- [`MpnMigrationBanner`](../../js/src/components/mpn-migration-banner/index.js#L58) with `{ context: 'mpn_migration_banner' }` when the migration is scheduled.
+
+### [`gla_mpn_migration_banner_migration_start`](../../js/src/components/mpn-migration-banner/index.js#L25)
+The "Start migration" button in the MPN migration confirmation dialog is clicked.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the migration was started from. Possible value: `mpn_migration_banner`.
+#### Emitters
+- [`MpnMigrationBanner`](../../js/src/components/mpn-migration-banner/index.js#L58) with `{ context: 'mpn_migration_banner' }` when the "Start migration" button is clicked.
+
+### [`gla_mpn_migration_banner_status_link_click`](../../js/src/components/mpn-migration-banner/migration-status-link.js#L8)
+The link to the Scheduled Actions page is clicked, to check the MPN migration progress.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates where the link was clicked. Possible value: `mpn_migration_banner`.
+#### Emitters
+- [`MigrationStatusLink`](../../js/src/components/mpn-migration-banner/migration-status-link.js#L22) with `{ context: 'mpn_migration_banner' }`
 
 ### [`gla_multilingual_flat_notice_settings_link_click`](../../js/src/pages/markets/components/markets-dashboard/multilingual-flat-shipping-notice/index.js#L17)
 
@@ -1460,7 +1501,7 @@ A merchant clicks a notification's CTA.
 #### Emitters
 - [`Notification`](../../js/src/notifications-system/notification.js#L78) with `{ context: 'marketing-overview', id, href }`.
 
-### [`gla_notifications_system_notification_dismissed`](../../js/src/notifications-system/index.js#L22)
+### [`gla_notifications_system_notification_dismissed`](../../js/src/notifications-system/index.js#L26)
 A merchant dismisses a notification.
 #### Properties
 | name | type | description |
@@ -1468,7 +1509,7 @@ A merchant dismisses a notification.
 `context` | `string` | Where the notification is shown, e.g. `'marketing-overview'`.
 `id` | `string` | The notification ID.
 #### Emitters
-- [`createNotificationComponent`](../../js/src/notifications-system/index.js#L38) with `{ context: 'marketing-overview', id }`.
+- [`createNotificationComponent`](../../js/src/notifications-system/index.js#L42) with `{ context: 'marketing-overview', id }`.
 
 ### [`gla_notifications_system_notification_shown`](../../js/src/notifications-system/notification.js#L47)
 The `Notification` component is rendered.
@@ -1727,7 +1768,7 @@ Event fired when the "Save" button in the EditMarketModal is clicked.
 | ---- | ---- | ----------- |
 `context` | `string` | The context in which the save button click happened, e.g. "edit_market_modal".
 #### Emitters
-- [`ModalFooter`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L35) when the save button is clicked with context of "edit_market_modal"
+- [`ModalFooter`](../../js/src/pages/markets/components/edit-market-modal/modal-footer.js#L36) when the save button is clicked with context of "edit_market_modal"
 
 ### [`gla_search_console_report_viewed`](../../js/src/pages/reports/search-console/index.js#L17)
 The Organic search report is viewed.

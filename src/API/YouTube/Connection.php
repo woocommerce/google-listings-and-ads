@@ -11,6 +11,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwa
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\SiteInfoUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\GuzzleHttp\Client;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Psr\Http\Client\ClientExceptionInterface;
 use Exception;
@@ -172,7 +173,7 @@ class Connection implements ContainerAwareInterface, OptionsAwareInterface {
 						'snippet' => [
 							'type'               => 'channelToStoreLink',
 							'channelToStoreLink' => [
-								'storeName'  => get_bloginfo( 'name' ),
+								'storeName'  => SiteInfoUtility::get_site_name(),
 								'storeUrl'   => $this->get_site_url(),
 								'merchantId' => (string) $merchant_id,
 							],

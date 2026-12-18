@@ -37,6 +37,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobInitializer;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\MigrateGTIN;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\MigrateMPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ProcessQueuedProductUpdates;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\ProductSyncStats;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\RefreshNotificationEvaluators;
@@ -150,6 +151,13 @@ class JobServiceProvider extends AbstractServiceProvider {
 		// share GTIN migration job
 		$this->share_action_scheduler_job(
 			MigrateGTIN::class,
+			ProductRepository::class,
+			Product\Attributes\AttributeManager::class
+		);
+
+		// share MPN migration job
+		$this->share_action_scheduler_job(
+			MigrateMPN::class,
 			ProductRepository::class,
 			Product\Attributes\AttributeManager::class
 		);

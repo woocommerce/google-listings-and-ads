@@ -8,6 +8,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ArrayUtil;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\ImageUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Utility\DimensionUtility;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\SiteInfoUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAssetGroupAsset;
@@ -241,8 +242,8 @@ class AssetSuggestionsService implements Service {
 		return array_merge(
 			[
 				AssetFieldType::HEADLINE      => [ __( 'Homepage', 'google-listings-and-ads' ) ],
-				AssetFieldType::LONG_HEADLINE => [ get_bloginfo( 'name' ) . ': ' . __( 'Homepage', 'google-listings-and-ads' ) ],
-				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ __( 'Homepage', 'google-listings-and-ads' ), get_bloginfo( 'description' ) ] ),
+				AssetFieldType::LONG_HEADLINE => [ SiteInfoUtility::get_site_name() . ': ' . __( 'Homepage', 'google-listings-and-ads' ) ],
+				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ __( 'Homepage', 'google-listings-and-ads' ), SiteInfoUtility::get_site_description() ] ),
 				'display_url_path'            => [],
 				'final_url'                   => get_bloginfo( 'url' ),
 			],
@@ -285,13 +286,13 @@ class AssetSuggestionsService implements Service {
 
 		$attachments_ids  = [ ...$attachments_ids, ...$this->get_gallery_images_ids( $id ), ...$this->get_html_inserted_images( $post->post_content ), get_post_thumbnail_id( $id ) ];
 		$marketing_images = $this->get_url_attachments_by_ids( $attachments_ids );
-		$long_headline    = get_bloginfo( 'name' ) . ': ' . $post->post_title;
+		$long_headline    = SiteInfoUtility::get_site_name() . ': ' . $post->post_title;
 
 		return array_merge(
 			[
 				AssetFieldType::HEADLINE      => [ $post->post_title ],
 				AssetFieldType::LONG_HEADLINE => [ $long_headline ],
-				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ $post->post_excerpt, get_bloginfo( 'description' ) ] ),
+				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ $post->post_excerpt, SiteInfoUtility::get_site_description() ] ),
 				'display_url_path'            => [ $post->post_name ],
 				'final_url'                   => get_permalink( $id ),
 			],
@@ -335,8 +336,8 @@ class AssetSuggestionsService implements Service {
 		return array_merge(
 			[
 				AssetFieldType::HEADLINE      => [ $term->name ],
-				AssetFieldType::LONG_HEADLINE => [ get_bloginfo( 'name' ) . ': ' . $term->name ],
-				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ wp_strip_all_tags( $term->description ), get_bloginfo( 'description' ) ] ),
+				AssetFieldType::LONG_HEADLINE => [ SiteInfoUtility::get_site_name() . ': ' . $term->name ],
+				AssetFieldType::DESCRIPTION   => ArrayUtil::remove_empty_values( [ wp_strip_all_tags( $term->description ), SiteInfoUtility::get_site_description() ] ),
 				'display_url_path'            => [ $term->slug ],
 				'final_url'                   => get_term_link( $term->term_id ),
 			],
@@ -786,7 +787,7 @@ class AssetSuggestionsService implements Service {
 	protected function get_suggestions_common_fields( array $marketing_images ): array {
 		return [
 			AssetFieldType::LOGO                     => $this->get_logo_images(),
-			AssetFieldType::BUSINESS_NAME            => get_bloginfo( 'name' ),
+			AssetFieldType::BUSINESS_NAME            => SiteInfoUtility::get_site_name(),
 			AssetFieldType::SQUARE_MARKETING_IMAGE   => $marketing_images[ self::SQUARE_MARKETING_IMAGE_KEY ] ?? [],
 			AssetFieldType::MARKETING_IMAGE          => $marketing_images [ self::MARKETING_IMAGE_KEY ] ?? [],
 			AssetFieldType::PORTRAIT_MARKETING_IMAGE => $marketing_images [ self::PORTRAIT_MARKETING_IMAGE_KEY ] ?? [],

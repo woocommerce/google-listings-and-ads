@@ -69,6 +69,7 @@ class MiddlewareTest extends UnitTest {
 	protected const TEST_ADS_ID      = 12345678;
 	protected const TEST_MERCHANT_ID = 23456781;
 	protected const TEST_BILLING_URL = 'https://domain.test/billing/setup/';
+	protected const DEFAULT_NAME     = '/^Account \d{2}[A-Za-z]{3}\d{2}$/';
 	protected const TEST_OFFERS      = [
 		[
 			'country'  => 'GB',
@@ -194,6 +195,20 @@ class MiddlewareTest extends UnitTest {
 		$this->assertEquals( self::TEST_MERCHANT_ID, $this->middleware->create_merchant_account() );
 	}
 
+	public function test_create_merchant_account_invalid_term_retries_with_default_name() {
+		update_option( 'blogname', "Tom's fancy store" );
+
+		$this->generate_create_account_exception_mock(
+			'The term foobar is not allowed',
+			[ 'id' => self::TEST_MERCHANT_ID ]
+		);
+		$this->middleware->create_merchant_account();
+
+		$this->assertCount( 2, $this->captured_request_bodies );
+		$this->assertSame( "Tom's fancy store", $this->captured_request_bodies[0]['name'] );
+		$this->assertMatchesRegularExpression( self::DEFAULT_NAME, $this->captured_request_bodies[1]['name'] );
+	}
+
 	public function test_create_merchant_account_invalid_top_level_domain() {
 		$this->generate_create_account_exception_mock(
 			'URL ends with an invalid top-level domain name'
@@ -241,6 +256,16 @@ class MiddlewareTest extends UnitTest {
 		$this->middleware->create_merchant_account();
 	}
 
+	public function test_create_merchant_account_zero_id() {
+		$this->generate_create_account_mock( [ 'id' => 0 ] );
+
+		$this->merchant->expects( $this->never() )->method( 'update_merchant_id' );
+
+		$this->expectException( Exception::class );
+		$this->expectExceptionMessage( 'Invalid response when creating account' );
+		$this->middleware->create_merchant_account();
+	}
+
 	public function test_create_merchant_account() {
 		$test_timezone = 'America/New_York';
 		$test_bcp47    = 'en-US';
@@ -254,6 +279,87 @@ class MiddlewareTest extends UnitTest {
 		$this->assertEquals( self::TEST_MERCHANT_ID, $this->middleware->create_merchant_account() );
 		$this->assertEquals( $test_timezone, $this->captured_request_body['timeZone'] );
 		$this->assertEquals( $test_bcp47, $this->captured_request_body['languageCode'] );
+	}
+
+	/**
+	 * @dataProvider site_title_provider
+	 *
+	 * @param string $site_title    Site title as saved in Settings > General.
+	 * @param string $expected_name Name the request should carry.
+	 */
+	public function test_create_merchant_account_sends_site_title_as_plain_text( string $site_title, string $expected_name ) {
+		update_option( 'blogname', $site_title );
+
+		$this->generate_create_account_mock( [ 'id' => self::TEST_MERCHANT_ID ] );
+		$this->middleware->create_merchant_account();
+
+		$this->assertSame( $expected_name, $this->captured_request_body['name'] );
+	}
+
+	/**
+	 * @dataProvider unusable_site_title_provider
+	 *
+	 * @param callable $set_site_title Puts the site title in the state under test.
+	 */
+	public function test_create_merchant_account_uses_default_name_without_site_title( callable $set_site_title ) {
+		$set_site_title();
+
+		$this->generate_create_account_mock( [ 'id' => self::TEST_MERCHANT_ID ] );
+		$this->middleware->create_merchant_account();
+
+		$this->assertMatchesRegularExpression( self::DEFAULT_NAME, $this->captured_request_body['name'] );
+	}
+
+	/**
+	 * Site titles as a merchant saves them, and the plain text Google should receive.
+	 * WordPress stores each title with its HTML entities encoded. Angle brackets are
+	 * left out, because Merchant Center rejects account names that contain them.
+	 *
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public function site_title_provider(): array {
+		return [
+			'apostrophe'               => [ "Tom's fancy store", "Tom's fancy store" ],
+			'ampersand'                => [ 'Salt & Pepper', 'Salt & Pepper' ],
+			'double quotes'            => [ 'Say "Cheese"', 'Say "Cheese"' ],
+			'angle bracket'            => [ 'Shop <3', 'Shop 3' ],
+			'angle brackets in a name' => [ "Tom's <fancy> store", "Tom's fancy store" ],
+			'spaced angle bracket'     => [ 'Shop < 3', 'Shop 3' ],
+			'zero left after cleanup'  => [ '<0>', '0' ],
+			'entity typed by merchant' => [ 'Caf&eacute;', 'Café' ],
+			'decoded only once'        => [ 'Tom &amp;lt; Jerry', 'Tom &lt; Jerry' ],
+			'no special characters'    => [ 'Plain Store', 'Plain Store' ],
+		];
+	}
+
+	/**
+	 * States in which there is no site title to use.
+	 *
+	 * @return array<string, array{0: callable}>
+	 */
+	public function unusable_site_title_provider(): array {
+		return [
+			'empty site title'          => [
+				function () {
+					update_option( 'blogname', '' );
+				},
+			],
+			'only angle brackets'       => [
+				function () {
+					update_option( 'blogname', '< >' );
+				},
+			],
+			'only a non-breaking space' => [
+				function () {
+					update_option( 'blogname', '&nbsp;' );
+				},
+			],
+			'non-string site title'     => [
+				function () {
+					add_filter( 'pre_option_blogname', fn() => [ 'x' ] );
+				},
+			],
+		];
 	}
 
 	public function test_link_merchant_account() {
@@ -401,6 +507,51 @@ class MiddlewareTest extends UnitTest {
 			],
 			$this->middleware->create_ads_account()
 		);
+	}
+
+	/**
+	 * @dataProvider site_title_provider
+	 *
+	 * @param string $site_title    Site title as saved in Settings > General.
+	 * @param string $expected_name Name the request should carry.
+	 */
+	public function test_create_ads_account_sends_site_title_as_plain_text( string $site_title, string $expected_name ) {
+		update_option( 'blogname', $site_title );
+
+		$this->google_helper->method( 'is_country_supported' )->willReturn( true );
+		$this->ads->method( 'parse_ads_id' )->willReturn( self::TEST_ADS_ID );
+
+		$this->generate_create_account_mock(
+			[
+				'resourceName'   => 'customers/' . self::TEST_ADS_ID,
+				'invitationLink' => self::TEST_BILLING_URL,
+			]
+		);
+		$this->middleware->create_ads_account();
+
+		$this->assertSame( $expected_name, $this->captured_request_body['descriptive_name'] );
+	}
+
+	/**
+	 * @dataProvider unusable_site_title_provider
+	 *
+	 * @param callable $set_site_title Puts the site title in the state under test.
+	 */
+	public function test_create_ads_account_uses_default_name_without_site_title( callable $set_site_title ) {
+		$set_site_title();
+
+		$this->google_helper->method( 'is_country_supported' )->willReturn( true );
+		$this->ads->method( 'parse_ads_id' )->willReturn( self::TEST_ADS_ID );
+
+		$this->generate_create_account_mock(
+			[
+				'resourceName'   => 'customers/' . self::TEST_ADS_ID,
+				'invitationLink' => self::TEST_BILLING_URL,
+			]
+		);
+		$this->middleware->create_ads_account();
+
+		$this->assertMatchesRegularExpression( self::DEFAULT_NAME, $this->captured_request_body['descriptive_name'] );
 	}
 
 	public function test_link_ads_account_exception() {

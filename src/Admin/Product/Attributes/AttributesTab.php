@@ -145,7 +145,7 @@ class AttributesTab implements Service, Registerable, Conditional {
 		// phpcs:enable WordPress.Security.NonceVerification
 
 		$form->submit( $submitted_data );
-		$this->update_data( $product, $form->get_data() );
+		$this->update_data( $product, $form->remove_non_editable_values( $form->get_data() ) );
 
 		$already_updated[ $product->get_id() ] = true;
 	}

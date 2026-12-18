@@ -103,6 +103,7 @@ const DEFAULT_STATE = {
 	},
 	notifications: [],
 	gtinMigrationStatus: null,
+	mpnMigrationStatus: null,
 	price_benchmark: {
 		suggestions: {
 			items: {},
@@ -576,6 +577,11 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 		case TYPES.RECEIVE_GTIN_MIGRATION_STATUS: {
 			const { data } = action;
 			return setIn( state, 'gtinMigrationStatus', data?.status );
+		}
+
+		case TYPES.RECEIVE_MPN_MIGRATION_STATUS: {
+			const { data } = action;
+			return setIn( state, 'mpnMigrationStatus', data?.status );
 		}
 
 		case TYPES.RECEIVE_ADS_ENHANCED_CONVERSIONS: {

@@ -122,7 +122,7 @@ jobs:
         uses: woocommerce/grow/prepare-php@b9c1e59aae9fdbe668b068ebd59c1545a88ea9fa # actions-v3.0.5
         with:
           php-version: "${{ matrix.php }}"
-          coverage: "${{ env.generate_coverage == 'true' && 'xdebug' || 'none' }}"
+          coverage: "${{ env.generate_coverage == 'true' && 'pcov' || 'none' }}"
 
       - name: Start MySQL
         run: |
@@ -144,7 +144,9 @@ jobs:
 
       - if: env.generate_coverage == 'true'
         name: Run PHP unit tests (with code coverage)
-        run: XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-clover=tests/php-coverage/report.xml
+        # PCOV only records files under pcov.directory, and without it would pick `src` alone,
+        # leaving `views` and the main plugin file out of the report.
+        run: php -d pcov.directory="$PWD" -d pcov.exclude='~/(vendor|tests)/~' vendor/bin/phpunit --coverage-clover=tests/php-coverage/report.xml
 
       - if: env.generate_coverage == 'true'
         name: Upload PHP unit coverage report
