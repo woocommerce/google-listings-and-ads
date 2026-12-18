@@ -102,4 +102,30 @@ describe( 'GoogleAdsAccountCard', () => {
 			)
 		).toBeInTheDocument();
 	} );
+
+	it( 'Should show a retry button instead of the account options when the existing accounts failed to load', () => {
+		useGoogleAdsAccountStatus.mockReturnValue( {
+			hasFinishedResolution: true,
+		} );
+		useGoogleAdsAccount.mockReturnValue( {
+			googleAdsAccount: { id: 0, status: 'disconnected' },
+			hasFinishedResolution: true,
+		} );
+		useGoogleAccount.mockReturnValue( {
+			hasFinishedResolution: true,
+			scope: { adsRequired: true },
+			google: { active: 'yes' },
+		} );
+		useExistingGoogleAdsAccounts.mockReturnValue( {
+			existingAccounts: null,
+			hasError: true,
+		} );
+
+		render( <GoogleAdsAccountCard /> );
+
+		expect( screen.getAllByRole( 'button' ) ).toHaveLength( 1 );
+		expect(
+			screen.getByRole( 'button', { name: 'Try again' } )
+		).toBeInTheDocument();
+	} );
 } );

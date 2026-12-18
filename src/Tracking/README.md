@@ -257,6 +257,16 @@ Clicking on the button to disconnect the Google Ads account.
 #### Emitters
 - [`DisconnectAccount`](../../js/src/components/google-ads-account-card/disconnect-account.js#L33) When the user clicks on the button to disconnect the Google Ads account.
 
+### [`gla_ads_accounts_try_again_button_click`](../../js/src/components/google-ads-account-card/ads-accounts-error.js#L17)
+Clicking "Try again" after the Google Ads connection or account list failed to load.
+#### Properties
+| name | type | description |
+| ---- | ---- | ----------- |
+`context` | `string` | Indicates the place where the button is located.
+`step` | `string` | Indicates the step in the onboarding process.
+#### Emitters
+- [`exports`](../../js/src/components/google-ads-account-card/ads-accounts-error.js#L33)
+
 ### [`gla_ads_budget_metrics_received`](../../js/src/data/controls.js#L46)
 Received the data of budget metrics.
 #### Properties

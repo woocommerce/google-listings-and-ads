@@ -12,12 +12,21 @@ import ConnectExistingAccount from './connect-existing-account';
 import { useAppDispatch } from '~/data';
 import { ERROR_SLOTS } from '~/data/constants';
 import useApiFetchCallback from '~/hooks/useApiFetchCallback';
+import useExistingGoogleAdsAccounts from '~/hooks/useExistingGoogleAdsAccounts';
 import useGoogleAdsAccount from '~/hooks/useGoogleAdsAccount';
 import useGoogleAdsAccountReady from '~/hooks/useGoogleAdsAccountReady';
 
 jest.mock( '~/data', () => ( {
 	...jest.requireActual( '~/data' ),
 	useAppDispatch: jest.fn(),
+} ) );
+
+jest.mock( '@woocommerce/settings', () => ( {
+	...jest.requireActual( '@woocommerce/settings' ),
+	getSetting: jest
+		.fn()
+		.mockName( 'getSetting' )
+		.mockReturnValue( 'https://example.com' ),
 } ) );
 
 jest.mock( '~/hooks/useApiFetchCallback', () =>
@@ -36,15 +45,7 @@ jest.mock( '~/hooks/useGoogleAdsAccountReady', () =>
 );
 
 jest.mock( '~/hooks/useExistingGoogleAdsAccounts', () =>
-	jest
-		.fn()
-		.mockName( 'useExistingGoogleAdsAccounts' )
-		.mockReturnValue( {
-			existingAccounts: [
-				{ id: 123, name: 'Account one' },
-				{ id: 456, name: 'Account two' },
-			],
-		} )
+	jest.fn().mockName( 'useExistingGoogleAdsAccounts' )
 );
 
 jest.mock( '~/hooks/useGoogleAdsAccountStatus', () =>
@@ -81,6 +82,12 @@ describe( 'ConnectExistingAccount', () => {
 
 		receiveDetailedError = jest.fn().mockName( 'receiveDetailedError' );
 
+		useExistingGoogleAdsAccounts.mockReturnValue( {
+			existingAccounts: [
+				{ id: 123, name: 'Account one' },
+				{ id: 456, name: 'Account two' },
+			],
+		} );
 		useApiFetchCallback.mockReturnValue( [ connectGoogleAdsAccount ] );
 		useAppDispatch.mockReturnValue( {
 			fetchGoogleAdsAccountStatus,
@@ -127,6 +134,21 @@ describe( 'ConnectExistingAccount', () => {
 			expect(
 				screen.queryByRole( 'button', { name: 'Connect' } )
 			).not.toBeInTheDocument();
+		} );
+
+		it( 'Should keep showing the connected account without the create and switch buttons when the existing accounts failed to load', () => {
+			useExistingGoogleAdsAccounts.mockReturnValue( {
+				existingAccounts: null,
+				hasError: true,
+			} );
+
+			render( <ConnectExistingAccount /> );
+
+			expect( screen.getByRole( 'combobox' ) ).toHaveDisplayValue(
+				/\(123\)/
+			);
+			expect( screen.getByText( 'Connected' ) ).toBeInTheDocument();
+			expect( screen.queryByRole( 'button' ) ).not.toBeInTheDocument();
 		} );
 
 		it( 'Should be able to reconnect to the auto-selected account after disconnecting', async () => {

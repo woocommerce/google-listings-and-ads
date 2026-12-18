@@ -17,6 +17,7 @@ import {
 } from './constants';
 import {
 	EU_POLITICAL_ADVERTISING_DECLARATION_REQUIRED_ERROR_CODE,
+	GOOGLE_ADS_ACCOUNT_STATUS,
 	GOOGLE_SEARCH_CONSOLE_ACCOUNT_STATUS,
 } from '~/constants';
 import { handleApiError } from '~/utils/handleError';
@@ -533,6 +534,16 @@ export function* fetchGoogleAdsAccount() {
 			path: `${ API_NAMESPACE }/ads/connection`,
 		} );
 
+		if (
+			! Object.values( GOOGLE_ADS_ACCOUNT_STATUS ).includes(
+				response?.status
+			)
+		) {
+			throw new TypeError(
+				__( 'Unexpected server response.', 'google-listings-and-ads' )
+			);
+		}
+
 		const adsId = response.id || null;
 		yield hydratePrefetchedData( { adsId } );
 
@@ -649,25 +660,52 @@ export function* fetchGoogleAdsAccountBillingStatus() {
 	}
 }
 
+/**
+ * Fetch the existing Google Ads accounts.
+ *
+ * When the request fails or doesn't return a list, the stored value is left as is. It stays `null`
+ * after a failed first load, so the account cards can show an inline error with a retry action,
+ * and a failed refetch doesn't discard a list that has already been loaded. In the latter case there
+ * is no inline error, so a notice is shown instead.
+ *
+ * @return {Object|undefined} Action object to receive the existing Google Ads accounts, or nothing when no list was loaded.
+ */
 export function* fetchExistingGoogleAdsAccounts() {
 	try {
-		const response = yield apiFetch( {
+		const accounts = yield apiFetch( {
 			path: `${ API_NAMESPACE }/ads/accounts`,
 		} );
 
+		if ( ! Array.isArray( accounts ) ) {
+			throw new TypeError(
+				__( 'Unexpected server response.', 'google-listings-and-ads' )
+			);
+		}
+
 		return {
 			type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS_EXISTING,
-			accounts: response,
+			accounts,
 		};
 	} catch ( error ) {
-		handleApiError(
-			error,
-			__(
-				'There was an error getting your Google Ads accounts.',
-				'google-listings-and-ads'
-			)
+		const loadedAccounts = yield controls.select(
+			STORE_KEY,
+			'getExistingGoogleAdsAccounts'
 		);
+
+		if ( loadedAccounts ) {
+			handleApiError(
+				error,
+				__(
+					'There was an error getting your Google Ads accounts.',
+					'google-listings-and-ads'
+				)
+			);
+		} else {
+			logError( error );
+		}
 	}
+
+	return undefined;
 }
 
 export function receiveGoogleMCContactInformation( data ) {

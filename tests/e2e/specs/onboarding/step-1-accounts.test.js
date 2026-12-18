@@ -416,6 +416,57 @@ test.describe( 'Set up accounts', () => {
 			).toBeVisible();
 		} );
 
+		test( 'should create accounts only after retrying a failed Ads lookup', async () => {
+			const creationRequests = [];
+			const trackCreation = ( request ) => {
+				const [ , type ] =
+					request.url().match( /\/wc\/gla\/(ads|mc)\/accounts\b/ ) ||
+					[];
+
+				if ( type && request.method() === 'POST' ) {
+					creationRequests.push( type );
+				}
+			};
+			const once = setUpAccountsPage.withFulfillTimes( 1 );
+
+			await setUpAccountsPage.mockJetpackConnected();
+			await setUpAccountsPage.mockGoogleConnected();
+			await setUpAccountsPage.mockContactInformation();
+
+			// The state after the accounts are created.
+			await setUpAccountsPage.mockMCConnected();
+			await setUpAccountsPage.mockAdsAccountConnected();
+			await setUpAccountsPage.mockAdsStatusClaimed();
+			await setUpAccountsPage.mockMCCreateAccountWebsiteNotClaimed();
+			await setUpAccountsPage.mockAdsCreateAccount();
+
+			// The state before. The latest mock of a request is used first,
+			// so the Ads lookup fails and then finds no accounts.
+			await once.mockMCNotConnected();
+			await once.mockMCHasNoAccounts();
+			await once.mockAdsAccountDisconnected();
+			await once.mockAdsStatusDisconnected();
+			await once.fulfillAdsAccounts( [], 200, [ 'GET' ] );
+			await once.fulfillAdsAccounts( { message: 'Lookup failed' }, 500, [
+				'GET',
+			] );
+
+			page.on( 'request', trackCreation );
+			await setUpAccountsPage.goto();
+
+			const retry = page.getByRole( 'button', { name: 'Try again' } );
+			await expect( retry ).toBeVisible();
+			expect( creationRequests ).toEqual( [] );
+
+			await retry.click();
+			await expect( retry ).not.toBeVisible();
+			await expect
+				.poll( () => creationRequests )
+				.toEqual( [ 'mc', 'ads' ] );
+
+			page.off( 'request', trackCreation );
+		} );
+
 		test( 'should show Ads claim and MC Reclaim after auto-creation, when appropriate', async () => {
 			await setUpAccountsPage.mockJetpackConnected();
 			await setUpAccountsPage.mockGoogleConnected();
@@ -1196,6 +1247,74 @@ test.describe( 'Set up accounts', () => {
 					setUpAccountsPage.getGoogleAdsAccountCard();
 				await expect( googleAdsAccountCard ).not.toBeVisible();
 			} );
+		} );
+
+		test( 'retries both Ads lookups without creating an account when the connection recovers', async () => {
+			const once = setUpAccountsPage.withFulfillTimes( 1 );
+			const error = { message: 'Lookup failed' };
+			await once.fulfillRequest(
+				/\/wc\/gla\/ads\/connection\b/,
+				error,
+				500
+			);
+			await once.fulfillAdsAccounts( [], 200, [ 'GET' ] );
+			await once.fulfillAdsAccounts( error, 500, [ 'GET' ] );
+
+			const requests = [];
+			const trackAccounts = ( request ) => {
+				if ( /\/wc\/gla\/ads\/accounts\b/.test( request.url() ) ) {
+					requests.push( request.method() );
+				}
+			};
+			page.on( 'request', trackAccounts );
+			try {
+				await setUpAccountsPage.goto();
+				const retry = page.getByRole( 'button', { name: 'Try again' } );
+				await retry.click();
+				await expect( retry ).not.toBeVisible();
+				await expect(
+					setUpAccountsPage
+						.getGoogleAccountCard()
+						.getByText( 'Google Ads ID: 12345' )
+				).toBeVisible();
+				expect( requests ).toEqual( [ 'GET', 'GET' ] );
+			} finally {
+				page.off( 'request', trackAccounts );
+			}
+		} );
+
+		test( 'keeps Edit usable after an Ads lookup failure and retries the lookup', async () => {
+			await setUpAccountsPage
+				.withFulfillTimes( 1 )
+				.fulfillAdsAccounts( { message: 'Lookup failed' }, 500, [
+					'GET',
+				] );
+			await setUpAccountsPage.goto();
+
+			const retry = page.getByRole( 'button', { name: 'Try again' } );
+			const connectedAccount = setUpAccountsPage
+				.getGoogleAccountCard()
+				.getByText( 'Google Ads ID: 12345' );
+			await expect( retry ).toBeVisible();
+			await setUpAccountsPage.getEditButton().click();
+
+			await expect(
+				setUpAccountsPage.getGoogleAdsAccountCard()
+			).toBeVisible();
+			await expect( connectedAccount ).toBeVisible();
+			await expect(
+				setUpAccountsPage.getCreateNewAdsAccountButton()
+			).not.toBeVisible();
+			await expect(
+				setUpAccountsPage.getConnectDifferentAdsAccountButton()
+			).not.toBeVisible();
+
+			await retry.click();
+			await expect( retry ).not.toBeVisible();
+			await expect( connectedAccount ).toBeVisible();
+			await expect(
+				setUpAccountsPage.getConnectDifferentAdsAccountButton()
+			).toBeVisible();
 		} );
 
 		test.describe( 'clicking "Edit" when an Ads account is being claimed', async () => {

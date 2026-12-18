@@ -16,6 +16,7 @@ import ConnectedAdsAccountDetail from '../connected-ads-account-detail';
 import Indicator from './indicator';
 import getAccountCreationTexts from '../getAccountCreationTexts';
 import SpinnerCard from '~/components/spinner-card';
+import AdsAccountsError from '~/components/google-ads-account-card/ads-accounts-error';
 import useAutoCreateAdsAccount from '~/hooks/useAutoCreateAdsAccount';
 import useExistingGoogleAdsAccounts from '~/hooks/useExistingGoogleAdsAccounts';
 import AppButton from '~/components/app-button';
@@ -33,10 +34,23 @@ const ConnectedGoogleAdsOnlyAccountCard = () => {
 	const [ editMode, setEditMode ] = useState( false );
 	const { hasDetermined, creatingWhich } = useAutoCreateAdsAccount();
 	const { text, subText } = getAccountCreationTexts( creatingWhich );
-	const { existingAccounts: existingGoogleAdsAccounts } =
-		useExistingGoogleAdsAccounts();
+	const {
+		existingAccounts: existingGoogleAdsAccounts,
+		hasError: hasListError,
+		hasFinishedResolution: hasResolvedList,
+	} = useExistingGoogleAdsAccounts();
 	const { invalidateResolution } = useAppDispatch();
-	const { googleAdsAccount, hasGoogleAdsConnection } = useGoogleAdsAccount();
+	const {
+		googleAdsAccount,
+		hasGoogleAdsConnection,
+		hasConnectionError,
+		hasFinishedResolution: hasResolvedConnection,
+	} = useGoogleAdsAccount();
+	// Wait for both requests so a single retry covers all failed lookups.
+	const hasAdsAccountsError =
+		hasResolvedList &&
+		hasResolvedConnection &&
+		( hasListError || hasConnectionError );
 	const { hasAccess, step } = useGoogleAdsAccountStatus();
 	const [ upsertAdsAccount, { action, loading } ] = useUpsertAdsAccount();
 
@@ -45,7 +59,9 @@ const ConnectedGoogleAdsOnlyAccountCard = () => {
 		! loading && googleAdsAccount?.id && hasAccess === false
 	);
 	const finalizeAdsAccountCreation =
-		hasAccess === true && step === 'conversion_action';
+		hasGoogleAdsConnection &&
+		hasAccess === true &&
+		step === 'conversion_action';
 
 	useEffect( () => {
 		const upsertAccount = async () => {
@@ -70,7 +86,8 @@ const ConnectedGoogleAdsOnlyAccountCard = () => {
 	// immediately. In this case, we show the ConnectAds component in edit mode unless
 	// we're showing the claim notice in the upper card.
 	const canShowConnectAds =
-		hasGoogleAdsConnection || hasExistingGoogleAdsAccounts;
+		hasGoogleAdsConnection ||
+		( googleAdsAccount && hasExistingGoogleAdsAccounts );
 	const showConnectAds =
 		canShowConnectAds && ( editMode || ! hasGoogleAdsConnection );
 
@@ -81,7 +98,7 @@ const ConnectedGoogleAdsOnlyAccountCard = () => {
 		}
 	}, [ editMode, hasGoogleAdsConnection ] );
 
-	if ( ! hasDetermined ) {
+	if ( ! hasDetermined && ! hasAdsAccountsError ) {
 		return <SpinnerCard />;
 	}
 
@@ -153,6 +170,13 @@ const ConnectedGoogleAdsOnlyAccountCard = () => {
 				}
 				expandedDetail
 			/>
+
+			{ hasAdsAccountsError && (
+				<AdsAccountsError
+					retryConnection={ hasConnectionError }
+					retryAccounts={ hasListError }
+				/>
+			) }
 
 			{ showConnectAds && (
 				<ConnectAds

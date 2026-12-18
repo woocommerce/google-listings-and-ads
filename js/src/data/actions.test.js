@@ -3,12 +3,15 @@
  */
 import {
 	createMarket,
+	fetchExistingGoogleAdsAccounts,
+	fetchGoogleAdsAccount,
 	fetchGoogleBusinessProfileAccount,
 	fetchGoogleBusinessProfileLocations,
 } from './actions';
 import TYPES from './action-types';
 import { API_NAMESPACE } from './constants';
 import { handleApiError } from '~/utils/handleError';
+import { logError } from '~/utils/console';
 
 jest.mock( '~/utils/handleError', () => ( {
 	handleApiError: jest.fn(),
@@ -77,6 +80,96 @@ describe( 'createMarket', () => {
 			'boom'
 		);
 	} );
+} );
+
+describe( 'fetchGoogleAdsAccount', () => {
+	it( 'does not store an unknown connection status', () => {
+		const generator = fetchGoogleAdsAccount();
+		generator.next();
+		expect( generator.next( { status: 'unknown' } ) ).toEqual( {
+			done: true,
+			value: undefined,
+		} );
+		expect( handleApiError ).toHaveBeenCalledWith(
+			expect.any( Error ),
+			'There was an error loading Google Ads account info.'
+		);
+	} );
+} );
+
+describe( 'fetchExistingGoogleAdsAccounts', () => {
+	beforeEach( () => {
+		jest.clearAllMocks();
+	} );
+
+	it.each( [
+		[ 'a populated list', [ { id: 123, name: 'Account one' } ] ],
+		[ 'an empty list', [] ],
+	] )( 'receives %s', ( _, accounts ) => {
+		const generator = fetchExistingGoogleAdsAccounts();
+		generator.next();
+
+		expect( generator.next( accounts ).value ).toEqual( {
+			type: TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS_EXISTING,
+			accounts,
+		} );
+	} );
+
+	it( 'only logs a failed first load, as the account cards show an inline error', () => {
+		const error = new Error( 'Lookup failed' );
+		const generator = fetchExistingGoogleAdsAccounts();
+		generator.next();
+		generator.throw( error );
+
+		// No list has been loaded yet.
+		expect( generator.next( null ) ).toEqual( {
+			done: true,
+			value: undefined,
+		} );
+		expect( logError ).toHaveBeenCalledWith( error );
+		expect( handleApiError ).not.toHaveBeenCalled();
+	} );
+
+	it.each( [
+		[ 'a populated list', [ { id: 123, name: 'Account one' } ] ],
+		[ 'an empty list', [] ],
+	] )(
+		'shows a notice and keeps %s when it fails to be refreshed',
+		( _, loadedAccounts ) => {
+			const error = new Error( 'Lookup failed' );
+			const generator = fetchExistingGoogleAdsAccounts();
+			generator.next();
+			generator.throw( error );
+
+			expect( generator.next( loadedAccounts ) ).toEqual( {
+				done: true,
+				value: undefined,
+			} );
+			expect( handleApiError ).toHaveBeenCalledTimes( 1 );
+			expect( handleApiError ).toHaveBeenCalledWith(
+				error,
+				'There was an error getting your Google Ads accounts.'
+			);
+		}
+	);
+
+	it.each( [ [ {} ], [ 'text' ], [ null ], [ undefined ] ] )(
+		'keeps the stored list when the response is %p instead of a list',
+		( response ) => {
+			const generator = fetchExistingGoogleAdsAccounts();
+			generator.next();
+
+			generator.next( response );
+			expect( generator.next( [] ) ).toEqual( {
+				done: true,
+				value: undefined,
+			} );
+			expect( handleApiError ).toHaveBeenCalledWith(
+				expect.any( Error ),
+				'There was an error getting your Google Ads accounts.'
+			);
+		}
+	);
 } );
 
 describe( 'fetchGoogleBusinessProfileAccount', () => {
