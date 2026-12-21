@@ -1359,6 +1359,19 @@ export function* receiveGtinMigrationStatus( status ) {
 	};
 }
 
+/**
+ * Action to receive the MPN Migration status.
+ *
+ * @param {Object} status        The `GET mpn-migration` response.
+ * @param {string} status.status MPN Migration status: `ready`, `started`, `completed` or `unavailable`.
+ */
+export function* receiveMpnMigrationStatus( status ) {
+	return {
+		type: TYPES.RECEIVE_MPN_MIGRATION_STATUS,
+		data: status,
+	};
+}
+
 export function* fetchGoogleAdsAccountStatus() {
 	try {
 		const data = yield apiFetch( {

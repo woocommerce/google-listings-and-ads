@@ -36,6 +36,7 @@ interface OptionsInterface {
 	public const GOOGLE_CUSTOMER_REVIEWS                   = 'google_customer_reviews';
 	public const INSTALL_TIMESTAMP                         = 'install_timestamp';
 	public const INSTALL_VERSION                           = 'install_version';
+	public const INSTALL_WC_VERSION                        = 'install_wc_version';
 	public const JETPACK_CONNECTED                         = 'jetpack_connected';
 	public const JETPACK_AUTH_FAILED_AT                    = 'jetpack_auth_failed_at';
 	public const MAPI_DATA_SOURCES                         = 'mapi_data_sources';
@@ -62,12 +63,15 @@ interface OptionsInterface {
 	public const FEED_ISSUE_SUMMARY                        = 'feed_issue_summary';
 	public const TARGET_AUDIENCE                           = 'target_audience';
 	public const TOURS                                     = 'tours';
+	public const UNSUPPORTED_COUNTRIES_REMOVED             = 'unsupported_countries_removed';
 	public const UPDATE_ALL_PRODUCTS_LAST_SYNC             = 'update_all_products_last_sync';
 	public const WP_TOS_ACCEPTED                           = 'wp_tos_accepted';
 	public const GTIN_MIGRATION_STATUS                     = 'gtin_migration_status';
+	public const MPN_MIGRATION_STATUS                      = 'mpn_migration_status';
 	public const YOUTUBE_ORDER_IDS_CACHE                   = 'youtube_export_order_ids';
 	public const YOUTUBE_EXPORT_FILES                      = 'youtube_export_files';
 	public const YOUTUBE_THIRD_PARTY_LINK                  = 'youtube_third_party_link';
+	public const YOUTUBE_THIRD_PARTY_LINK_FAILURE          = 'youtube_third_party_link_failure';
 	public const YOUTUBE_REPORT_CLEANUP_FILES              = 'youtube_report_cleanup_files';
 	public const ONBOARDING_COMPLETED_AT                   = 'onboarding_completed_at';
 	public const NOTIFICATIONS_SITE_STATE                  = 'notifications_site_state';
@@ -100,6 +104,7 @@ interface OptionsInterface {
 		self::GOOGLE_CUSTOMER_REVIEWS                   => true,
 		self::INSTALL_TIMESTAMP                         => true,
 		self::INSTALL_VERSION                           => true,
+		self::INSTALL_WC_VERSION                        => true,
 		self::JETPACK_CONNECTED                         => true,
 		self::JETPACK_AUTH_FAILED_AT                    => true,
 		self::MAPI_DATA_SOURCES                         => true,
@@ -127,12 +132,15 @@ interface OptionsInterface {
 		self::FEED_ISSUE_SUMMARY                        => true,
 		self::TARGET_AUDIENCE                           => true,
 		self::TOURS                                     => true,
+		self::UNSUPPORTED_COUNTRIES_REMOVED             => true,
 		self::UPDATE_ALL_PRODUCTS_LAST_SYNC             => true,
 		self::WP_TOS_ACCEPTED                           => true,
 		self::GTIN_MIGRATION_STATUS                     => true,
+		self::MPN_MIGRATION_STATUS                      => true,
 		self::YOUTUBE_ORDER_IDS_CACHE                   => true,
 		self::YOUTUBE_EXPORT_FILES                      => true,
 		self::YOUTUBE_THIRD_PARTY_LINK                  => true,
+		self::YOUTUBE_THIRD_PARTY_LINK_FAILURE          => true,
 		self::YOUTUBE_REPORT_CLEANUP_FILES              => true,
 		self::ONBOARDING_COMPLETED_AT                   => true,
 		self::NOTIFICATIONS_SITE_STATE                  => true,

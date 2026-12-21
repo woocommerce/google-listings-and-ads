@@ -1,7 +1,7 @@
 {
 	"name": "google-listings-and-ads",
 	"title": "Google for WooCommerce",
-	"version": "3.13.0",
+	"version": "3.14.0",
 	"description": "Google for WooCommerce",
 	"author": "Automattic",
 	"license": "GPL-3.0-or-later",
@@ -67,11 +67,13 @@
 		"@wordpress/babel-preset-default": "^8.56.0",
 		"@wordpress/e2e-test-utils-playwright": "^2.1.0",
 		"@wordpress/env": "^12.0.0",
-		"@wordpress/eslint-plugin": "^27.1.0",
+		"@wordpress/eslint-plugin": "^28.1.0",
 		"@wordpress/jest-preset-default": "^14.2.0",
 		"@wordpress/prettier-config": "^4.57.0",
 		"@wordpress/scripts": "^37.3.0",
-		"@wordpress/stylelint-config": "^26.1.0",
+		"@wordpress/stylelint-config": "^27.1.0",
+		"@wordpress/theme": "^4.0.0",
+		"@wordpress/theme-build-tools": "^1.0.0",
 		"axios": "^1.20.0",
 		"babel-jest": "^30.5.2",
 		"bundlewatch": "^0.4.2",
@@ -137,6 +139,7 @@
 		"lint": "npm run lint:php && npm run lint:js && npm run lint:css",
 		"lint:css": "wp-scripts lint-style",
 		"lint:js": "wp-scripts lint-js",
+		"lint:js:prune-suppressions": "wp-scripts lint-js --prune-suppressions",
 		"lint:md:docs": "wp-scripts lint-md-docs",
 		"lint:php": "vendor/bin/phpcs",
 		"lint:php-tests": "vendor/bin/phpcs --standard=tests/phpcs.xml.dist",
@@ -177,7 +180,7 @@
 			},
 			{
 				"path": "./js/build/index.js",
-				"maxSize": "24.6 kB"
+				"maxSize": "24.9 kB"
 			},
 			{
 				"path": "./js/build/commons.js",
@@ -185,11 +188,11 @@
 			},
 			{
 				"path": "./js/build/business-profile-share.js",
-				"maxSize": "22.1 kB"
+				"maxSize": "22.4 kB"
 			},
 			{
 				"path": "./js/build/business-profile-share-meta-box.js",
-				"maxSize": "21.6 kB"
+				"maxSize": "21.8 kB"
 			},
 			{
 				"path": "./js/build/notifications-system.js",
@@ -197,7 +200,7 @@
 			},
 			{
 				"path": "./js/build/woo-marketing-notifications-slot.js",
-				"maxSize": "19.6 kB"
+				"maxSize": "19.9 kB"
 			},
 			{
 				"path": "./js/build/vendors.js",
@@ -221,11 +224,11 @@
 			},
 			{
 				"path": "./js/build/reports.js",
-				"maxSize": "13 kB"
+				"maxSize": "13.3 kB"
 			},
 			{
 				"path": "./js/build/settings.js",
-				"maxSize": "16 kB"
+				"maxSize": "16.3 kB"
 			},
 			{
 				"path": "./js/build/price-benchmark.js",

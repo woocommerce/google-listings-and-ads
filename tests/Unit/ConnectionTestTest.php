@@ -3,6 +3,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit;
 
+use Automattic\Jetpack\Connection\Manager;
+use Automattic\Jetpack\Connection\Tokens;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MapiPaths;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MerchantApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\ConnectionTest;
@@ -12,18 +14,18 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductResponse;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleProductService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\Container;
 use PHPUnit\Framework\MockObject\MockObject;
 use ReflectionMethod;
+use ReflectionProperty;
+use WP_Error;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * Class ConnectionTestTest
  *
- * Covers the MAPI data-source helpers added to the Connection Test debug page.
- * The class is a WP-admin action dispatcher, so its public register()/handle_actions()
- * surface is driven by superglobals and WordPress core functions; these tests target
- * the private, side-effect-free helpers instead, via Reflection.
+ * Covers the Connection Test debug page's actions and MAPI data-source helpers.
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit
  */
@@ -39,7 +41,7 @@ class ConnectionTestTest extends UnitTest {
 	}
 
 	/**
-	 * Invoke a private method via Reflection.
+	 * Invoke a non-public method via Reflection.
 	 *
 	 * @param string $method Method name.
 	 * @param array  $args   Arguments to pass.
@@ -55,6 +57,39 @@ class ConnectionTestTest extends UnitTest {
 		}
 
 		return $reflection->invokeArgs( $this->page, $args );
+	}
+
+	public function test_connect_preserves_the_connection_when_blog_token_validation_times_out() {
+		$tokens = $this->createMock( Tokens::class );
+		$tokens->expects( $this->once() )->method( 'validate_blog_token' )
+			->willReturn( new WP_Error( 'http_request_failed', 'Request timed out.' ) );
+
+		$manager = $this->createMock( Manager::class );
+		$manager->method( 'is_connected' )->willReturn( true );
+		$manager->method( 'get_tokens' )->willReturn( $tokens );
+		$manager->expects( $this->never() )->method( 'register' );
+		$manager->expects( $this->never() )->method( 'reconnect' );
+		$manager->expects( $this->never() )->method( 'get_authorization_url' );
+
+		$container = new Container();
+		$container->addShared( Manager::class, $manager );
+		$this->page->set_container( $container );
+
+		$this->login_as_administrator();
+		$_GET['page']         = 'connection-test-admin-page';
+		$_GET['action']       = 'connect';
+		$_REQUEST['_wpnonce'] = wp_create_nonce( 'connect' );
+		try {
+			$this->invoke( 'handle_actions', [] );
+		} finally {
+			unset( $_GET['page'], $_GET['action'], $_REQUEST['_wpnonce'] );
+		}
+
+		$response = new ReflectionProperty( ConnectionTest::class, 'response' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$response->setAccessible( true );
+		}
+		$this->assertStringContainsString( 'Please try again', $response->getValue( $this->page ) );
 	}
 
 	public function test_describe_mapi_data_source_detects_product_source_without_file_input() {

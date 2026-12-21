@@ -110,7 +110,7 @@ class SelectWithTextInput extends Input {
 				'disabled' => 'disabled',
 			];
 			$custom_input['custom_attributes'] = [
-				'readonly' => 'readonly',
+				'disabled' => 'disabled',
 			];
 		}
 

@@ -176,7 +176,8 @@ class AdsTest extends UnitTest {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Unable to find the pending approval link sent from the Merchant Center account' );
 
-		$this->ads->accept_merchant_link( self::TEST_MERCHANT_ID );
+		// The link never shows up, so every retry waits before giving up.
+		$this->ads_without_waiting( 10 )->accept_merchant_link( self::TEST_MERCHANT_ID );
 	}
 
 	public function test_accept_merchant_link_with_retry_get_merchant_link() {
@@ -200,7 +201,26 @@ class AdsTest extends UnitTest {
 		$service = $this->generate_mc_link_mock( [ $link ] );
 		$service->expects( $this->once() )->method( 'updateProductLinkInvitation' );
 
-		$this->ads->accept_merchant_link( self::TEST_MERCHANT_ID );
+		// The link shows up on the fourth look, after three waits.
+		$this->ads_without_waiting( 3 )->accept_merchant_link( self::TEST_MERCHANT_ID );
+	}
+
+	/**
+	 * Returns an Ads instance whose wait between looks for the merchant link returns at once.
+	 *
+	 * @param int $expected_waits How many times the wait must be requested.
+	 *
+	 * @return Ads
+	 */
+	private function ads_without_waiting( int $expected_waits ): Ads {
+		$ads = $this->getMockBuilder( Ads::class )
+			->setConstructorArgs( [ $this->client ] )
+			->onlyMethods( [ 'wait_for_merchant_link' ] )
+			->getMock();
+		$ads->set_options_object( $this->options );
+		$ads->expects( $this->exactly( $expected_waits ) )->method( 'wait_for_merchant_link' );
+
+		return $ads;
 	}
 
 	public function test_accept_merchant_link() {

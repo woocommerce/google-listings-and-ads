@@ -67,6 +67,7 @@ import {
 	receiveStoreCategories,
 	receiveTours,
 	receiveGtinMigrationStatus,
+	receiveMpnMigrationStatus,
 	receiveAdsRecommendations,
 	receiveCYOIncentives,
 	receiveEnhancedConversionsStatus,
@@ -785,6 +786,27 @@ export function* getGtinMigrationStatus() {
 }
 
 /**
+ * Resolver for getting the MPN Migration status.
+ */
+export function* getMpnMigrationStatus() {
+	try {
+		const response = yield apiFetch( {
+			path: `${ API_NAMESPACE }/mpn-migration`,
+		} );
+
+		yield receiveMpnMigrationStatus( response );
+	} catch ( error ) {
+		handleApiError(
+			error,
+			__(
+				'There was an error getting the MPN Migration Status.',
+				'google-listings-and-ads'
+			)
+		);
+	}
+}
+
+/**
  * Resolver to fetch the enhanced conversions status.
  */
 export function* getEnableEnhancedConversions() {
@@ -1077,6 +1099,24 @@ export function* getNotifications() {
 	}
 }
 
+/**
+ * The settings that turn a notification on or off, so saving one of them changes
+ * the notifications the server returns.
+ */
+const NOTIFICATION_SETTINGS = [
+	'gcr_collect_reviews_after_purchase',
+	'gcr_badge_widget_enabled',
+];
+
 getNotifications.shouldInvalidate = ( action ) => {
-	return action.type === TYPES.DISMISS_NOTIFICATION;
+	return (
+		action.type === TYPES.DISMISS_NOTIFICATION ||
+		action.type === TYPES.RECEIVE_ACCOUNTS_GOOGLE_ADS ||
+		action.type === TYPES.DISCONNECT_ACCOUNTS_GOOGLE_ADS ||
+		action.type === TYPES.RECEIVE_ADS_ENHANCED_CONVERSIONS ||
+		( action.type === TYPES.SAVE_SETTINGS &&
+			Object.keys( action.settings ?? {} ).some( ( key ) =>
+				NOTIFICATION_SETTINGS.includes( key )
+			) )
+	);
 };

@@ -249,12 +249,20 @@
  */
 
 /**
+ * One day of the Search Console organic overview report.
+ *
+ * @typedef {Object} GoogleSearchConsoleOverviewInterval
+ * @property {string} interval The day, in `YYYY-MM-DD` format.
+ * @property {GoogleSearchConsolePerformance} subtotals Performance of the day.
+ */
+
+/**
  * The Search Console organic overview report of a date range, as returned by
  * `GET search-console/reports/overview`.
  *
  * @typedef {Object} GoogleSearchConsoleOverviewReport
  * @property {GoogleSearchConsolePerformance} totals Totals of the date range.
- * @property {Array<{ interval: string, subtotals: GoogleSearchConsolePerformance }>} intervals
+ * @property {Array<GoogleSearchConsoleOverviewInterval>} intervals
  *   The date range broken down by day, oldest first. Days without data are left out.
  */
 

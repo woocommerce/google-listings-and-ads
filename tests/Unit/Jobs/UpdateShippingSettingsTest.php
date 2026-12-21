@@ -99,6 +99,18 @@ class UpdateShippingSettingsTest extends UnitTest {
 		do_action( $this->job->get_process_item_hook(), [] );
 	}
 
+	public function test_queued_job_skips_paused_shipping_without_retrying(): void {
+		$this->merchant_center->method( 'is_connected' )->willReturn( true );
+		$this->market_service->method( 'has_syncable_markets' )->willReturn( false );
+		$this->market_service->method( 'is_shipping_sync_paused' )->willReturn( true );
+
+		$this->google_settings->expects( $this->never() )->method( 'sync_shipping' );
+		$this->action_scheduler->expects( $this->never() )->method( 'schedule_immediate' );
+		$this->options->expects( $this->never() )->method( 'delete' );
+
+		do_action( $this->job->get_process_item_hook(), [] );
+	}
+
 	public function test_process_items_fails_when_market_service_has_no_syncable_markets() {
 		$this->merchant_center->method( 'is_connected' )->willReturn( true );
 		$this->market_service->method( 'has_syncable_markets' )->willReturn( false );
