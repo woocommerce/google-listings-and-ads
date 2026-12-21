@@ -267,6 +267,165 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->assertStringContainsString( "gtag('config', 'test_id'", $filtered_snippet );
 	}
 
+	public function test_gtag_fallback_is_attached_with_the_config_when_wcga_prints_the_google_tag() {
+		$this->gtag_js->ga4w_v2 = true;
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( true );
+		$this->wp->method( 'wp_script_is' )->willReturnMap(
+			[
+				[ 'woocommerce-google-analytics-integration', 'enqueued', true ],
+				[ 'woocommerce-google-analytics-integration', 'done', false ],
+			]
+		);
+		$this->wp->expects( $this->once() )
+			->method( 'wp_add_inline_script' )
+			->with(
+				'woocommerce-google-analytics-integration',
+				$this->callback(
+					function ( string $script ) {
+						$this->assertStringStartsWith( 'gtag("config", "test_id"', $script );
+						$this->assert_has_gtag_fallback( $script );
+
+						return true;
+					}
+				)
+			)
+			->willReturn( true );
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertSame( '', $output );
+	}
+
+	public function test_gtag_fallback_is_printed_with_the_config_when_wcga_handle_is_done() {
+		$this->gtag_js->ga4w_v2 = true;
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( true );
+		$this->wp->method( 'wp_script_is' )->willReturnMap(
+			[
+				[ 'woocommerce-google-analytics-integration', 'enqueued', true ],
+				[ 'woocommerce-google-analytics-integration', 'done', true ],
+			]
+		);
+		$this->wp->expects( $this->never() )->method( 'wp_add_inline_script' );
+		$this->capture_inline_scripts();
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean();
+
+		$this->assertSame( '', $output );
+		$this->assertCount( 1, $this->inline_scripts );
+		$this->assertStringStartsWith( 'gtag("config", "test_id"', $this->inline_scripts[0] );
+		$this->assert_has_gtag_fallback( $this->inline_scripts[0] );
+	}
+
+	/**
+	 * @dataProvider own_google_tag_provider
+	 *
+	 * @param bool $wcga_adds_framework  Whether Woo Analytics prints the Google tag on this request.
+	 * @param bool $wcga_handle_enqueued Whether the Woo Analytics script is enqueued.
+	 * @param bool $site_kit_printed     Whether Site Kit already printed its gtag.js.
+	 */
+	public function test_gtag_fallback_is_not_printed_when_wcga_does_not_get_the_config( bool $wcga_adds_framework, bool $wcga_handle_enqueued, bool $site_kit_printed ) {
+		$this->gtag_js->ga4w_v2 = true;
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( $wcga_adds_framework );
+		$this->wp->method( 'wp_script_is' )->willReturnMap(
+			[
+				[ 'woocommerce-google-analytics-integration', 'enqueued', $wcga_handle_enqueued ],
+				[ 'woocommerce-google-analytics-integration', 'done', false ],
+				[ 'google_gtagjs', 'done', $site_kit_printed ],
+			]
+		);
+		$this->wp->method( 'wp_add_inline_script' )->willReturn( false );
+		$this->capture_inline_scripts();
+
+		ob_start();
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+		$output = ob_get_clean() . implode( "\n", $this->inline_scripts );
+
+		$this->assertStringContainsString( 'gtag("config", "test_id"', $output );
+		$this->assertSame( $site_kit_printed ? 0 : 1, substr_count( $output, 'Global site tag (gtag.js)' ) );
+		$this->assertStringNotContainsString( 'google_tag_manager', $output );
+	}
+
+	public function own_google_tag_provider(): array {
+		return [
+			'Woo Analytics does not print the Google tag' => [ false, false, false ],
+			'Woo Analytics script is not enqueued'        => [ true, false, false ],
+			'attaching to the Woo Analytics script fails' => [ true, true, false ],
+			'Site Kit gtag is reused'                     => [ false, false, true ],
+		];
+	}
+
+	/**
+	 * @dataProvider gtag_fallback_disabled_provider
+	 *
+	 * @param mixed $enabled Value returned by the fallback filter.
+	 */
+	public function test_gtag_fallback_can_be_disabled_by_filter( $enabled ) {
+		add_filter(
+			'woocommerce_gla_gtag_fallback_enabled',
+			function () use ( $enabled ) {
+				return $enabled;
+			}
+		);
+		$this->gtag_js->ga4w_v2 = true;
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( true );
+		$this->wp->method( 'wp_script_is' )->willReturnMap(
+			[
+				[ 'woocommerce-google-analytics-integration', 'enqueued', true ],
+				[ 'woocommerce-google-analytics-integration', 'done', false ],
+			]
+		);
+		$this->wp->expects( $this->once() )
+			->method( 'wp_add_inline_script' )
+			->with(
+				'woocommerce-google-analytics-integration',
+				$this->callback(
+					function ( string $script ) {
+						$this->assertStringStartsWith( 'gtag("config", "test_id"', $script );
+						$this->assertStringNotContainsString( 'google_tag_manager', $script );
+						$this->assertStringNotContainsString( 'googletagmanager.com', $script );
+
+						return true;
+					}
+				)
+			)
+			->willReturn( true );
+
+		$this->tag->activate_global_site_tag( self::TEST_CONVERSION_ID );
+	}
+
+	public function gtag_fallback_disabled_provider(): array {
+		return [
+			'filter returns false'               => [ false ],
+			'filter returns a non-boolean value' => [ 'yes' ],
+			'filter returns null'                => [ null ],
+		];
+	}
+
+	public function test_gtag_fallback_escapes_the_conversion_id() {
+		$this->gtag_js->ga4w_v2 = true;
+		$this->gtag_js->method( 'is_adding_framework' )->willReturn( true );
+		$this->wp->method( 'wp_script_is' )->willReturnMap(
+			[
+				[ 'woocommerce-google-analytics-integration', 'enqueued', true ],
+				[ 'woocommerce-google-analytics-integration', 'done', true ],
+			]
+		);
+		$this->capture_inline_scripts();
+
+		$this->tag->activate_global_site_tag( 'AW-1"</script><script>alert(1)//' );
+
+		$this->assertCount( 1, $this->inline_scripts );
+		$this->assertStringContainsString(
+			'"https://www.googletagmanager.com/gtag/js?id=AW-1%22%3C%2Fscript%3E%3Cscript%3Ealert%281%29%2F%2F"',
+			$this->inline_scripts[0]
+		);
+		$this->assertStringNotContainsString( '</script>', $this->inline_scripts[0] );
+	}
+
 	public function test_site_kit_gtag_is_reused_when_already_printed() {
 		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
 
@@ -1318,6 +1477,11 @@ class GlobalSiteTagTest extends UnitTest {
 			$this->assertSame( $render_before_head ? 2 : 1, substr_count( $html, 'gtag("event", "view_item"' ) );
 			$this->assertSame( 1, (int) wc_get_order( $order->get_id() )->get_meta( '_gla_tracked', true ) );
 			$this->assertSame( $wcga_available && $run_head ? 0 : 1, substr_count( $html, 'Global site tag (gtag.js)' ) );
+			$this->assertSame(
+				$wcga_available && $run_head ? 1 : 0,
+				substr_count( $html, 'window.google_tag_manager' ),
+				'The gtag.js fallback must be on the page only when Woo Analytics gets the Ads configuration.'
+			);
 			$this->assertLessThan(
 				strpos( $html, $purchase ),
 				strpos( $html, $config ),
@@ -2135,6 +2299,20 @@ class GlobalSiteTagTest extends UnitTest {
 		ob_start();
 		do_action( 'wp_head' );
 		ob_end_clean();
+	}
+
+	/**
+	 * Assert that a script loads the Google Ads gtag.js itself when no Google tag library started.
+	 *
+	 * @param string $script
+	 */
+	protected function assert_has_gtag_fallback( string $script ): void {
+		$this->assertStringContainsString( 'window.addEventListener( "load"', $script );
+		$this->assertStringContainsString( 'if ( window.google_tag_manager ) {', $script );
+		$this->assertStringContainsString( 'var runnableTypes = [ "", "text/javascript", "application/javascript", "module" ];', $script );
+		$this->assertStringContainsString( 'if ( 0 === loader.src.indexOf( "https://www.googletagmanager.com/gtag/js" ) && -1 !== runnableTypes.indexOf( loader.type.toLowerCase() ) ) {', $script );
+		$this->assertStringContainsString( 'script.src = "https://www.googletagmanager.com/gtag/js?id=test_id";', $script );
+		$this->assertStringContainsString( 'document.head.appendChild( script );', $script );
 	}
 
 	/**

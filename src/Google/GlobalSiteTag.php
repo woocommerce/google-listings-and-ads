@@ -383,6 +383,8 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 				$inline_script .= "\n" . $this->get_enhanced_conversion_tag();
 
 				if ( $this->wp->wp_script_is( self::WCGA_SCRIPT_HANDLE, 'enqueued' ) ) {
+					$inline_script .= "\n" . $this->get_gtag_fallback_script( $ads_conversion_id );
+
 					if ( $this->wp->wp_script_is( self::WCGA_SCRIPT_HANDLE, 'done' ) ) {
 						$this->wp->wp_print_inline_script_tag( $inline_script );
 						return;
@@ -548,6 +550,64 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 		return sprintf(
 			'gtag("config", "%1$s", { "groups": "GLA", "send_page_view": false });',
 			esc_js( $ads_conversion_id )
+		);
+	}
+
+	/**
+	 * Get the script that loads gtag.js for Google Ads when the gtag.js of Google Analytics for
+	 * WooCommerce did not start.
+	 *
+	 * That plugin loads gtag.js with its own Measurement ID. When the request fails (Google answers
+	 * 404 for some IDs), no library runs, so the Google Ads configuration and events stay in
+	 * `dataLayer` and are never sent. A library that loads later reads `dataLayer` from the start,
+	 * so the consent defaults queued there still apply.
+	 *
+	 * Any Google tag library on the page sends the queued events, a Tag Manager container too, so
+	 * the script checks `window.google_tag_manager` and not the Google Ads ID in it. It also does
+	 * nothing unless the browser really requested a gtag.js script on this page: a consent or
+	 * optimization plugin holds that script back by changing its `type` or `src`, and this must not
+	 * load the library behind it.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $ads_conversion_id Google Ads account conversion ID.
+	 *
+	 * @return string The script, or an empty string when the fallback is disabled.
+	 */
+	private function get_gtag_fallback_script( string $ads_conversion_id ): string {
+		/**
+		 * Filters whether Google for WooCommerce loads gtag.js for Google Ads itself when the
+		 * gtag.js of Google Analytics for WooCommerce fails to load.
+		 *
+		 * Return false to rely only on the gtag.js of Google Analytics for WooCommerce.
+		 *
+		 * @since x.x.x
+		 *
+		 * @param bool $enabled Whether the fallback is enabled. Default true.
+		 */
+		if ( true !== apply_filters( 'woocommerce_gla_gtag_fallback_enabled', true ) ) {
+			return '';
+		}
+
+		return sprintf(
+			'/* Google for WooCommerce: load gtag.js for Google Ads when the gtag.js on this page failed to load. */
+window.addEventListener( "load", function () {
+	if ( window.google_tag_manager ) {
+		return;
+	}
+	var runnableTypes = [ "", "text/javascript", "application/javascript", "module" ];
+	for ( var i = 0; i < document.scripts.length; i++ ) {
+		var loader = document.scripts[ i ];
+		if ( 0 === loader.src.indexOf( "https://www.googletagmanager.com/gtag/js" ) && -1 !== runnableTypes.indexOf( loader.type.toLowerCase() ) ) {
+			var script = document.createElement( "script" );
+			script.async = true;
+			script.src = "https://www.googletagmanager.com/gtag/js?id=%s";
+			document.head.appendChild( script );
+			return;
+		}
+	}
+} );',
+			esc_js( rawurlencode( $ads_conversion_id ) )
 		);
 	}
 
