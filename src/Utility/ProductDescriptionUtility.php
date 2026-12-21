@@ -87,6 +87,118 @@ class ProductDescriptionUtility {
 	}
 
 	/**
+	 * Apply or strip the shortcodes in a product description.
+	 *
+	 * WordPress applies or strips only the shortcodes that are registered in the current request.
+	 * Product sync runs in the background, where a theme or page builder may not have registered
+	 * its shortcodes, so their tags would reach Merchant Center as text. Those tags are removed
+	 * here, and the text between them is kept.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $content The description content.
+	 * @param bool   $apply   Whether to apply the registered shortcodes instead of stripping them.
+	 *
+	 * @return string The content without shortcodes.
+	 */
+	public static function process_shortcodes( string $content, bool $apply ): string {
+		$content = $apply ? do_shortcode( $content ) : strip_shortcodes( $content );
+
+		return self::strip_unregistered_shortcode_tags( $content );
+	}
+
+	/**
+	 * Remove the tags of shortcodes that are not registered, and keep the text between them.
+	 *
+	 * Square brackets are also used in normal text, such as "[Limited edition]". So a tag is only
+	 * removed when its name is used like a shortcode somewhere in the content: with a closing tag
+	 * after an opening one, as a self-closing tag, or with an attribute whose value is in quotes.
+	 * A tag with none of these, such as "[spacer]" or "[L=20 W=10]", is left alone. So is text
+	 * that only looks like one of them: a bracket that holds an HTML element, such as
+	 * "[See <a href="/sizes">the size guide</a>]", or one that ends with the slash of a path, such
+	 * as "[S/M/L/]".
+	 *
+	 * Tags of registered shortcodes are left alone too. WordPress has already applied or stripped
+	 * those, and what it leaves is text, such as an escaped shortcode: "[[tag]]" becomes "[tag]".
+	 * An escaped tag of an unregistered shortcode keeps both pairs of brackets.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $content The description content.
+	 *
+	 * @return string The content without the tags of unregistered shortcodes.
+	 */
+	private static function strip_unregistered_shortcode_tags( string $content ): string {
+		if ( false === strpos( $content, '[' ) ) {
+			return $content;
+		}
+
+		if ( ! preg_match_all( '@' . self::get_shortcode_tag_regex( '\w[\w-]*' ) . '@', $content, $tags, PREG_SET_ORDER ) ) {
+			return $content;
+		}
+
+		$names  = [];
+		$opened = [];
+
+		foreach ( $tags as [ 'closing' => $closing, 'name' => $name, 'attributes' => $attributes ] ) {
+			if ( isset( $names[ $name ] ) || shortcode_exists( $name ) ) {
+				continue;
+			}
+
+			if ( '/' === $closing ) {
+				$is_shortcode = '' === $attributes && isset( $opened[ $name ] );
+			} else {
+				$opened[ $name ] = true;
+				$before_html     = explode( '<', $attributes, 2 )[0];
+				$is_shortcode    = 1 === preg_match( '@(?:^|\s)[A-Za-z_][\w-]*=["\']@', $before_html )
+					|| ( $before_html === $attributes && 1 === preg_match( '@(?:^|[\s"\'])/$@', $attributes ) );
+			}
+
+			if ( $is_shortcode ) {
+				$names[ $name ] = preg_quote( $name, '@' );
+			}
+		}
+
+		if ( ! $names ) {
+			return $content;
+		}
+
+		$tag      = self::get_shortcode_tag_regex( implode( '|', $names ) );
+		$stripped = preg_replace_callback(
+			"@(?:$tag)++@",
+			static function ( array $run ) use ( $content ): string {
+				[ $removed, $start ] = $run[0];
+				$end                 = $start + strlen( $removed );
+
+				$joins_text = $start > 0 && $end < strlen( $content ) && '' !== trim( $content[ $start - 1 ] ) && '' !== trim( $content[ $end ] );
+
+				return $joins_text ? ' ' : '';
+			},
+			$content,
+			-1,
+			$count,
+			PREG_OFFSET_CAPTURE
+		);
+
+		return null === $stripped ? $content : trim( $stripped );
+	}
+
+	/**
+	 * Get the regular expression for one tag of the given shortcodes: opening, self-closing or closing.
+	 *
+	 * An escaped tag, in two pairs of brackets, does not match.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $names Regular expression for the shortcode names.
+	 *
+	 * @return string The regular expression, without delimiters.
+	 */
+	private static function get_shortcode_tag_regex( string $names ): string {
+		return "(?<!\\[)\\[(?<closing>/?)(?<name>$names)(?=[\\s/=\\]])(?<attributes>[^\\[\\]]*)\\](?!\\])";
+	}
+
+	/**
 	 * Wrap the render callback of each registered block, so a block that throws renders as empty.
 	 *
 	 * The synced pattern block is not wrapped. A failure inside a pattern is caught by the inner block's

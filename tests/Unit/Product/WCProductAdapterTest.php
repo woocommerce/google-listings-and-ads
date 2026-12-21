@@ -13,6 +13,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\WCProductAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\DataTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductDescriptionBlocksTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductDescriptionShortcodesTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Google\Service\ShoppingContent\ProductShipping;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\Mapping\ClassMetadata;
@@ -33,6 +34,7 @@ class WCProductAdapterTest extends UnitTest {
 	use PluginHelper;
 	use DataTrait;
 	use ProductDescriptionBlocksTrait;
+	use ProductDescriptionShortcodesTrait;
 
 	public function test_throws_exception_if_wc_product_not_provided() {
 		$this->expectException( InvalidValue::class );
@@ -2501,6 +2503,7 @@ class WCProductAdapterTest extends UnitTest {
 
 		// remove added shortcodes
 		remove_shortcode( 'wc_gla_sample_test_shortcode' );
+		$this->remove_description_shortcodes();
 
 		$this->unregister_context_block();
 	}

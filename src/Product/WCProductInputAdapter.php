@@ -476,7 +476,7 @@ class WCProductInputAdapter {
 		}
 
 		$apply_shortcodes = apply_filters( 'woocommerce_gla_product_description_apply_shortcodes', false, $this->wc_product );
-		$description      = $apply_shortcodes ? do_shortcode( $description ) : strip_shortcodes( $description );
+		$description      = ProductDescriptionUtility::process_shortcodes( $description, (bool) $apply_shortcodes );
 
 		$description = mb_convert_encoding( $description, 'UTF-8', 'UTF-8' );
 		$description = preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x80-\x9F]/u', '', $description );

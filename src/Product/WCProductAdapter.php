@@ -358,13 +358,9 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 		 * @param WC_Product $wc_product       WooCommerce product object.
 		 */
 		$apply_shortcodes = apply_filters( 'woocommerce_gla_product_description_apply_shortcodes', false, $this->wc_product );
-		if ( $apply_shortcodes ) {
-			// Apply active shortcodes
-			$description = do_shortcode( $description );
-		} else {
-			// Strip out active shortcodes
-			$description = strip_shortcodes( $description );
-		}
+
+		// Apply or strip out the shortcodes.
+		$description = ProductDescriptionUtility::process_shortcodes( $description, (bool) $apply_shortcodes );
 
 		// Strip out invalid unicode.
 		$description = mb_convert_encoding( $description, 'UTF-8', 'UTF-8' );

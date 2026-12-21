@@ -10,6 +10,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\WCProductInputAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\CoreMpnProductStub;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductDescriptionBlocksTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductDescriptionShortcodesTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductTrait;
 use WC_DateTime;
 use WC_Helper_Product;
@@ -27,6 +28,7 @@ class WCProductInputAdapterTest extends UnitTest {
 
 	use ProductTrait;
 	use ProductDescriptionBlocksTrait;
+	use ProductDescriptionShortcodesTrait;
 
 	/** @var string[] Debug messages captured by get_attributes_with_overrides(). */
 	protected $debug_messages = [];
@@ -2298,6 +2300,7 @@ class WCProductInputAdapterTest extends UnitTest {
 	 */
 	public function tearDown(): void {
 		$this->unregister_context_block();
+		$this->remove_description_shortcodes();
 
 		parent::tearDown();
 	}

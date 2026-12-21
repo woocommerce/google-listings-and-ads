@@ -24,6 +24,8 @@ class ProductDescriptionUtilityTest extends UnitTest {
 
 	protected const ERROR_BLOCK = 'gla-test/errors';
 
+	protected const REGISTERED_SHORTCODE = 'gla_test_registered';
+
 	/** @var array $logged_exceptions Exceptions sent to the exception action. */
 	protected $logged_exceptions = [];
 
@@ -96,6 +98,8 @@ class ProductDescriptionUtilityTest extends UnitTest {
 				unregister_block_type( $block_name );
 			}
 		}
+
+		remove_shortcode( self::REGISTERED_SHORTCODE );
 
 		parent::tearDown();
 	}
@@ -407,5 +411,136 @@ class ProductDescriptionUtilityTest extends UnitTest {
 			'query loop'     => [ 1 ],
 			'single product' => [ 10 ],
 		];
+	}
+
+	/**
+	 * @dataProvider provide_unregistered_shortcodes
+	 *
+	 * @param string $content  Content with shortcodes that are not registered.
+	 * @param string $expected The content without their tags.
+	 */
+	public function test_tags_of_unregistered_shortcodes_are_removed( string $content, string $expected ) {
+		$this->assertSame( $expected, ProductDescriptionUtility::process_shortcodes( $content, false ) );
+		$this->assertSame( $expected, ProductDescriptionUtility::process_shortcodes( $content, true ) );
+	}
+
+	public function provide_unregistered_shortcodes(): array {
+		return [
+			'nested page builder layout'            => [
+				'[gla_x_container type="flex" hide_on_mobile="small-visibility,large-visibility"][gla_x_row][gla_x_column type="1_1"]'
+				. '[gla_x_text columns=""]<p>Text</p>[/gla_x_text][/gla_x_column][/gla_x_row][/gla_x_container]',
+				'<p>Text</p>',
+			],
+			'layout on several lines'               => [
+				"[gla_x_row]\n[gla_x_column width=\"1/2\"]\n<p>Text</p>\n[/gla_x_column]\n[/gla_x_row]",
+				'<p>Text</p>',
+			],
+			'self-closing tag'                      => [ 'Before [gla_x_divider /] after', 'Before  after' ],
+			'self-closing tag without a space'      => [ 'Before [gla_x_divider/] after', 'Before  after' ],
+			'attribute in double quotes'            => [ 'Before [gla_x_image id="12"] after', 'Before  after' ],
+			'attribute in single quotes'            => [ "Before [gla_x_image id='12'] after", 'Before  after' ],
+			'closing tag'                           => [ 'Before [gla_x_box]inside[/gla_x_box] after', 'Before inside after' ],
+			'closing tag and unquoted attribute'    => [ 'Before [gla_x_link url=/shop/]inside[/gla_x_link] after', 'Before inside after' ],
+			'closing tag and value after the name'  => [ 'Before [gla_x_url=https://example.com]inside[/gla_x_url] after', 'Before inside after' ],
+			'name with a hyphen'                    => [ '[gla-x-item title="Care"]Wash cold.[/gla-x-item]', 'Wash cold.' ],
+			'same name with and without attributes' => [ '[gla_x_col span="6"]One[/gla_x_col][gla_x_col]Two[/gla_x_col]', 'One Two' ],
+			'text of neighbouring tags stays apart' => [
+				'[gla_x_title size="2"]Heading[/gla_x_title][gla_x_button link="/shop/"]Buy now[/gla_x_button]',
+				'Heading Buy now',
+			],
+			'tag between two words'                 => [ 'Super[gla_x_icon name="star" /]clean', 'Super clean' ],
+			'tag after a letter with an accent'     => [ 'Voilà[gla_x_icon name="star" /]texte', 'Voilà texte' ],
+			'self-closing tag after a quote'        => [ 'Before [gla_x_icon name="star"/] after', 'Before  after' ],
+			'HTML in an attribute value'            => [ 'Before [gla_x_heading text="A <br> B"] after', 'Before  after' ],
+			'tags next to bracket text'             => [ '[gla_x_text columns=""]Mug [Limited edition][/gla_x_text]', 'Mug [Limited edition]' ],
+		];
+	}
+
+	/**
+	 * @dataProvider provide_text_in_square_brackets
+	 *
+	 * @param string $content Content without shortcodes.
+	 */
+	public function test_text_in_square_brackets_is_unchanged( string $content ) {
+		$this->assertSame( $content, ProductDescriptionUtility::process_shortcodes( $content, false ) );
+		$this->assertSame( $content, ProductDescriptionUtility::process_shortcodes( $content, true ) );
+	}
+
+	public function provide_text_in_square_brackets(): array {
+		return [
+			'no brackets'               => [ "  <p>Classic <strong>text</strong></p>\n<p>Second line</p>\n" ],
+			'words'                     => [ 'Mug [Limited edition] in [NEW] colours' ],
+			'sizes'                     => [ 'Sizes [S/M/L] and [XL]' ],
+			'footnotes'                 => [ 'See note [1] and [2].' ],
+			'conversion'                => [ '[1 inch = 2.54 cm]' ],
+			'check boxes'               => [ '[ ] to do [x] done' ],
+			'tag without attributes'    => [ 'On [sale] with a [spacer] between' ],
+			'word with an underscore'   => [ 'Personalise it with [your_name]' ],
+			'label and value'           => [ '[size: M] or [size=M]' ],
+			'values without quotes'     => [ 'Box [L=20 W=10 H=5] with [gla_x_image id=12]' ],
+			'path'                      => [ 'Saved in [/var/www] and [C:/shop/]' ],
+			'path like a closing tag'   => [ 'Log in at [/my-account] or open the [/cart]' ],
+			'web address with a slash'  => [ 'Manual [see https://example.com/manuals/mug/] included' ],
+			'sizes with a slash'        => [ 'Sizes [S/M/L/] and [S/M/L]' ],
+			'link in the brackets'      => [ '<p>[See <a href="https://example.com/sizes">the size guide</a>] for sizes</p>' ],
+			'styled text in brackets'   => [ '[NEW] mug in [NEW <span style="color:red">colours</span>]' ],
+			'image in the brackets'     => [ 'Mug [Photo <img src="mug.jpg" alt="Mug" />] in the box' ],
+			'markdown link'             => [ 'A [link](https://example.com) to the shop' ],
+			'conditional comment'       => [ '<!--[if lt IE 9]><p>Old browser</p><![endif]-->' ],
+			'escaped shortcode'         => [ 'Type [[gla_x_gallery id="1"]] to show a gallery' ],
+			'unpaired brackets'         => [ 'Text with ] two [ brackets' ],
+			'white space around a word' => [ "\n [Note] keeps its white space \n" ],
+		];
+	}
+
+	public function test_registered_shortcode_is_stripped_with_its_content() {
+		$this->register_shortcode();
+
+		$this->assertSame(
+			'Before  after',
+			ProductDescriptionUtility::process_shortcodes( 'Before [gla_test_registered]inside[/gla_test_registered] after', false )
+		);
+	}
+
+	public function test_registered_shortcode_is_applied() {
+		$this->register_shortcode();
+
+		$this->assertSame(
+			'Before Rendered inside after',
+			ProductDescriptionUtility::process_shortcodes( 'Before [gla_test_registered]inside[/gla_test_registered] after', true )
+		);
+	}
+
+	public function test_escaped_registered_shortcode_stays_as_text() {
+		$this->register_shortcode();
+
+		$content  = 'Type [[gla_test_registered id="1"]] to show it';
+		$expected = 'Type [gla_test_registered id="1"] to show it';
+
+		$this->assertSame( $expected, ProductDescriptionUtility::process_shortcodes( $content, false ) );
+		$this->assertSame( $expected, ProductDescriptionUtility::process_shortcodes( $content, true ) );
+	}
+
+	public function test_unregistered_shortcode_tags_in_applied_shortcode_output_are_removed() {
+		add_shortcode(
+			self::REGISTERED_SHORTCODE,
+			static function () {
+				return '[gla_x_text columns=""]From a shortcode[/gla_x_text]';
+			}
+		);
+
+		$this->assertSame( 'From a shortcode', ProductDescriptionUtility::process_shortcodes( '[gla_test_registered]', true ) );
+	}
+
+	/**
+	 * Register a shortcode that renders its content, as a plugin does in every request.
+	 */
+	protected function register_shortcode(): void {
+		add_shortcode(
+			self::REGISTERED_SHORTCODE,
+			static function ( $attributes, $content = '' ) {
+				return 'Rendered ' . $content;
+			}
+		);
 	}
 }
