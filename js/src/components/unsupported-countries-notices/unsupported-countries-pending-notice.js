@@ -3,13 +3,13 @@
  */
 import { __, sprintf } from '@wordpress/i18n';
 import { useDispatch } from '@wordpress/data';
-import { Notice } from '@wordpress/components';
 import { store as preferencesStore } from '@wordpress/preferences';
 
 /**
  * Internal dependencies
  */
 import { PREFERENCES_STORE_NAMESPACE } from '~/constants';
+import AppNotice from '~/components/app-notice';
 import useTargetAudience from '~/hooks/useTargetAudience';
 import usePreference from '~/hooks/usePreference';
 import useCountryKeyNameMap from '~/hooks/useCountryKeyNameMap';
@@ -65,9 +65,9 @@ const UnsupportedCountriesPendingNotice = () => {
 	};
 
 	return (
-		<Notice status="warning" onRemove={ handleDismiss }>
+		<AppNotice status="warning" onRemove={ handleDismiss }>
 			{ message }
-		</Notice>
+		</AppNotice>
 	);
 };
 

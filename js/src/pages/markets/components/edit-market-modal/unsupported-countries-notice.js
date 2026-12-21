@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { Notice } from '@wordpress/components';
 
 /**
  * Internal dependencies
@@ -10,6 +9,7 @@ import { Notice } from '@wordpress/components';
 import useTargetAudience from '~/hooks/useTargetAudience';
 import useCountryKeyNameMap from '~/hooks/useCountryKeyNameMap';
 import { useAdaptiveFormContext } from '~/components/adaptive-form';
+import AppNotice from '~/components/app-notice';
 import {
 	getCountryNames,
 	hasOnlyUnsupportedCountries,
@@ -40,7 +40,7 @@ const UnsupportedCountriesNotice = () => {
 
 	if ( hasOnlyUnsupportedCountries( data ) && ! hasSelectedCountry ) {
 		return (
-			<Notice
+			<AppNotice
 				className="gla-edit-market-modal__unsupported-countries-notice"
 				status="error"
 				isDismissible={ false }
@@ -53,12 +53,12 @@ const UnsupportedCountriesNotice = () => {
 					),
 					countryNames
 				) }
-			</Notice>
+			</AppNotice>
 		);
 	}
 
 	return (
-		<Notice
+		<AppNotice
 			className="gla-edit-market-modal__unsupported-countries-notice"
 			status="warning"
 			isDismissible={ false }
@@ -73,7 +73,7 @@ const UnsupportedCountriesNotice = () => {
 				),
 				countryNames
 			) }
-		</Notice>
+		</AppNotice>
 	);
 };
 
