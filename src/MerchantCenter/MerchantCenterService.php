@@ -133,6 +133,12 @@ class MerchantCenterService implements ContainerAwareInterface, OptionsAwareInte
 			return false;
 		}
 
+		// Paused until the merchant replaces countries that Merchant Center does not support.
+		// Otherwise products would sync to the store base country, which the merchant never chose.
+		if ( $this->container->get( TargetAudience::class )->has_only_unsupported_countries() ) {
+			return false;
+		}
+
 		/** @var TransientsInterface $transients */
 		$transients  = $this->container->get( TransientsInterface::class );
 		$url_matches = $transients->get( TransientsInterface::URL_MATCHES );

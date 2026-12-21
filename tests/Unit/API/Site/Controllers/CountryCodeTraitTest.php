@@ -230,7 +230,7 @@ class CountryCodeTraitTest extends TestCase {
 
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertEquals( 'gla_invalid_country', $result->get_error_code() );
-		$this->assertEquals( 'Country is not supported', $result->get_error_message() );
+		$this->assertEquals( 'Google Merchant Center does not support CN yet. Remove it to save your settings.', $result->get_error_message() );
 	}
 
 	/**

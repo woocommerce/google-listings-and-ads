@@ -63,6 +63,7 @@ interface OptionsInterface {
 	public const FEED_ISSUE_SUMMARY                        = 'feed_issue_summary';
 	public const TARGET_AUDIENCE                           = 'target_audience';
 	public const TOURS                                     = 'tours';
+	public const UNSUPPORTED_COUNTRIES_REMOVED             = 'unsupported_countries_removed';
 	public const UPDATE_ALL_PRODUCTS_LAST_SYNC             = 'update_all_products_last_sync';
 	public const WP_TOS_ACCEPTED                           = 'wp_tos_accepted';
 	public const GTIN_MIGRATION_STATUS                     = 'gtin_migration_status';
@@ -131,6 +132,7 @@ interface OptionsInterface {
 		self::FEED_ISSUE_SUMMARY                        => true,
 		self::TARGET_AUDIENCE                           => true,
 		self::TOURS                                     => true,
+		self::UNSUPPORTED_COUNTRIES_REMOVED             => true,
 		self::UPDATE_ALL_PRODUCTS_LAST_SYNC             => true,
 		self::WP_TOS_ACCEPTED                           => true,
 		self::GTIN_MIGRATION_STATUS                     => true,
