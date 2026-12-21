@@ -16,6 +16,7 @@
 * Fix - Report the quantity catalog Add to Cart buttons add in the Google Ads and Tag Manager add_to_cart events in block themes.
 * Fix - Reports chart days no longer shift by one day, or miss the last day, in some time zones.
 * Fix - Restart the product status refresh from the first page after a failure, so statistics are never partial.
+* Fix - Security improvements.
 * Fix - Send each WPML translation of a product to Google with its own landing page link and category names.
 * Fix - Send site titles and taglines that contain apostrophes, quotes, or ampersands to Google as plain text instead of HTML entities.
 * Fix - Update the Google Customer Reviews notifications on Marketing > Overview after their setting changes, without a page reload.
