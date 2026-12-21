@@ -89,14 +89,16 @@ jobs:
             // Map changelog labels to their prefixes (order matters — first match wins).
             // Prefixes follow the repo convention defined in PULL_REQUEST_TEMPLATE.md.
             const labelPrefixMap = [
+              ['changelog: breaking', 'Break'],
               ['changelog: add',      'Add'],
               ['changelog: update',   'Update'],
               ['changelog: fix',      'Fix'],
               ['changelog: tweak',    'Tweak'],
               ['changelog: dev',      'Dev'],
+              ['changelog: doc',      'Doc'],
               ['type: enhancement',   'Add'],
               ['type: bug',           'Fix'],
-              ['type: documentation', 'Dev'],
+              ['type: documentation', 'Doc'],
             ];
 
             const skipAuthors = [
@@ -104,10 +106,18 @@ jobs:
               'github-actions', 'github-actions[bot]',
             ];
 
-            // Matches any existing changelog prefix at the start of an entry.
+            // Matches a changelog line that starts with its own type, e.g. "Fix - Some text".
             // Covers both the canonical short form (Break) and the long form (Breaking)
             // in case contributors write either variant in their PR bodies.
-            const existingPrefixRe = /^(Add|Update|Fix|Tweak|Dev)\s*[-–]\s*/i;
+            // The separator needs a space on one side so that "Add-on" is not read as "Add".
+            const typedLineRe = /^(Break(?:ing)?|Add|Update|Fix|Tweak|Dev|Doc)(?:\s+[-–]\s*|[-–]\s+)(.+)$/i;
+
+            const formatEntry = (type, text) => {
+              const prefix = /^breaking$/i.test(type)
+                ? 'Break'
+                : type[0].toUpperCase() + type.slice(1).toLowerCase();
+              return `* ${prefix} - ${text.trim().replace(/\.*$/, '.')}`;
+            };
 
             const entries = [];
 
@@ -130,37 +140,41 @@ jobs:
               if (labels.includes('changelog: none')) continue;
               if (skipAuthors.includes(pr.user.login)) continue;
 
-              // Determine prefix from PR labels (first match wins).
-              let prefix = 'Fix';
-              for (const [label, p] of labelPrefixMap) {
-                if (labels.includes(label)) { prefix = p; break; }
+              // Read the "Changelog entry" section of the PR body, one entry per line.
+              const section = (pr.body ?? '')
+                .replace(/<!--[\s\S]*?-->/g, '')
+                .match(/###\s*Changelog\s+entry\s*\n+([\s\S]*?)(?=\n###|\n##|$)/i);
+              const lines = (section ? section[1] : '')
+                .split('\n')
+                .map(l => l.replace(/^[\s*>-]+/, '').trim())
+                .filter(Boolean);
+
+              // Keep every line that states its own type. Anything else in the section,
+              // such as a tool's footer, is not a changelog entry.
+              const typedLines = lines.map(l => l.match(typedLineRe)).filter(Boolean);
+              if (typedLines.length > 0) {
+                entries.push(...typedLines.map(([, type, text]) => formatEntry(type, text)));
+                continue;
               }
 
-              // Try to extract the changelog entry from the PR body.
-              let entry = null;
-              if (pr.body) {
-                const match = pr.body.match(
-                  /###\s*Changelog\s+entry\s*\n+([\s\S]*?)(?=\n###|\n##|$)/i
-                );
-                if (match) {
-                  entry = match[1]
-                    .split('\n')
-                    .map(l => l.replace(/^[\s*>-]+/, '').trim())
-                    .find(l => l && l.toLowerCase() !== 'n/a') ?? null;
-                }
+              // No line states its type: use the first line of text, or the PR title,
+              // and take the type from the PR labels (first match wins).
+              const footerRe = /^(🤖|\[!\[)/u;
+              const line = lines.find(l => !footerRe.test(l) && l.toLowerCase() !== 'n/a');
+              const title = pr.title.trim();
+              const [, titleType, titleText] = title.match(typedLineRe) ?? [];
+              const labelMatch = labelPrefixMap.find(([label]) => labels.includes(label));
+
+              if (!line) {
+                core.warning(`PR #${prNumber} has no changelog entry, so its title is used: ${title}`);
+              }
+              if (!labelMatch && (line || !titleType)) {
+                core.warning(`PR #${prNumber} has no changelog type or label, so it is listed as a Fix.`);
               }
 
-              // Fall back to the PR title.
-              if (!entry) entry = pr.title.trim();
-              if (!entry) continue;
-
-              // Strip any existing prefix so we don't double-prefix.
-              entry = entry.replace(existingPrefixRe, '').trim();
-
-              // Ensure the entry ends with a period.
-              if (!entry.endsWith('.')) entry += '.';
-
-              entries.push(`* ${prefix} - ${entry}`);
+              const text = line ?? titleText ?? title;
+              const type = (!line && titleType) || labelMatch?.[1] || 'Fix';
+              entries.push(formatEntry(type, text));
             }
 
             if (entries.length === 0) {
