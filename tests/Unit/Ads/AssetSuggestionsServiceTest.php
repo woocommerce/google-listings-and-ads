@@ -124,6 +124,8 @@ class AssetSuggestionsServiceTest extends UnitTest {
 
 		$this->asset_suggestions = new AssetSuggestionsService( $this->wp, $this->wc, $this->image_utility, $this->wpdb, $this->asset_group_asset );
 
+		wp_set_current_user( $this->factory()->user->create( [ 'role' => 'administrator' ] ) );
+
 		$this->post = $this->factory()->post->create_and_get( [ 'post_title' => 'Abcd' ] );
 		$this->term = $this->factory()->term->create_and_get( [ 'name' => 'bcde' ] );
 
@@ -242,6 +244,7 @@ class AssetSuggestionsServiceTest extends UnitTest {
 				'post_type'        => self::TEST_POST_TYPES_NO_ATTACHMENT,
 				'posts_per_page'   => self::DEFAULT_PER_PAGE_POSTS,
 				'post_status'      => 'publish',
+				'has_password'     => false,
 				'search_title'     => self::TEST_SEARCH,
 				'offset'           => 0,
 				'suppress_filters' => false,
@@ -431,6 +434,8 @@ class AssetSuggestionsServiceTest extends UnitTest {
 	}
 
 	public function test_get_static_homepage() {
+		update_option( 'show_on_front', 'page' );
+
 		$this->wp->expects( $this->once() )
 		->method( 'get_static_homepage' )
 		->willReturn(
@@ -566,8 +571,7 @@ class AssetSuggestionsServiceTest extends UnitTest {
 	}
 
 	public function test_get_invalid_post_id() {
-		$this->expectException( Exception::class );
-		$this->asset_suggestions->get_assets_suggestions( self::INVALID_ID, 'post' );
+		$this->assert_rejected_as_invalid_id( self::INVALID_ID, 'post' );
 	}
 
 	public function test_get_trash_post() {
@@ -663,8 +667,7 @@ class AssetSuggestionsServiceTest extends UnitTest {
 	}
 
 	public function test_get_invalid_term_id() {
-		$this->expectException( Exception::class );
-		$this->asset_suggestions->get_assets_suggestions( self::INVALID_ID, 'term' );
+		$this->assert_rejected_as_invalid_id( self::INVALID_ID, 'term' );
 	}
 
 	public function test_assets_with_logo() {
@@ -839,5 +842,327 @@ class AssetSuggestionsServiceTest extends UnitTest {
 		$assets = $this->asset_suggestions->get_assets_suggestions( self::HOMEPAGE_KEY_ID, 'homepage' );
 
 		$this->assertSame( [ 'Homepage' ], $assets[ AssetFieldType::DESCRIPTION ] );
+	}
+
+	public function test_get_homepage_ignores_static_page_when_front_page_shows_latest_posts() {
+		$page = $this->factory()->post->create_and_get(
+			[
+				'post_type'   => 'page',
+				'post_status' => 'draft',
+			]
+		);
+		update_option( 'show_on_front', 'posts' );
+
+		$this->wp->expects( $this->once() )
+			->method( 'get_static_homepage' )
+			->willReturn( $page );
+
+		$this->wp->expects( $this->once() )
+			->method( 'get_posts' )
+			->with( [] )
+			->willReturn( [] );
+
+		$this->assertEquals( $this->format_homepage_asset_response(), $this->asset_suggestions->get_assets_suggestions( self::HOMEPAGE_KEY_ID, 'homepage' ) );
+	}
+
+	public function test_get_shop_assets_without_products_skips_product_images() {
+		update_option( 'woocommerce_shop_page_id', $this->post->ID );
+
+		// Images attached to the shop page, then the shop products. No query for product images when there are no products.
+		$this->wp->expects( $this->exactly( 2 ) )
+			->method( 'get_posts' )
+			->willReturnOnConsecutiveCalls( [], [] );
+
+		$this->assertEquals( $this->format_post_asset_response( $this->post ), $this->asset_suggestions->get_assets_suggestions( $this->post->ID, 'post' ) );
+	}
+
+	/**
+	 * @dataProvider not_offered_post_args
+	 *
+	 * @param array $post_args Arguments for the post factory.
+	 */
+	public function test_get_assets_suggestions_rejects_post_not_offered_as_final_url( array $post_args ) {
+		register_post_type(
+			'gla_test_hidden',
+			[
+				'public'              => false,
+				'exclude_from_search' => false,
+			]
+		);
+		register_post_type(
+			'gla_test_no_search',
+			[
+				'public'              => true,
+				'exclude_from_search' => true,
+			]
+		);
+
+		$post = $this->factory()->post->create_and_get( $post_args );
+
+		$this->assert_rejected_as_invalid_id( $post->ID, 'post' );
+	}
+
+	public function not_offered_post_args(): array {
+		return [
+			'draft'                => [ [ 'post_status' => 'draft' ] ],
+			'pending'              => [ [ 'post_status' => 'pending' ] ],
+			'private'              => [ [ 'post_status' => 'private' ] ],
+			'future'               => [
+				[
+					'post_status' => 'future',
+					'post_date'   => gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ),
+				],
+			],
+			'password'             => [ [ 'post_password' => 'secret' ] ],
+			'attachment'           => [
+				[
+					'post_type'   => 'attachment',
+					'post_status' => 'inherit',
+				],
+			],
+			'non-public post type' => [ [ 'post_type' => 'gla_test_hidden' ] ],
+			'excluded from search' => [ [ 'post_type' => 'gla_test_no_search' ] ],
+			'product variation'    => [ [ 'post_type' => 'product_variation' ] ],
+		];
+	}
+
+	public function test_get_assets_suggestions_rejects_post_the_user_cannot_read() {
+		$post_id = $this->post->ID;
+		add_filter(
+			'map_meta_cap',
+			function ( $caps, $cap, $user_id, $args ) use ( $post_id ) {
+				return 'read_post' === $cap && (int) ( $args[0] ?? 0 ) === $post_id ? [ 'do_not_allow' ] : $caps;
+			},
+			10,
+			4
+		);
+
+		$this->assert_rejected_as_invalid_id( $post_id, 'post' );
+	}
+
+	public function test_get_assets_suggestions_rejects_term_in_non_public_taxonomy() {
+		register_taxonomy(
+			'gla_test_hidden_tax',
+			'post',
+			[
+				'public'  => false,
+				'show_ui' => true,
+			]
+		);
+		$term = $this->factory()->term->create_and_get( [ 'taxonomy' => 'gla_test_hidden_tax' ] );
+
+		$this->assert_rejected_as_invalid_id( $term->term_id, 'term' );
+	}
+
+	public function test_get_assets_suggestions_rejects_term_in_taxonomy_hidden_from_menu() {
+		register_taxonomy(
+			'gla_test_no_menu_tax',
+			'post',
+			[
+				'public'       => true,
+				'show_in_menu' => false,
+			]
+		);
+		$term = $this->factory()->term->create_and_get( [ 'taxonomy' => 'gla_test_no_menu_tax' ] );
+
+		$this->assert_rejected_as_invalid_id( $term->term_id, 'term' );
+	}
+
+	public function test_get_post_suggestions_skips_posts_not_offered_as_final_url() {
+		$readable  = $this->factory()->post->create_and_get( [ 'post_title' => 'Abcd readable' ] );
+		$protected = $this->factory()->post->create_and_get(
+			[
+				'post_title'    => 'Abcd protected',
+				'post_password' => 'secret',
+			]
+		);
+		$post_id   = $this->post->ID;
+		add_filter(
+			'map_meta_cap',
+			function ( $caps, $cap, $user_id, $args ) use ( $post_id ) {
+				return 'read_post' === $cap && (int) ( $args[0] ?? 0 ) === $post_id ? [ 'do_not_allow' ] : $caps;
+			},
+			10,
+			4
+		);
+
+		$this->wp->method( 'get_post_types' )->willReturn( self::TEST_POST_TYPES );
+		$this->wp->method( 'get_posts' )->willReturn( [ $this->post, $protected, $readable ] );
+		$this->wp->method( 'get_terms' )->willReturn( [] );
+
+		$this->assertEquals( [ $this->format_url_post_item( $readable ) ], $this->asset_suggestions->get_final_url_suggestions( self::TEST_SEARCH ) );
+	}
+
+	public function test_get_default_urls_skips_unpublished_shop_page() {
+		$shop = $this->factory()->post->create_and_get(
+			[
+				'post_type'   => 'page',
+				'post_title'  => 'Shop',
+				'post_status' => 'draft',
+			]
+		);
+
+		$this->wp->expects( $this->once() )
+			->method( 'get_shop_page' )
+			->willReturn( $shop );
+
+		$this->assertEquals(
+			[
+				[
+					'id'    => self::HOMEPAGE_KEY_ID,
+					'type'  => 'homepage',
+					'title' => 'Homepage',
+					'url'   => get_bloginfo( 'url' ),
+				],
+			],
+			$this->asset_suggestions->get_final_url_suggestions()
+		);
+	}
+
+	public function test_get_post_suggestions_fetches_more_posts_in_place_of_skipped_ones() {
+		$hidden    = $this->factory()->post->create_and_get( [ 'post_title' => 'Abcd hidden' ] );
+		$readable  = $this->factory()->post->create_and_get( [ 'post_title' => 'Abcd one' ] );
+		$readable2 = $this->factory()->post->create_and_get( [ 'post_title' => 'Abcd two' ] );
+		$hidden_id = $hidden->ID;
+		add_filter(
+			'map_meta_cap',
+			function ( $caps, $cap, $user_id, $args ) use ( $hidden_id ) {
+				return 'read_post' === $cap && (int) ( $args[0] ?? 0 ) === $hidden_id ? [ 'do_not_allow' ] : $caps;
+			},
+			10,
+			4
+		);
+
+		$this->wp->method( 'get_post_types' )->willReturn( self::TEST_POST_TYPES );
+		$this->wp->method( 'get_terms' )->willReturn( [] );
+
+		$queries = [];
+		$this->wp->method( 'get_posts' )->willReturnCallback(
+			function ( $args ) use ( &$queries, $hidden, $readable, $readable2 ) {
+				$queries[] = [ $args['offset'], $args['posts_per_page'] ];
+				$results   = [ $hidden, $readable, $readable2 ];
+
+				return array_slice( $results, $args['offset'], $args['posts_per_page'] );
+			}
+		);
+
+		$this->assertEquals(
+			[ $this->format_url_post_item( $readable ), $this->format_url_post_item( $readable2 ) ],
+			$this->asset_suggestions->get_final_url_suggestions( self::TEST_SEARCH, 4 )
+		);
+
+		// Two posts requested; the skipped one is replaced from offset 2, then the extra results query starts after the three posts read.
+		$this->assertEquals( [ [ 0, 2 ], [ 2, 1 ], [ 3, 2 ] ], $queries );
+	}
+
+	public function test_get_assets_suggestions_for_product_category_term() {
+		$term = $this->factory()->term->create_and_get( [ 'taxonomy' => 'product_cat' ] );
+
+		$this->wp->expects( $this->once() )
+			->method( 'get_posts' )
+			->willReturn( [] );
+
+		$this->assertEquals( $this->format_term_asset_response( $term ), $this->asset_suggestions->get_assets_suggestions( $term->term_id, 'term' ) );
+	}
+
+	public function test_get_homepage_uses_latest_posts_when_static_page_is_not_offered() {
+		$page = $this->factory()->post->create_and_get(
+			[
+				'post_type'   => 'page',
+				'post_status' => 'draft',
+			]
+		);
+		update_option( 'show_on_front', 'page' );
+
+		$this->wp->expects( $this->once() )
+			->method( 'get_static_homepage' )
+			->willReturn( $page );
+
+		$this->wp->expects( $this->once() )
+			->method( 'get_posts' )
+			->with( [] )
+			->willReturn( [] );
+
+		$this->assertEquals( $this->format_homepage_asset_response(), $this->asset_suggestions->get_assets_suggestions( self::HOMEPAGE_KEY_ID, 'homepage' ) );
+	}
+
+	public function test_get_term_assets_only_reads_images_from_posts_offered_as_final_url() {
+		$protected = $this->factory()->post->create_and_get( [ 'post_password' => 'secret' ] );
+
+		$this->wp->expects( $this->exactly( 2 ) )
+			->method( 'get_posts' )
+			->withConsecutive(
+				[ $this->anything() ],
+				[ $this->callback( fn( $args ) => [ $this->post->ID ] === $args['post_parent__in'] ) ]
+			)
+			->willReturnOnConsecutiveCalls( [ $protected, $this->post ], [] );
+
+		$this->asset_suggestions->get_assets_suggestions( $this->term->term_id, 'term' );
+	}
+
+	public function test_get_shop_assets_only_reads_images_from_products_offered_as_final_url() {
+		update_option( 'woocommerce_shop_page_id', $this->post->ID );
+
+		$product   = WC_Helper_Product::create_simple_product();
+		$protected = WC_Helper_Product::create_simple_product();
+		wp_update_post(
+			[
+				'ID'            => $protected->get_id(),
+				'post_password' => 'secret',
+			]
+		);
+
+		$this->wp->expects( $this->exactly( 3 ) )
+			->method( 'get_posts' )
+			->withConsecutive(
+				[ $this->anything() ],
+				[ $this->anything() ],
+				[ $this->callback( fn( $args ) => [ $product->get_id() ] === $args['post_parent__in'] ) ]
+			)
+			->willReturnOnConsecutiveCalls( [], [ $protected->get_id(), $product->get_id() ], [] );
+
+		$this->asset_suggestions->get_assets_suggestions( $this->post->ID, 'post' );
+	}
+
+	public function test_get_latest_posts_homepage_only_reads_images_from_posts_offered_as_final_url() {
+		$protected = $this->factory()->post->create_and_get( [ 'post_password' => 'secret' ] );
+		update_option( 'show_on_front', 'posts' );
+
+		$this->wp->expects( $this->exactly( 2 ) )
+			->method( 'get_posts' )
+			->withConsecutive(
+				[ [] ],
+				[ $this->callback( fn( $args ) => [ $this->post->ID ] === $args['post_parent__in'] ) ]
+			)
+			->willReturnOnConsecutiveCalls( [ $protected, $this->post ], [] );
+
+		$this->asset_suggestions->get_assets_suggestions( self::HOMEPAGE_KEY_ID, 'homepage' );
+	}
+
+	public function test_get_assets_suggestions_rejects_zero_post_id_inside_a_loop() {
+		$this->go_to( get_permalink( $this->post->ID ) );
+		the_post();
+
+		$this->assert_rejected_as_invalid_id( 0, 'post' );
+	}
+
+	public function test_get_assets_suggestions_rejects_zero_term_id() {
+		$this->assert_rejected_as_invalid_id( 0, 'term' );
+	}
+
+	/**
+	 * Asserts the lookup fails with the same error as an unknown ID, before any other campaign's assets are read.
+	 *
+	 * @param int    $id   Post or term ID.
+	 * @param string $type post|term.
+	 */
+	protected function assert_rejected_as_invalid_id( int $id, string $type ): void {
+		$this->asset_group_asset->expects( $this->never() )->method( 'get_assets_by_final_url' );
+		$this->wp->expects( $this->never() )->method( 'get_posts' );
+
+		$this->expectException( Exception::class );
+		$this->expectExceptionMessage( sprintf( 'Invalid Term ID or Post ID or site url %d', $id ) );
+
+		$this->asset_suggestions->get_assets_suggestions( $id, $type );
 	}
 }
