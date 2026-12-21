@@ -91,7 +91,7 @@ class TargetAudience implements Service {
 	 * @return bool
 	 */
 	public function has_only_unsupported_countries(): bool {
-		$target_audience = $this->options->get( OptionsInterface::TARGET_AUDIENCE );
+		$target_audience = $this->options->get( OptionsInterface::TARGET_AUDIENCE, [] );
 
 		if ( ! is_array( $target_audience ) || 'selected' !== strtolower( (string) ( $target_audience['location'] ?? '' ) ) ) {
 			return false;
