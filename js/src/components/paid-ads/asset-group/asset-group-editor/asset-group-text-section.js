@@ -73,8 +73,7 @@ const AssetGroupTextSection = ( {
 					</p>
 					<ul>
 						<li>
-							{ /* eslint-disable-next-line @wordpress/i18n-no-flanking-whitespace */ }
-							{ __( '3x Headlines ', 'google-listings-and-ads' ) }
+							{ __( '3x Headlines', 'google-listings-and-ads' ) }
 						</li>
 						<li>
 							{ __(
@@ -199,9 +198,9 @@ const AssetGroupTextSection = ( {
 					numOfIssues={ getNumOfIssues(
 						ASSET_FORM_KEY.DISPLAY_URL_PATH
 					) }
-					markOptional
 					disabled={ ! isSelectedFinalUrl }
 					initialExpanded={ isSelectedFinalUrl }
+					markOptional
 				>
 					{ ASSET_DISPLAY_URL_PATH_SPECS.map( ( spec, index ) => {
 						const paths = values[ ASSET_FORM_KEY.DISPLAY_URL_PATH ];

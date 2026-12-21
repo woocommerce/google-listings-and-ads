@@ -430,6 +430,7 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	public function reset_markets(): void {
 		$this->options->delete( OptionsInterface::TARGET_AUDIENCE );
 		$this->options->delete( OptionsInterface::MARKETS );
+		$this->options->delete( OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED );
 	}
 
 	/**
@@ -1453,6 +1454,23 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	}
 
 	/**
+	 * Returns a market's fixed exchange rate: units of market currency per unit of store currency.
+	 *
+	 * @since 3.14.0
+	 *
+	 * @param array $market The market config.
+	 *
+	 * @return float The rate, or 0.0 for a missing, non-numeric, or non-positive rate.
+	 */
+	public static function get_exchange_rate( array $market ): float {
+		$rate = isset( $market['exchange_rate'] ) && is_numeric( $market['exchange_rate'] )
+			? (float) $market['exchange_rate']
+			: 0.0;
+
+		return $rate > 0 ? $rate : 0.0;
+	}
+
+	/**
 	 * Returns the market currencies that currently take part in syncing: the
 	 * store currency always takes part, and any other currency only while
 	 * price conversion is available (WPML active with WCML multi-currency on)
@@ -1466,7 +1484,7 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	public function get_participating_currencies( array $market ): array {
 		$store_currency = get_woocommerce_currency();
 		$can_convert    = $this->wpml->can_convert_currency();
-		$has_rate       = isset( $market['exchange_rate'] ) && is_numeric( $market['exchange_rate'] ) && (float) $market['exchange_rate'] > 0;
+		$has_rate       = self::get_exchange_rate( $market ) > 0;
 
 		return array_values(
 			array_filter(
@@ -1718,6 +1736,18 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	}
 
 	/**
+	 * Whether shipping must wait for the merchant to choose a supported target
+	 * country. The store country fallback is for display only during this pause.
+	 *
+	 * @since 3.14.0
+	 *
+	 * @return bool
+	 */
+	public function is_shipping_sync_paused(): bool {
+		return $this->target_audience->has_only_unsupported_countries();
+	}
+
+	/**
 	 * Whether any configured market needs its shipping settings synced to Merchant Center.
 	 *
 	 * A market is syncable when its `shipping_rate` is `flat` or `automatic` and its
@@ -1735,7 +1765,7 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	public function has_syncable_markets(): bool {
 		foreach ( $this->get_participating_markets() as $market ) {
 			if ( $this->is_syncable_shipping_method( $market['shipping_rate'] ?? null, $market['shipping_time'] ?? null ) ) {
-				return true;
+				return ! $this->is_shipping_sync_paused();
 			}
 		}
 

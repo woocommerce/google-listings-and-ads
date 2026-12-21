@@ -8,6 +8,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAcc
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Settings;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\ShippingRateQuery;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\ShippingTimeQuery;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\TargetAudience;
@@ -61,6 +62,9 @@ class SettingsTest extends UnitTest {
 	/** @var MockObject|WPML */
 	protected $wpml;
 
+	/** @var bool Whether the WPML mock converts amounts; false leaves only the fixed rate. */
+	protected $wpml_can_convert = true;
+
 	/** @var Container */
 	protected $container;
 
@@ -80,11 +84,11 @@ class SettingsTest extends UnitTest {
 		$this->shipping_zone       = $this->createMock( ShippingZone::class );
 
 		// Amounts convert one-to-one so currency assertions stay readable;
-		// tests exercising real conversion arithmetic live in the adapter tests.
+		// tests exercising WPML conversion arithmetic live in the adapter tests.
 		$this->wpml = $this->createMock( WPML::class );
 		$this->wpml->method( 'convert_amount' )->willReturnCallback(
-			static function ( float $amount ): float {
-				return $amount;
+			function ( float $amount ): ?float {
+				return $this->wpml_can_convert ? $amount : null;
 			}
 		);
 
@@ -98,7 +102,11 @@ class SettingsTest extends UnitTest {
 			}
 		);
 
+		$google_helper = $this->createMock( GoogleHelper::class );
+		$google_helper->method( 'get_mc_supported_countries' )->willReturn( [ 'US', 'FR' ] );
+
 		$this->container = new Container();
+		$this->container->addShared( GoogleHelper::class, $google_helper );
 		$this->container->addShared( MapiAccountRegionsService::class, $this->regions_service );
 		$this->container->addShared( MarketService::class, $this->market_service );
 		$this->container->addShared( OptionsInterface::class, $this->options );
@@ -351,6 +359,168 @@ class SettingsTest extends UnitTest {
 		);
 
 		$this->assertSame( [], $this->invoke( 'build_country_exchange_rate_map' ) );
+	}
+
+	/**
+	 * Without WPML conversion, the market's fixed rate is the only way to price the secondary
+	 * market's service, so this fails if the rate never reaches the adapter.
+	 */
+	public function test_flat_mode_converts_secondary_market_shipping_at_its_fixed_rate_without_wpml(): void {
+		$this->wpml_can_convert = false;
+
+		$this->market_service->method( 'get_participating_markets' )->willReturn(
+			[
+				'primary' => [
+					'country'       => 'US',
+					'currency'      => [ 'USD' ],
+					'shipping_rate' => 'flat',
+					'shipping_time' => 'flat',
+				],
+				'fr'      => [
+					'country'       => 'FR',
+					'currency'      => [ 'EUR' ],
+					'exchange_rate' => '0.9',
+					'shipping_rate' => 'flat',
+					'shipping_time' => 'flat',
+				],
+			]
+		);
+
+		$this->options->method( 'get' )->willReturnCallback(
+			function ( $key, $fallback = null ) {
+				switch ( $key ) {
+					case OptionsInterface::MERCHANT_CENTER:
+						return [ 'shipping_rate' => 'flat' ];
+					case OptionsInterface::MERCHANT_ID:
+						return 1234567890;
+					default:
+						return $fallback;
+				}
+			}
+		);
+		$this->wc_proxy->method( 'get_woocommerce_currency' )->willReturn( 'USD' );
+		$this->shipping_time_query->method( 'get_all_shipping_times' )->willReturn(
+			[
+				'US' => [
+					'time'     => 1,
+					'max_time' => 2,
+				],
+				'FR' => [
+					'time'     => 2,
+					'max_time' => 4,
+				],
+			]
+		);
+		$this->shipping_rate_query->method( 'get_results' )->willReturn(
+			[
+				[
+					'country' => 'US',
+					'rate'    => 10,
+					'options' => [],
+				],
+				[
+					'country' => 'FR',
+					'rate'    => 5,
+					'options' => [],
+				],
+			]
+		);
+
+		$adapter = $this->invoke( 'generate_shipping_settings' );
+
+		$this->assertInstanceOf( DBShippingSettingsAdapter::class, $adapter );
+
+		$by_country = [];
+		foreach ( $adapter->get_services() as $service ) {
+			$by_country[ $service['deliveryCountries'][0] ] = $service;
+		}
+
+		$this->assertEqualsCanonicalizing( [ 'US', 'FR' ], array_keys( $by_country ) );
+
+		// The store currency needs no conversion.
+		$this->assertSame( 'USD', $by_country['US']['currencyCode'] );
+		$this->assertSame( '10000000', $by_country['US']['rateGroups'][0]['singleValue']['flatRate']['amountMicros'] );
+
+		// 5 USD at the fixed rate of 0.9.
+		$this->assertSame( 'EUR', $by_country['FR']['currencyCode'] );
+		$this->assertSame( '4500000', $by_country['FR']['rateGroups'][0]['singleValue']['flatRate']['amountMicros'] );
+	}
+
+	/**
+	 * The automatic path builds its services from WooCommerce shipping zones through a different
+	 * adapter, so it needs its own proof that Settings passes the fixed rate through.
+	 */
+	public function test_automatic_mode_converts_secondary_market_shipping_at_its_fixed_rate_without_wpml(): void {
+		$this->wpml_can_convert = false;
+
+		$this->market_service->method( 'get_participating_markets' )->willReturn(
+			[
+				'primary' => [
+					'country'       => null,
+					'currency'      => [ 'USD' ],
+					'shipping_rate' => 'automatic',
+					'shipping_time' => 'flat',
+				],
+				'fr'      => [
+					'country'       => 'FR',
+					'currency'      => [ 'EUR' ],
+					'feed_label'    => 'FR',
+					'exchange_rate' => '0.9',
+					'shipping_rate' => 'automatic',
+					'shipping_time' => 'flat',
+				],
+			]
+		);
+
+		$this->options->method( 'get' )->willReturnCallback(
+			function ( $key, $fallback = null ) {
+				switch ( $key ) {
+					case OptionsInterface::MERCHANT_CENTER:
+						return [ 'shipping_rate' => 'automatic' ];
+					case OptionsInterface::MERCHANT_ID:
+						return 1234567890;
+					default:
+						return $fallback;
+				}
+			}
+		);
+		$this->wc_proxy->method( 'get_woocommerce_currency' )->willReturn( 'USD' );
+		$this->market_service->method( 'get_shipping_sync_countries' )->willReturn( [ 'US', 'FR' ] );
+		$this->shipping_zone->method( 'get_shipping_rates_for_country' )->willReturnCallback(
+			static function ( string $country ) {
+				return [
+					new LocationRate( new ShippingLocation( 1, $country ), new ShippingRate( 10 ) ),
+				];
+			}
+		);
+		$this->shipping_time_query->method( 'get_all_shipping_times' )->willReturn(
+			[
+				'US' => [
+					'time'     => 1,
+					'max_time' => 3,
+				],
+				'FR' => [
+					'time'     => 0,
+					'max_time' => 2,
+				],
+			]
+		);
+
+		$adapter = $this->invoke( 'generate_shipping_settings' );
+
+		$this->assertInstanceOf( WCShippingSettingsAdapter::class, $adapter );
+
+		$by_country = [];
+		foreach ( $adapter->get_services() as $service ) {
+			$by_country[ $service['deliveryCountries'][0] ] = $service;
+		}
+
+		$this->assertArrayHasKey( 'US', $by_country );
+		$this->assertArrayHasKey( 'FR', $by_country );
+
+		// 10 USD at the fixed rate of 0.9.
+		$this->assertSame( 'EUR', $by_country['FR']['currencyCode'] );
+		$this->assertSame( '9000000', $by_country['FR']['rateGroups'][0]['singleValue']['flatRate']['amountMicros'] );
 	}
 
 	/**
@@ -649,6 +819,26 @@ class SettingsTest extends UnitTest {
 
 		// The France service carries the market's own currency.
 		$this->assertSame( 'EUR', $by_country['FR']['currencyCode'] );
+	}
+
+	public function test_flat_mode_excludes_unsupported_shipping_rows_without_excluded_markets(): void {
+		$this->market_service->method( 'get_excluded_market_countries' )->willReturn( [] );
+		$this->shipping_rate_query->method( 'get_results' )->willReturn(
+			[
+				[
+					'country' => 'LT',
+					'rate'    => 10,
+				],
+				[
+					'country' => 'FR',
+					'rate'    => 5,
+				],
+			]
+		);
+
+		$rates = $this->invoke( 'get_shipping_rates_from_database' );
+
+		$this->assertSame( [ 'FR' ], array_column( $rates, 'country' ) );
 	}
 
 	public function test_flat_mode_excludes_rate_rows_for_excluded_market_countries(): void {

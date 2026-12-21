@@ -193,9 +193,9 @@ class InputTest extends UnitTest {
 	}
 
 	public function test_readonly_prop() {
-		$this->assertFalse( isset( $this->input->get_view_data()['custom_attributes']['readonly'] ) );
+		$this->assertFalse( isset( $this->input->get_view_data()['custom_attributes']['disabled'] ) );
 		$this->input->set_readonly( true );
-		$this->assertEquals( $this->input->get_view_data()['custom_attributes']['readonly'], 'readonly' );
+		$this->assertEquals( $this->input->get_view_data()['custom_attributes']['disabled'], 'disabled' );
 		$this->input->set_readonly( false );
 	}
 }

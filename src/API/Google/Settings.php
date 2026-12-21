@@ -8,6 +8,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAcc
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountShippingSettingsService;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\ShippingRateQuery;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\ShippingTimeQuery;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
@@ -27,6 +28,7 @@ defined( 'ABSPATH' ) || exit;
  * Class Settings
  *
  * Container used for:
+ * - GoogleHelper
  * - MarketService
  * - OptionsInterface
  * - ShippingRateQuery
@@ -208,9 +210,7 @@ class Settings implements ContainerAwareInterface {
 			}
 
 			$country = $market['country'] ?? null;
-			$rate    = isset( $market['exchange_rate'] ) && is_numeric( $market['exchange_rate'] )
-				? (float) $market['exchange_rate']
-				: 0.0;
+			$rate    = MarketService::get_exchange_rate( $market );
 
 			if ( $country && $rate > 0 ) {
 				$map[ $country ] = $rate;
@@ -301,10 +301,9 @@ class Settings implements ContainerAwareInterface {
 	/**
 	 * Get shipping rate data.
 	 *
-	 * Rows belonging to secondary markets that are currently excluded from
-	 * syncing (non-store currency while conversion is unavailable) are left
-	 * out, so those countries get no Merchant Center shipping service while
-	 * their markets sit out. All other rows pass through untouched.
+	 * An "all countries" audience follows the current supported list, but its
+	 * saved rates can outlive country support. Skip those rows along with
+	 * rates for secondary markets excluded from syncing.
 	 *
 	 * @return array
 	 */
@@ -313,18 +312,16 @@ class Settings implements ContainerAwareInterface {
 		/** @var MarketService $market_service */
 		$market_service = $this->container->get( MarketService::class );
 
-		$excluded_countries = $market_service->get_excluded_market_countries();
-		$rates              = $rate_query->get_results();
-
-		if ( empty( $excluded_countries ) ) {
-			return $rates;
-		}
+		$eligible_countries = array_diff(
+			$this->container->get( GoogleHelper::class )->get_mc_supported_countries(),
+			$market_service->get_excluded_market_countries()
+		);
 
 		return array_values(
 			array_filter(
-				$rates,
-				function ( array $rate ) use ( $excluded_countries ): bool {
-					return ! in_array( $rate['country'] ?? null, $excluded_countries, true );
+				$rate_query->get_results(),
+				static function ( array $rate ) use ( $eligible_countries ): bool {
+					return in_array( $rate['country'] ?? null, $eligible_countries, true );
 				}
 			)
 		);

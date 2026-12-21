@@ -176,7 +176,8 @@ class AdsTest extends UnitTest {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Unable to find the pending approval link sent from the Merchant Center account' );
 
-		$this->ads->accept_merchant_link( self::TEST_MERCHANT_ID );
+		// The link never shows up, so every retry waits before giving up.
+		$this->ads_without_waiting( 10 )->accept_merchant_link( self::TEST_MERCHANT_ID );
 	}
 
 	public function test_accept_merchant_link_with_retry_get_merchant_link() {
@@ -200,7 +201,26 @@ class AdsTest extends UnitTest {
 		$service = $this->generate_mc_link_mock( [ $link ] );
 		$service->expects( $this->once() )->method( 'updateProductLinkInvitation' );
 
-		$this->ads->accept_merchant_link( self::TEST_MERCHANT_ID );
+		// The link shows up on the fourth look, after three waits.
+		$this->ads_without_waiting( 3 )->accept_merchant_link( self::TEST_MERCHANT_ID );
+	}
+
+	/**
+	 * Returns an Ads instance whose wait between looks for the merchant link returns at once.
+	 *
+	 * @param int $expected_waits How many times the wait must be requested.
+	 *
+	 * @return Ads
+	 */
+	private function ads_without_waiting( int $expected_waits ): Ads {
+		$ads = $this->getMockBuilder( Ads::class )
+			->setConstructorArgs( [ $this->client ] )
+			->onlyMethods( [ 'wait_for_merchant_link' ] )
+			->getMock();
+		$ads->set_options_object( $this->options );
+		$ads->expects( $this->exactly( $expected_waits ) )->method( 'wait_for_merchant_link' );
+
+		return $ads;
 	}
 
 	public function test_accept_merchant_link() {
@@ -233,6 +253,62 @@ class AdsTest extends UnitTest {
 		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ADS_ID );
 		$this->generate_ads_query_mock_exception( new ApiException( 'not found', 5, 'NOT_FOUND' ) );
 		$this->assertFalse( $this->ads->has_access( self::TEST_EMAIL ) );
+	}
+
+	public function test_check_access_with_admin_access() {
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ADS_ID );
+		$this->generate_ads_access_query_mock( true );
+		$this->assertTrue( $this->ads->check_access( self::TEST_EMAIL ) );
+	}
+
+	public function test_check_access_without_admin_access() {
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ADS_ID );
+		$this->generate_ads_access_query_mock( false );
+		$this->assertFalse( $this->ads->check_access( self::TEST_EMAIL ) );
+	}
+
+	public function test_check_access_without_matching_user() {
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ADS_ID );
+		$this->generate_ads_query_mock( [] );
+		$this->assertFalse( $this->ads->check_access( self::TEST_EMAIL ) );
+	}
+
+	public function test_check_access_on_user_permission_denied() {
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ADS_ID );
+		$this->generate_ads_query_mock_exception( $this->create_authorization_error( 'USER_PERMISSION_DENIED' ) );
+		$this->assertFalse( $this->ads->check_access( self::TEST_EMAIL ) );
+	}
+
+	public function test_check_access_on_other_permission_error_is_unknown() {
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ADS_ID );
+		$this->generate_ads_query_mock_exception( $this->create_authorization_error( 'CUSTOMER_NOT_ENABLED' ) );
+		$this->assertNull( $this->ads->check_access( self::TEST_EMAIL ) );
+	}
+
+	public function test_check_access_on_permission_error_without_error_code_is_unknown() {
+		$errors = [
+			'errors' => [
+				[ 'message' => 'Authorization error.' ],
+			],
+		];
+
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ADS_ID );
+		$this->generate_ads_query_mock_exception(
+			new ApiException( 'denied', 7, 'PERMISSION_DENIED', [ 'metadata' => [ $errors ] ] )
+		);
+		$this->assertNull( $this->ads->check_access( self::TEST_EMAIL ) );
+	}
+
+	public function test_check_access_on_permission_error_without_details_is_unknown() {
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ADS_ID );
+		$this->generate_ads_query_mock_exception( new ApiException( 'denied', 7, 'PERMISSION_DENIED' ) );
+		$this->assertNull( $this->ads->check_access( self::TEST_EMAIL ) );
+	}
+
+	public function test_check_access_on_other_error_is_unknown() {
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ADS_ID );
+		$this->generate_ads_query_mock_exception( new ApiException( 'unavailable', 14, 'UNAVAILABLE' ) );
+		$this->assertNull( $this->ads->check_access( self::TEST_EMAIL ) );
 	}
 
 	public function test_get_default_currency() {
@@ -383,5 +459,27 @@ class AdsTest extends UnitTest {
 		$this->assertTrue(
 			$this->ads->update_ocid_from_billing_url( self::TEST_BILLING_URL . '?ocid=12345' )
 		);
+	}
+
+	/**
+	 * Create the PERMISSION_DENIED exception Google Ads returns for an authorization error.
+	 *
+	 * @param string $error_code The AuthorizationError code, for example USER_PERMISSION_DENIED.
+	 *
+	 * @return ApiException
+	 */
+	private function create_authorization_error( string $error_code ): ApiException {
+		$errors = [
+			'errors' => [
+				[
+					'errorCode' => [
+						'authorizationError' => $error_code,
+					],
+					'message'   => 'Authorization error.',
+				],
+			],
+		];
+
+		return new ApiException( 'denied', 7, 'PERMISSION_DENIED', [ 'metadata' => [ $errors ] ] );
 	}
 }

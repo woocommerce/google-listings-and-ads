@@ -16,7 +16,12 @@ import { getSetting } from '@woocommerce/settings';
 /**
  * Internal dependencies
  */
-import { productsFilter, advancedFilters } from './filterConfig';
+import {
+	productsFilter,
+	advancedFilters,
+	getFiltersQuery,
+} from './filterConfig';
+import { isSingleProductId } from './asyncRequests';
 import { recordGlaEvent } from '~/utils/tracks';
 
 const currency = getSetting( 'currency' );
@@ -84,14 +89,14 @@ const ProductsReportFilters = ( props ) => {
 	 */
 	const isVariable = useSelect(
 		( select ) => {
+			// Only a single numeric ID: the variations filter this enables passes the raw
+			// `products` value to WooCommerce's variations autocompleter as a REST path segment.
 			const isSingleProductView =
-				! query.search &&
-				query.products &&
-				query.products.split( ',' ).length === 1;
+				! query.search && isSingleProductId( query.products );
 			if ( ! isSingleProductView ) {
 				return false;
 			}
-			const productId = parseInt( query.products, 10 );
+			const productId = Number( query.products );
 			const includeArgs = { include: productId };
 
 			const { getItems } = select( ITEMS_STORE_NAME );
@@ -106,11 +111,10 @@ const ProductsReportFilters = ( props ) => {
 		[ query.search, query.products ]
 	);
 
-	const updatedQuery = {
-		...query,
-		'is-variable': isVariable,
+	const updatedQuery = getFiltersQuery( query, {
+		isVariable,
 		hasPaidSource,
-	};
+	} );
 
 	return (
 		<ReportFilters

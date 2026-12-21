@@ -17,7 +17,7 @@ import AppDateRangeFilterPicker from './app-date-range-filter-picker';
 import SummarySection from './summary-section';
 import CampaignCreationSuccessGuide from './campaign-creation-success-guide';
 import AllProgramsTableCard from './all-programs-table-card';
-import { glaData, GUIDE_NAMES } from '~/constants';
+import { GUIDE_NAMES } from '~/constants';
 import { subpaths, getCreateCampaignUrl } from '~/utils/urls';
 import isWCTracksEnabled from '~/utils/isWCTracksEnabled';
 import EditPaidAdsCampaign from '~/pages/edit-paid-ads-campaign';
@@ -26,12 +26,15 @@ import { CTA_CREATE_ANOTHER_CAMPAIGN, CTA_CONFIRM } from './constants';
 import { recordGlaEvent } from '~/utils/tracks';
 import PMaxImproveAssetsBanner from '~/components/pmax-improve-assets-banner';
 import UnclaimedIncentiveNotice from '~/components/unclaimed-incentive-notice';
+import UnsupportedCountriesNotices from '~/components/unsupported-countries-notices';
 import ExperienceRatingBanner from '~/components/experience-rating-banner';
 import RaiseBudgetRecommendationBanner from '~/components/raise-budget-recommendation-banner';
 import YouTubeShoppingTour from '~/components/tours/youtube-shopping-tour';
 import SubmissionSuccessGuide from '~/pages/product-feed/submission-success-guide';
 import EuPoliticalDeclaration from '~/components/eu-political-declaration';
 import useGoogleMCAccount from '~/hooks/useGoogleMCAccount';
+import useIncentiveAppliedNoticeEffect from '~/hooks/useIncentiveAppliedNoticeEffect';
+import useReportsAvailability from '~/hooks/useReportsAvailability';
 import EuPoliticalDeclarationProvider from '~/components/eu-political-declaration/eu-political-declaration-provider';
 import './index.scss';
 
@@ -41,6 +44,8 @@ import './index.scss';
 const Dashboard = () => {
 	const [ isCESPromptOpen, setCESPromptOpen ] = useState( false );
 	const { hasGoogleMCConnection } = useGoogleMCAccount();
+	const { canViewReports } = useReportsAvailability();
+	useIncentiveAppliedNoticeEffect();
 
 	const handleCampaignCreationSuccessGuideClose = useCallback(
 		( e, specifiedAction ) => {
@@ -82,7 +87,6 @@ const Dashboard = () => {
 	}
 
 	const trackEventReportId = 'dashboard';
-	const { enableReports } = glaData;
 
 	const ReportsLink = () => {
 		return (
@@ -104,6 +108,7 @@ const Dashboard = () => {
 		<>
 			<div className="gla-dashboard">
 				<UnclaimedIncentiveNotice />
+				<UnsupportedCountriesNotices />
 				<PMaxImproveAssetsBanner />
 				<ExperienceRatingBanner />
 				<DifferentCurrencyNotice context="dashboard" />
@@ -114,9 +119,7 @@ const Dashboard = () => {
 					<AppDateRangeFilterPicker
 						trackEventReportId={ trackEventReportId }
 					/>
-					{ enableReports && hasGoogleMCConnection && (
-						<ReportsLink />
-					) }
+					{ canViewReports && <ReportsLink /> }
 				</div>
 				<div className="gla-dashboard__performance">
 					<SummarySection />

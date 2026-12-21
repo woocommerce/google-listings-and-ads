@@ -22,6 +22,11 @@ class ServiceBasedMerchantStateTest extends ContainerAwareUnitTest {
 	/** @var ServiceBasedMerchantState $service_based_merchant_state */
 	protected $service_based_merchant_state;
 
+	/**
+	 * Mirrors ServiceBasedMerchantState::BATCH_SIZE, which is private.
+	 */
+	private const BATCH_SIZE = 100;
+
 	public function setUp(): void {
 		parent::setUp();
 
@@ -217,30 +222,169 @@ class ServiceBasedMerchantStateTest extends ContainerAwareUnitTest {
 	}
 
 	public function test_has_physical_products_handles_batch_processing() {
-		$products = [];
-
-		// Create 150 virtual products (exceeds BATCH_SIZE of 100)
-		for ( $i = 0; $i < 150; $i++ ) {
-			$virtual_product = WC_Helper_Product::create_simple_product();
-			$virtual_product->set_virtual( true );
-			$virtual_product->save();
-			$products[] = $virtual_product;
-		}
-
-		// Create 1 physical product at the end
+		// The only physical product is the oldest one, so the scan reaches it in the second batch.
 		$physical_product = WC_Helper_Product::create_simple_product();
 		$physical_product->set_virtual( false );
+		$physical_product->set_date_created( '2020-01-01 00:00:00' );
 		$physical_product->save();
-		$products[] = $physical_product;
+
+		// Fill the first batch with virtual products.
+		$this->create_products( self::BATCH_SIZE, true );
+
+		$offsets        = [];
+		$record_offsets = function ( $args ) use ( &$offsets ) {
+			$offsets[] = (int) ( $args['offset'] ?? 0 );
+
+			return $args;
+		};
+
+		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $record_offsets );
 
 		$result = $this->service_based_merchant_state->has_physical_products();
 
-		// Should process multiple batches and find the physical product
-		$this->assertTrue( $result );
+		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $record_offsets );
 
-		// Cleanup
-		foreach ( $products as $product ) {
-			$product->delete( true );
+		// The first batch holds no physical product, so the scan must ask for the next one.
+		$this->assertSame( [ 0, self::BATCH_SIZE ], $offsets );
+		$this->assertTrue( $result );
+	}
+
+	public function test_has_physical_products_returns_false_when_the_catalog_fills_whole_batches_exactly() {
+		$this->create_products( self::BATCH_SIZE, true );
+
+		$offsets        = [];
+		$record_offsets = function ( $args ) use ( &$offsets ) {
+			$offsets[] = (int) ( $args['offset'] ?? 0 );
+
+			return $args;
+		};
+
+		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $record_offsets );
+
+		$result = $this->service_based_merchant_state->has_physical_products();
+
+		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $record_offsets );
+
+		// A full batch means another query, which comes back empty and ends a complete scan.
+		$this->assertSame( [ 0, self::BATCH_SIZE ], $offsets );
+		$this->assertFalse( $result );
+	}
+
+	public function test_has_physical_products_stops_when_the_query_keeps_returning_the_same_batch() {
+		// More products than a single batch, none of them reporting that they need shipping.
+		$this->create_products( self::BATCH_SIZE + 1 );
+
+		$queries       = 0;
+		$ignore_offset = function ( $args ) use ( &$queries ) {
+			$this->fail_on_endless_scan( ++$queries );
+			$args['offset'] = 0;
+
+			return $args;
+		};
+
+		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $ignore_offset );
+		add_filter( 'woocommerce_product_needs_shipping', '__return_false' );
+
+		$result = $this->service_based_merchant_state->has_physical_products();
+
+		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $ignore_offset );
+		remove_filter( 'woocommerce_product_needs_shipping', '__return_false' );
+
+		// The second batch repeats the first one, so the loop must end instead of running forever.
+		$this->assertSame( 2, $queries );
+
+		// The scan could not complete, so the store must not be classified as service-based.
+		$this->assertTrue( $result );
+	}
+
+	public function test_has_physical_products_stops_when_the_query_cycles_between_batches() {
+		// Enough products for two full batches, none of them reporting that they need shipping.
+		$this->create_products( 2 * self::BATCH_SIZE + 1 );
+
+		$queries          = 0;
+		$alternate_offset = function ( $args ) use ( &$queries ) {
+			// Batches cycle A, B, A, B... so no batch ever equals the one right before it.
+			$args['offset'] = ( 0 === $queries % 2 ) ? 0 : self::BATCH_SIZE;
+			$this->fail_on_endless_scan( ++$queries );
+
+			return $args;
+		};
+
+		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $alternate_offset );
+		add_filter( 'woocommerce_product_needs_shipping', '__return_false' );
+
+		$result = $this->service_based_merchant_state->has_physical_products();
+
+		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $alternate_offset );
+		remove_filter( 'woocommerce_product_needs_shipping', '__return_false' );
+
+		// The third batch brings no product that was not seen already, so the loop must end there.
+		$this->assertSame( 3, $queries );
+
+		// The scan could not complete, so the store must not be classified as service-based.
+		$this->assertTrue( $result );
+	}
+
+	public function test_has_physical_products_returns_true_when_the_scan_cannot_reach_the_physical_product() {
+		// The only physical product is the oldest one, so it is the last one a full scan would reach.
+		$physical_product = WC_Helper_Product::create_simple_product();
+		$physical_product->set_virtual( false );
+		$physical_product->set_date_created( '2020-01-01 00:00:00' );
+		$physical_product->save();
+
+		// More virtual products than a single batch.
+		$this->create_products( self::BATCH_SIZE + 1, true );
+
+		$queries       = 0;
+		$ignore_offset = function ( $args ) use ( &$queries ) {
+			$this->fail_on_endless_scan( ++$queries );
+			$args['offset'] = 0;
+
+			return $args;
+		};
+
+		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $ignore_offset );
+
+		$result = $this->service_based_merchant_state->has_physical_products();
+
+		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $ignore_offset );
+
+		// The physical product is never reached, but an incomplete scan must not report a store without physical products.
+		$this->assertTrue( $result );
+	}
+
+	/**
+	 * Fails the test when a scan whose pagination is overridden keeps querying, so that a scan
+	 * that never ends shows up as a failed test and not as a job that runs out of time.
+	 *
+	 * @param int $queries Number of queries the scan has made so far.
+	 */
+	private function fail_on_endless_scan( int $queries ): void {
+		if ( $queries > 10 ) {
+			$this->fail( 'The scan did not stop after 10 queries.' );
+		}
+	}
+
+	/**
+	 * Creates published simple products straight from posts.
+	 *
+	 * The scan only reads each product's ID and whether it needs shipping, so the tests that
+	 * have to fill whole batches skip WC_Helper_Product, which saves every product twice and
+	 * takes most of the time of this test class. The products are removed with the rest of the
+	 * test's database changes when the test ends.
+	 *
+	 * @param int  $count   Number of products to create.
+	 * @param bool $virtual Whether the products are virtual.
+	 */
+	private function create_products( int $count, bool $virtual = false ): void {
+		$product_ids = self::factory()->post->create_many( $count, [ 'post_type' => 'product' ] );
+
+		foreach ( $product_ids as $product_id ) {
+			wp_set_object_terms( $product_id, 'simple', 'product_type' );
+
+			if ( $virtual ) {
+				update_post_meta( $product_id, '_virtual', 'yes' );
+			}
 		}
 	}
 }

@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\Googl
 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\BaseController;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\InteractiveSessionTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\ReferrerParamsTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TransportMethods;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\RESTServer;
@@ -20,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
  */
 class AccountController extends BaseController {
 
+	use InteractiveSessionTrait;
 	use ReferrerParamsTrait;
 
 	/**
@@ -59,9 +61,9 @@ class AccountController extends BaseController {
 			'google/connect',
 			[
 				[
-					'methods'             => TransportMethods::READABLE,
+					'methods'             => TransportMethods::CREATABLE,
 					'callback'            => $this->get_connect_callback(),
-					'permission_callback' => $this->get_permission_callback(),
+					'permission_callback' => $this->get_interactive_permission_callback(),
 					'args'                => $this->get_connect_params(),
 				],
 				[

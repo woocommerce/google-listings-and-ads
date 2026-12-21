@@ -40,8 +40,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       wp-versions: ${{ steps.wp.outputs.versions }}
-      wc-versions: ${{ steps.wc.outputs.versions }}
-      latest-wc-version: ${{ fromJson(steps.wc.outputs.versions)[0] }}
+      wc-versions: ${{ steps.wc-filtered.outputs.versions }}
+      latest-wc-version: ${{ fromJson(steps.wc-filtered.outputs.versions)[0] }}
+      lowest-wc-version: ${{ steps.wc-filtered.outputs.lowest }}
     steps:
       - name: Get Release versions from WordPress
         id: wp
@@ -54,6 +55,34 @@ jobs:
         with:
           source: github
           slug: woocommerce/woocommerce
+      - name: Checkout main plugin file
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: google-listings-and-ads.php
+          sparse-checkout-cone-mode: false
+      - name: Drop WooCommerce versions below the plugin's declared minimum
+        id: wc-filtered
+        env:
+          WC_VERSIONS: ${{ steps.wc.outputs.versions }}
+        run: |
+          min=$(sed -nE 's/^[[:space:]]*\*[[:space:]]*WC requires at least:[[:space:]]*([^[:space:]]+).*/\1/p' google-listings-and-ads.php | head -n 1)
+          if ! [[ "$min" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error file=google-listings-and-ads.php::Could not read a valid 'WC requires at least' version from the plugin header (got '${min}')."
+            exit 1
+          fi
+
+          version_gte() { [ "$(printf '%s\n' "$2" "$1" | sort -V | head -n 1)" = "$2" ]; }
+          versions=$(jq -r '.[]' <<< "$WC_VERSIONS" | while read -r v; do
+            if version_gte "$v" "$min"; then echo "$v"; fi
+          done | jq -Rnc '[inputs]')
+          if [ "$versions" = "[]" ]; then
+            echo "::error::No WooCommerce release in ${WC_VERSIONS} meets the plugin minimum ${min}."
+            exit 1
+          fi
+
+          echo "WooCommerce minimum ${min}: testing ${versions}"
+          echo "versions=${versions}" >> "$GITHUB_OUTPUT"
+          echo "lowest=$(jq -r '.[]' <<< "$versions" | sort -V | head -n 1)" >> "$GITHUB_OUTPUT"
 
   UnitTests:
     if: github.event_name != 'workflow_dispatch'
@@ -79,11 +108,11 @@ jobs:
             wc-versions: latest
           - php: 7.4
             wp-version: ${{ fromJson(needs.GetMatrix.outputs.wp-versions)[2] }} # L-2 WP Version support
-            wc-versions: ${{ fromJson(needs.GetMatrix.outputs.wc-versions)[2] }} # L-2 WC Version support
+            wc-versions: ${{ needs.GetMatrix.outputs.lowest-wc-version }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - if: matrix.wc-versions == needs.GetMatrix.outputs.latest-wc-version && matrix.php == 8.2
         name: Set condition to generate coverage report (only on latest versions)
@@ -93,7 +122,7 @@ jobs:
         uses: woocommerce/grow/prepare-php@b9c1e59aae9fdbe668b068ebd59c1545a88ea9fa # actions-v3.0.5
         with:
           php-version: "${{ matrix.php }}"
-          coverage: "${{ env.generate_coverage == 'true' && 'xdebug' || 'none' }}"
+          coverage: "${{ env.generate_coverage == 'true' && 'pcov' || 'none' }}"
 
       - name: Start MySQL
         run: |
@@ -102,6 +131,9 @@ jobs:
 
       - name: Install svn (used for installing WP versions)
         run: sudo apt-get -y install subversion
+
+      - name: Install comma decimal locale (used by locale-sensitive tests)
+        run: sudo locale-gen de_DE.UTF-8
 
       - name: Install WP tests
         run: ./bin/install-wp-tests.sh wordpress_test root root localhost ${{ matrix.wp-version }} ${{ matrix.wc-versions }}
@@ -112,11 +144,13 @@ jobs:
 
       - if: env.generate_coverage == 'true'
         name: Run PHP unit tests (with code coverage)
-        run: XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-clover=tests/php-coverage/report.xml
+        # PCOV only records files under pcov.directory, and without it would pick `src` alone,
+        # leaving `views` and the main plugin file out of the report.
+        run: php -d pcov.directory="$PWD" -d pcov.exclude='~/(vendor|tests)/~' vendor/bin/phpunit --coverage-clover=tests/php-coverage/report.xml
 
       - if: env.generate_coverage == 'true'
         name: Upload PHP unit coverage report
-        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4.6.0
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: tests/php-coverage/report.xml
@@ -134,7 +168,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Prepare PHP
         uses: woocommerce/grow/prepare-php@b9c1e59aae9fdbe668b068ebd59c1545a88ea9fa # actions-v3.0.5
@@ -148,6 +182,9 @@ jobs:
 
       - name: Install svn (used for installing WP versions)
         run: sudo apt-get -y install subversion
+
+      - name: Install comma decimal locale (used by locale-sensitive tests)
+        run: sudo locale-gen de_DE.UTF-8
 
       - name: Install WP tests
         env:

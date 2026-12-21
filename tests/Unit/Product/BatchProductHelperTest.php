@@ -28,10 +28,11 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\ContainerAwareUn
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductMetaTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\ChannelVisibility;
+use Automattic\WooCommerce\GoogleListingsAndAds\Value\SyncStatus;
 use PHPUnit\Framework\MockObject\MockObject;
-use Symfony\Component\Validator\ConstraintViolation;
-use Symfony\Component\Validator\ConstraintViolationList;
-use Symfony\Component\Validator\Validator\ValidatorInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\ConstraintViolation;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\ConstraintViolationList;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\Validator\ValidatorInterface;
 use WC_Helper_Product;
 use WC_Product;
 use WC_Product_Variable;
@@ -85,6 +86,21 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 	 * @var array<string, float|null>
 	 */
 	protected $wpml_converted_prices = [];
+
+	/**
+	 * Languages the WPML stub was asked to build a product's entries in, in call order.
+	 *
+	 * @var string[]
+	 */
+	protected $languages_built_in = [];
+
+	/**
+	 * Languages the WPML stand-in of simulate_wpml_request_language() is switched to, the
+	 * current one last.
+	 *
+	 * @var string[]
+	 */
+	protected $wpml_language_stack = [];
 
 	public function test_filter_synced_products_all_synced() {
 		$synced_product = WC_Helper_Product::create_simple_product();
@@ -374,7 +390,7 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		$this->batch_product_helper->generate_mapi_update_entries( $products );
 	}
 
-	public function test_generate_mapi_update_entries_skips_product_on_other_exception() {
+	public function test_generate_mapi_update_entries_skips_entry_on_rejected_data_source() {
 		$products = $this->create_and_return_supported_test_products();
 
 		$this->market_service->method( 'get_primary_market' )->willReturn(
@@ -389,10 +405,14 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		$this->validator->method( 'validate' )->willReturn( [] );
 		$this->rules_query->method( 'get_results' )->willReturn( [] );
 
-		// A per-product failure (not account-wide) is still swallowed and the product skipped.
+		// A rejected data source (not account-wide) skips the entry instead of failing the batch.
 		$this->data_sources->method( 'ensure_data_source_for' )->willThrowException( new MerchantApiException( 400, [], __METHOD__ ) );
 
 		$this->assertSame( [], $this->batch_product_helper->generate_mapi_update_entries( $products ) );
+
+		foreach ( $products as $product ) {
+			$this->assertNotEmpty( $this->product_meta->get_errors( $this->wc->get_product( $product->get_id() ) ) );
+		}
 	}
 
 	public function test_generate_mapi_update_entries_primary_plus_secondary_two_entries_per_product() {
@@ -639,6 +659,174 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		$this->assertSame( '92000000', $attributes['price']['amountMicros'] );
 	}
 
+	public function test_generate_mapi_update_entries_secondary_market_exchange_rate_passes_validation() {
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			[
+				'price'         => 55.61,
+				'regular_price' => 55.61,
+			]
+		);
+
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( false );
+
+		// WPML cannot convert into CZK, so only the market's exchange rate can price the entry.
+		$this->wpml_converted_prices['CZK'] = null;
+
+		$this->set_up_market_service_stubs(
+			[ 'US', 'CZ' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [ 'en' ],
+				],
+				'cz'      => [
+					'country'       => 'CZ',
+					'feed_label'    => 'CZ',
+					'language'      => [],
+					'currency'      => [ 'CZK' ],
+					'exchange_rate' => 5.6354,
+				],
+			]
+		);
+
+		// Fail validation exactly as the price NotNull constraint does when the adapter has no price.
+		$validated_cz = [];
+		$this->validator->expects( $this->any() )->method( 'validate' )->willReturnCallback(
+			function ( WCProductAdapter $adapter ) use ( &$validated_cz ) {
+				if ( 0 === strpos( (string) $adapter->getFeedLabel(), 'CZ' ) ) {
+					$validated_cz[] = $adapter->getPrice();
+				}
+
+				if ( null !== $adapter->getPrice() ) {
+					return new ConstraintViolationList();
+				}
+
+				return new ConstraintViolationList(
+					[ new ConstraintViolation( 'This value should not be null.', null, [], $adapter, 'price', null ) ]
+				);
+			}
+		);
+		$this->rules_query->expects( $this->any() )->method( 'get_results' )->willReturn( [] );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+
+		// The CZ entry was validated with the rate-converted price (55.61 x 5.6354) and was emitted.
+		$this->assertCount( 1, $validated_cz );
+		$this->assertSame( 'CZK', $validated_cz[0]->getCurrency() );
+		$this->assertEqualsWithDelta( 313.38, $validated_cz[0]->getValue(), 0.01 );
+
+		$secondary = array_values(
+			array_filter(
+				$results,
+				static function ( array $entry ): bool {
+					return 'CZ' === $entry['country'];
+				}
+			)
+		);
+		$this->assertCount( 1, $secondary );
+		$this->assertSame( 'CZK', $secondary[0]['input']->get_attributes()['price']['currencyCode'] );
+		$this->assertEmpty( $this->product_helper->get_validation_errors( $product ) );
+	}
+
+	public function test_generate_mapi_update_entries_secondary_market_exchange_rate_ignored_with_several_non_store_currencies() {
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			[
+				'price'         => 55.61,
+				'regular_price' => 55.61,
+			]
+		);
+
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( false );
+
+		// WPML converts into neither currency, and the single rate cannot describe both.
+		$this->wpml_converted_prices['CZK'] = null;
+		$this->wpml_converted_prices['EUR'] = null;
+
+		$this->set_up_market_service_stubs(
+			[ 'US', 'CZ' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [ 'en' ],
+				],
+				'cz'      => [
+					'country'       => 'CZ',
+					'feed_label'    => 'CZ',
+					'language'      => [],
+					'currency'      => [ 'CZK', 'EUR' ],
+					'exchange_rate' => 5.6354,
+				],
+			]
+		);
+
+		$this->validator->expects( $this->any() )->method( 'validate' )->willReturn( [] );
+		$this->rules_query->expects( $this->any() )->method( 'get_results' )->willReturn( [] );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+
+		// Neither currency gets an entry priced with a rate meant for only one of them.
+		$this->assertSame( [ 'US' ], array_values( array_unique( array_column( $results, 'country' ) ) ) );
+	}
+
+	public function test_generate_mapi_update_entries_several_non_store_currencies_keep_wpml_converted_entries() {
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			[
+				'price'         => 55.61,
+				'regular_price' => 55.61,
+			]
+		);
+
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( false );
+
+		// WPML converts CZK but not EUR: ignoring the rate must only drop the EUR entry.
+		$this->wpml_converted_prices['CZK'] = 313.0;
+		$this->wpml_converted_prices['EUR'] = null;
+
+		$this->set_up_market_service_stubs(
+			[ 'US', 'CZ' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [ 'en' ],
+				],
+				'cz'      => [
+					'country'       => 'CZ',
+					'feed_label'    => 'CZ',
+					'language'      => [],
+					'currency'      => [ 'CZK', 'EUR' ],
+					'exchange_rate' => 5.6354,
+				],
+			]
+		);
+
+		$this->validator->expects( $this->any() )->method( 'validate' )->willReturn( [] );
+		$this->rules_query->expects( $this->any() )->method( 'get_results' )->willReturn( [] );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+
+		$secondary_currencies = array_map(
+			static function ( array $entry ): string {
+				return $entry['input']->get_attributes()['price']['currencyCode'];
+			},
+			array_values(
+				array_filter(
+					$results,
+					static function ( array $entry ): bool {
+						return 'CZ' === $entry['country'];
+					}
+				)
+			)
+		);
+
+		$this->assertSame( [ 'CZK' ], $secondary_currencies );
+	}
+
 	public function test_generate_mapi_update_entries_wpml_match_alternate_language_in_set() {
 		$product = WC_Helper_Product::create_simple_product();
 
@@ -852,6 +1040,283 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		$this->assertSame( $matching_id, $entry['product']->get_id() );
 	}
 
+	/**
+	 * A sync runs in whatever language WPML resolved for the request. WPML then answers a
+	 * permalink or term lookup for a product in another language with that language's
+	 * translation, so a French product synced from a German request used to get the German
+	 * product's link and category.
+	 *
+	 * @dataProvider provide_wpml_versions
+	 *
+	 * @param string $wpml_version WPML version: 5.0+ nests language switches, 4.x keeps a single slot.
+	 */
+	public function test_generate_mapi_update_entries_builds_link_and_categories_in_the_product_language( string $wpml_version ) {
+		$store = $this->set_up_german_request_with_translated_products( $wpml_version );
+		$links = $store['links'];
+
+		$this->rules_query->method( 'get_results' )->willReturn( [] );
+
+		// The entry is validated through a second adapter, built before the one that is sent.
+		$validated_links = [];
+		$this->validator->method( 'validate' )->willReturnCallback(
+			static function ( WCProductAdapter $adapter ) use ( &$validated_links ) {
+				$validated_links[ $adapter->getContentLanguage() ] = $adapter->getLink();
+
+				return [];
+			}
+		);
+
+		$results = $store['helper']->generate_mapi_update_entries( $store['products'] );
+
+		$this->assertCount( 2, $results );
+
+		$attributes = [];
+		foreach ( $results as $entry ) {
+			$attributes[ $entry['input']->get_content_language() ] = $entry['input']->get_attributes();
+		}
+
+		$this->assertSame( $links['fr'], $attributes['fr']['link'], 'The French product must link to its own page, not to its German translation.' );
+		$this->assertSame( [ 'Fromage' ], $attributes['fr']['productTypes'], 'The French product must carry its own category name.' );
+		$this->assertSame( $links['de'], $attributes['de']['link'] );
+		$this->assertSame( [ 'Käse' ], $attributes['de']['productTypes'] );
+		$this->assertSame( $links, $validated_links, 'The adapter used for validation must be built in the product language too.' );
+
+		// The request is back in its own language, with no language switch left open.
+		$this->assertSame( [ 'de' ], $this->wpml_language_stack );
+	}
+
+	/**
+	 * A mapping rule stores category IDs. While WPML swapped a product's categories for the
+	 * translations in the request's language, a rule on the German category matched the
+	 * French product too. It must still match now that the product keeps its own categories.
+	 */
+	public function test_generate_mapi_update_entries_applies_a_category_rule_to_products_in_a_translation_of_that_category() {
+		$store = $this->set_up_german_request_with_translated_products( '4.9.5' );
+
+		$this->rules_query->method( 'get_results' )->willReturn(
+			[
+				[
+					'attribute'               => 'brand',
+					'source'                  => 'Rule brand',
+					'category_condition_type' => 'ONLY',
+					'categories'              => (string) $store['categories']['de'],
+				],
+				[
+					'attribute'               => 'color',
+					'source'                  => 'Rule color',
+					'category_condition_type' => 'EXCEPT',
+					'categories'              => (string) $store['categories']['de'],
+				],
+			]
+		);
+
+		$validated = [];
+		$this->validator->method( 'validate' )->willReturnCallback(
+			static function ( WCProductAdapter $adapter ) use ( &$validated ) {
+				$validated[ $adapter->getContentLanguage() ] = [
+					'brand' => $adapter->getBrand(),
+					'color' => $adapter->getColor(),
+				];
+
+				return [];
+			}
+		);
+
+		$results = $store['helper']->generate_mapi_update_entries( $store['products'] );
+
+		$this->assertCount( 2, $results );
+
+		foreach ( $results as $entry ) {
+			$language   = $entry['input']->get_content_language();
+			$attributes = $entry['input']->get_attributes();
+
+			$this->assertSame( 'Rule brand', $attributes['brand'] ?? null, "The rule on the German category must apply to the product in '{$language}'." );
+			$this->assertArrayNotHasKey( 'color', $attributes, "The rule for every category except the German one must not apply to the product in '{$language}'." );
+			$this->assertSame(
+				[
+					'brand' => 'Rule brand',
+					'color' => null,
+				],
+				$validated[ $language ],
+				"The adapter used for validation must match rules the same way for the product in '{$language}'."
+			);
+		}
+	}
+
+	/**
+	 * Sets up a WPML store whose request runs in German, with a French and a German product
+	 * that are translations of each other, each in its own translation of one category.
+	 *
+	 * @param string $wpml_version WPML version: 5.0+ nests language switches, 4.x keeps a single slot.
+	 *
+	 * @return array{helper: BatchProductHelper, products: WC_Product[], links: array<string, string>, categories: array<string, int>}
+	 */
+	private function set_up_german_request_with_translated_products( string $wpml_version ): array {
+		$french_category = wp_insert_term( 'Fromage', 'product_cat' )['term_id'];
+		$german_category = wp_insert_term( 'Käse', 'product_cat' )['term_id'];
+		$french_product  = WC_Helper_Product::create_simple_product();
+		$german_product  = WC_Helper_Product::create_simple_product();
+
+		wp_set_object_terms( $french_product->get_id(), [ $french_category ], 'product_cat' );
+		wp_set_object_terms( $german_product->get_id(), [ $german_category ], 'product_cat' );
+
+		$languages = [
+			$french_product->get_id() => 'fr',
+			$german_product->get_id() => 'de',
+		];
+		$links     = [
+			'fr' => get_permalink( $french_product->get_id() ),
+			'de' => get_permalink( $german_product->get_id() ),
+		];
+		$this->assertNotSame( $links['fr'], $links['de'] );
+
+		$this->simulate_wpml_request_language(
+			'de',
+			version_compare( $wpml_version, '5.0.0', '>=' ),
+			[
+				'fr' => $french_product->get_id(),
+				'de' => $german_product->get_id(),
+			],
+			[
+				'fr' => $french_category,
+				'de' => $german_category,
+			]
+		);
+
+		$wpml = $this->createPartialMock( WPML::class, [ 'is_active', 'get_wpml_version', 'get_post_language', 'get_active_language_codes' ] );
+		$wpml->method( 'is_active' )->willReturn( true );
+		$wpml->method( 'get_wpml_version' )->willReturn( $wpml_version );
+		$wpml->method( 'get_active_language_codes' )->willReturn( [ 'en', 'fr', 'de' ] );
+		$wpml->method( 'get_post_language' )->willReturnCallback(
+			static function ( int $post_id ) use ( $languages ) {
+				return $languages[ $post_id ] ?? '';
+			}
+		);
+
+		$helper = new BatchProductHelper(
+			$this->product_meta,
+			$this->product_helper,
+			$this->validator,
+			$this->product_factory,
+			$this->rules_query,
+			$this->market_service,
+			$wpml,
+			$this->container->get( AttributeManager::class ),
+			$this->data_sources
+		);
+
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( true );
+		$this->set_up_market_service_stubs(
+			[ 'US' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [],
+				],
+			]
+		);
+
+		return [
+			'helper'     => $helper,
+			'products'   => [ $french_product, $german_product ],
+			'links'      => $links,
+			'categories' => [
+				'fr' => $french_category,
+				'de' => $german_category,
+			],
+		];
+	}
+
+	public function provide_wpml_versions(): array {
+		return [
+			'WPML 4.x' => [ '4.9.5' ],
+			'WPML 5.x' => [ '5.2.0' ],
+		];
+	}
+
+	public function test_generate_mapi_update_entries_builds_each_variation_in_its_own_language() {
+		$variable   = WC_Helper_Product::create_variation_product();
+		$variations = $variable->get_available_variations( 'objects' );
+		$french_id  = $variations[0]->get_id();
+
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( true );
+		$this->wpml->method( 'get_post_language' )
+			->willReturnCallback(
+				static function ( int $post_id ) use ( $french_id ) {
+					return $post_id === $french_id ? 'fr' : 'de';
+				}
+			);
+
+		$this->set_up_market_service_stubs(
+			[ 'US' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [],
+				],
+			]
+		);
+
+		$this->validator->method( 'validate' )->willReturn( [] );
+		$this->rules_query->method( 'get_results' )->willReturn( [] );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $variable ] );
+
+		$this->assertCount( count( $variations ), $results );
+
+		// Each variation is built twice (the adapter that is validated, then the input that
+		// is sent), both times in its own language. The variable product itself is not built.
+		$this->assertSame(
+			array_merge( [ 'fr', 'fr' ], array_fill( 0, 2 * ( count( $variations ) - 1 ), 'de' ) ),
+			$this->languages_built_in
+		);
+	}
+
+	public function test_generate_mapi_update_entries_builds_the_entries_of_every_market_and_currency_in_the_product_language() {
+		$product        = WC_Helper_Product::create_simple_product();
+		$other_currency = 'EUR' === get_woocommerce_currency() ? 'USD' : 'EUR';
+
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( true );
+		$this->wpml->method( 'get_post_language' )->willReturn( 'fr' );
+
+		$this->set_up_market_service_stubs(
+			[ 'US', 'FR' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [ 'fr' ],
+					'currency'   => [ get_woocommerce_currency(), $other_currency ],
+				],
+				'fr'      => [
+					'country'    => 'FR',
+					'feed_label' => 'FR',
+					'language'   => [ 'fr' ],
+					'currency'   => [ $other_currency ],
+				],
+			]
+		);
+
+		$this->validator->method( 'validate' )->willReturn( [] );
+		$this->rules_query->method( 'get_results' )->willReturn( [] );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+
+		$feed_labels = array_map(
+			static function ( array $entry ): string {
+				return $entry['input']->get_feed_label();
+			},
+			$results
+		);
+
+		$this->assertSame( [ 'US', 'US-FR-' . $other_currency, 'FR-FR-' . $other_currency ], $feed_labels );
+
+		// Every entry is built twice: the adapter that is validated, then the input that is sent.
+		$this->assertSame( array_fill( 0, 2 * count( $results ), 'fr' ), $this->languages_built_in );
+	}
+
 	public function test_generate_mapi_update_entries_skips_invalid_product() {
 		$products = $this->create_and_return_supported_test_products();
 
@@ -1014,6 +1479,48 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		// instance via ProductHelper::get_wc_product().
 		$refreshed = $this->wc->get_product( $product->get_id() );
 		$this->assertNotEmpty( $this->product_meta->get_errors( $refreshed ) );
+	}
+
+	public function test_generate_mapi_update_entries_skips_only_the_secondary_with_a_rejected_data_source() {
+		$product         = WC_Helper_Product::create_simple_product();
+		$secondary_label = $this->set_up_primary_and_secondary_markets();
+		$this->reject_data_source_for( $secondary_label, 400 );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+
+		$this->assertCount( 1, $results );
+		$this->assertSame( 'US', $results[0]['input']->get_feed_label() );
+		$this->assertSame(
+			[ 'invalid' => "{$secondary_label}: Data source rejected" ],
+			$this->product_meta->get_errors( $this->wc->get_product( $product->get_id() ) )
+		);
+	}
+
+	public function test_generate_mapi_update_entries_skips_only_the_primary_with_a_rejected_data_source() {
+		$product         = WC_Helper_Product::create_simple_product();
+		$secondary_label = $this->set_up_primary_and_secondary_markets();
+		$this->reject_data_source_for( 'US', 400 );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+
+		$this->assertCount( 1, $results );
+		$this->assertSame( $secondary_label, $results[0]['input']->get_feed_label() );
+		$this->assertSame(
+			[ 'invalid' => 'US: Data source rejected' ],
+			$this->product_meta->get_errors( $this->wc->get_product( $product->get_id() ) )
+		);
+	}
+
+	public function test_generate_mapi_update_entries_skips_whole_product_on_rate_limited_data_source() {
+		$product         = WC_Helper_Product::create_simple_product();
+		$secondary_label = $this->set_up_primary_and_secondary_markets();
+		$this->reject_data_source_for( $secondary_label, 429 );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+
+		// A rate limit is transient, so the product is retried on the next sync rather than marked invalid.
+		$this->assertSame( [], $results );
+		$this->assertEmpty( $this->product_meta->get_errors( $this->wc->get_product( $product->get_id() ) ) );
 	}
 
 	public function test_generate_mapi_update_entries_skips_not_sync_ready() {
@@ -1356,7 +1863,7 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		$factory_mock = $this->createMock( ProductFactory::class );
 		$factory_mock->method( 'create' )
 			->willReturnCallback(
-				function ( WC_Product $p, string $country, array $rules, string $feed_label, string $language, ?string $currency_override = null ) use ( $primary_adapter, $real_factory, $product, &$captured_secondary_args ) {
+				function ( WC_Product $p, string $country, array $rules, string $feed_label, string $language, ?string $currency_override = null, float $exchange_rate = 0.0 ) use ( $primary_adapter, $real_factory, $product, &$captured_secondary_args ) {
 					if ( 'US' === $country ) {
 						return $primary_adapter;
 					}
@@ -1365,8 +1872,9 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 						'feed_label'        => $feed_label,
 						'language'          => $language,
 						'currency_override' => $currency_override,
+						'exchange_rate'     => $exchange_rate,
 					];
-					return $real_factory->create( $product, $country, $rules, $feed_label, $language, $currency_override );
+					return $real_factory->create( $product, $country, $rules, $feed_label, $language, $currency_override, $exchange_rate );
 				}
 			);
 
@@ -1391,10 +1899,11 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 					'language'   => 'en',
 				],
 				'de'      => [
-					'country'    => 'DE',
-					'feed_label' => 'DE',
-					'language'   => [ 'de' ],
-					'currency'   => [ 'EUR' ],
+					'country'       => 'DE',
+					'feed_label'    => 'DE',
+					'language'      => [ 'de' ],
+					'currency'      => [ 'EUR' ],
+					'exchange_rate' => 0.75,
 				],
 			]
 		);
@@ -1405,6 +1914,8 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		$helper->generate_mapi_update_entries( [ $product ] );
 
 		$this->assertSame( 'EUR', $captured_secondary_args['currency_override'] );
+		// The market's exchange rate reaches validation, not just the sync step.
+		$this->assertSame( 0.75, $captured_secondary_args['exchange_rate'] );
 	}
 
 	public function test_secondary_market_empty_currency_array_passes_empty_string() {
@@ -2136,6 +2647,41 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		$this->assertCount( 1, $entries2 );
 	}
 
+	public function test_resubmit_expiry_days_filter_also_shortens_the_skip_window() {
+		$this->set_up_market_service_stubs(
+			[ 'US' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => 'en',
+				],
+			]
+		);
+
+		$this->validator->expects( $this->any() )->method( 'validate' )->willReturn( [] );
+		$this->rules_query->expects( $this->any() )->method( 'get_results' )->willReturn( [] );
+
+		$product   = WC_Helper_Product::create_simple_product();
+		$entries   = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+		$entry_key = $entries[0]['input']->get_content_language() . '|' . $entries[0]['input']->get_feed_label();
+		$this->product_meta->update_sync_hash( $product, [ $entry_key => $entries[0]['hash'] ] );
+		// Synced 21 days ago: inside the default 25-day window, so the unchanged product is skipped.
+		$this->product_meta->update_synced_at( $product, time() - ( 21 * DAY_IN_SECONDS ) );
+		$this->assertEmpty( $this->batch_product_helper->generate_mapi_update_entries( [ $product ] ) );
+
+		// A 20-day resubmission window makes the product due. Skipping it would let
+		// ResubmitExpiringProducts pick it up and then send nothing.
+		$twenty_days = function () {
+			return 20;
+		};
+		add_filter( 'woocommerce_gla_resubmit_expiry_days', $twenty_days );
+		$entries2 = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+		remove_filter( 'woocommerce_gla_resubmit_expiry_days', $twenty_days );
+
+		$this->assertCount( 1, $entries2 );
+	}
+
 	public function test_skip_is_scoped_to_the_entry_own_key() {
 		$this->set_up_market_service_stubs(
 			[ 'US', 'DE' ],
@@ -2283,6 +2829,52 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 	}
 
 	/**
+	 * Set up a US primary market and a DE secondary market that both accept the product.
+	 *
+	 * @return string The secondary market's feed label.
+	 */
+	private function set_up_primary_and_secondary_markets(): string {
+		$this->set_up_market_service_stubs(
+			[ 'US', 'DE' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => 'en',
+				],
+				'de'      => [
+					'country'    => 'DE',
+					'feed_label' => 'DE',
+					'language'   => 'de',
+				],
+			]
+		);
+
+		$this->validator->method( 'validate' )->willReturn( [] );
+		$this->rules_query->method( 'get_results' )->willReturn( [] );
+
+		return 'DE-' . strtoupper( substr( get_locale(), 0, 2 ) ) . '-' . get_woocommerce_currency();
+	}
+
+	/**
+	 * Make data source resolution fail for one feed label and succeed for every other.
+	 *
+	 * @param string $feed_label
+	 * @param int    $status HTTP status of the failure.
+	 */
+	private function reject_data_source_for( string $feed_label, int $status ): void {
+		$this->data_sources->method( 'ensure_data_source_for' )->willReturnCallback(
+			function ( string $content_language, string $label ) use ( $feed_label, $status ) {
+				if ( $feed_label === $label ) {
+					throw new MerchantApiException( $status, [ 'error' => [ 'message' => 'Data source rejected' ] ], __METHOD__ );
+				}
+
+				return 'accounts/1/dataSources/1';
+			}
+		);
+	}
+
+	/**
 	 * @return WC_Product[]
 	 */
 	public function create_and_return_supported_test_products(): array {
@@ -2291,6 +2883,50 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		$test_products[] = WC_Helper_Product::create_simple_product();
 
 		return $test_products;
+	}
+
+	/**
+	 * Stubs one primary market that accepts every product and passes validation.
+	 */
+	private function set_up_single_market(): void {
+		$this->set_up_market_service_stubs(
+			[ 'US' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => 'en',
+				],
+			]
+		);
+
+		$this->validator->expects( $this->any() )->method( 'validate' )->willReturn( [] );
+		$this->rules_query->expects( $this->any() )->method( 'get_results' )->willReturn( [] );
+	}
+
+	/**
+	 * Records the meta a successful sync leaves behind, so the next pass skips the product as unchanged.
+	 *
+	 * @param WC_Product  $product
+	 * @param int         $synced_at
+	 * @param string|null $feed_label Only record this feed; every generated feed when null.
+	 */
+	private function simulate_successful_sync( WC_Product $product, int $synced_at, ?string $feed_label = null ): void {
+		foreach ( $this->batch_product_helper->generate_mapi_update_entries( [ $product ] ) as $entry ) {
+			if ( null !== $feed_label && $feed_label !== $entry['input']->get_feed_label() ) {
+				continue;
+			}
+
+			$this->product_helper->update_sync_hash(
+				$product,
+				$entry['hash'],
+				$entry['input']->get_content_language(),
+				$entry['input']->get_feed_label()
+			);
+		}
+
+		$this->product_meta->update_synced_at( $product, $synced_at );
+		$this->product_meta->update_sync_status( $product, SyncStatus::SYNCED );
 	}
 
 	/**
@@ -2378,6 +3014,67 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 	}
 
 	/**
+	 * Stands in for the parts of WPML that depend on its current language: the language switch,
+	 * and the "Adjust IDs for multilingual functionality" setting, which answers a permalink or
+	 * term lookup with the translation in the current language. The languages WPML is switched
+	 * to are kept in $this->wpml_language_stack, the current one last.
+	 *
+	 * @param string             $request_language  The language the request runs in.
+	 * @param bool               $scoped_switch     Whether switches nest and close with `null` (WPML 5.0+)
+	 *                                              or replace a single slot (WPML 4.x).
+	 * @param array<string, int> $post_translations Post IDs that translate each other, keyed by language.
+	 * @param array<string, int> $term_translations Term IDs that translate each other, keyed by language.
+	 */
+	private function simulate_wpml_request_language( string $request_language, bool $scoped_switch, array $post_translations, array $term_translations ): void {
+		$this->wpml_language_stack = [ $request_language ];
+
+		add_filter(
+			'wpml_current_language',
+			function () {
+				return end( $this->wpml_language_stack );
+			}
+		);
+
+		add_action(
+			'wpml_switch_language',
+			function ( $code ) use ( $request_language, $scoped_switch ) {
+				if ( ! $scoped_switch ) {
+					$this->wpml_language_stack = [ $code ?? $request_language ];
+				} elseif ( null !== $code ) {
+					$this->wpml_language_stack[] = $code;
+				} elseif ( count( $this->wpml_language_stack ) > 1 ) {
+					array_pop( $this->wpml_language_stack );
+				}
+			}
+		);
+
+		add_filter(
+			'post_type_link',
+			function ( $link, $post ) use ( $post_translations ) {
+				$translation_id = $post_translations[ end( $this->wpml_language_stack ) ] ?? $post->ID;
+
+				return in_array( $post->ID, $post_translations, true ) && $translation_id !== $post->ID
+					? get_permalink( $translation_id )
+					: $link;
+			},
+			10,
+			2
+		);
+
+		add_filter(
+			'get_term',
+			function ( $term ) use ( $term_translations ) {
+				$translation_id = $term_translations[ end( $this->wpml_language_stack ) ] ?? $term->term_id;
+
+				return in_array( $term->term_id, $term_translations, true ) && $translation_id !== $term->term_id
+					? get_term( $translation_id )
+					: $term;
+			},
+			1
+		);
+	}
+
+	/**
 	 * Resolves variable products to their variation IDs; passes simple products through.
 	 *
 	 * @param WC_Product[] $products
@@ -2429,6 +3126,136 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		// otherwise its errors would never clear.
 		$this->assertCount( 1, $results );
 		$this->assertSame( [ 'US' ], $results[0]['applicable_labels'] );
+	}
+
+	public function test_generate_clears_pending_status_when_every_feed_is_unchanged() {
+		$this->set_up_single_market();
+
+		$product   = WC_Helper_Product::create_simple_product();
+		$synced_at = time() - DAY_IN_SECONDS;
+		$this->simulate_successful_sync( $product, $synced_at );
+		$this->product_helper->mark_as_pending( $product );
+
+		$this->assertEmpty( $this->batch_product_helper->generate_mapi_update_entries( [ $product ] ) );
+
+		$refreshed = $this->wc->get_product( $product->get_id() );
+		$this->assertSame( SyncStatus::SYNCED, $this->product_meta->get_sync_status( $refreshed ) );
+
+		// Nothing reached Google, so the expiry resubmission window must not restart.
+		$this->assertEquals( $synced_at, $this->product_meta->get_synced_at( $refreshed ) );
+	}
+
+	public function test_generate_clears_pending_status_of_unchanged_variation_and_parent() {
+		$this->set_up_single_market();
+
+		$variable  = WC_Helper_Product::create_variation_product();
+		$variation = $this->wc->get_product( $variable->get_children()[0] );
+		$this->simulate_successful_sync( $variation, time() );
+		$this->product_helper->mark_as_pending( $variation );
+
+		$this->assertEmpty( $this->batch_product_helper->generate_mapi_update_entries( [ $variation ] ) );
+
+		foreach ( [ $variation->get_id(), $variable->get_id() ] as $product_id ) {
+			$this->assertSame(
+				SyncStatus::SYNCED,
+				$this->product_meta->get_sync_status( $this->wc->get_product( $product_id ) )
+			);
+		}
+	}
+
+	public function test_generate_keeps_pending_status_when_an_entry_still_needs_syncing() {
+		$this->set_up_single_market();
+
+		$product = WC_Helper_Product::create_simple_product();
+		$this->simulate_successful_sync( $product, time() );
+		$this->product_helper->mark_as_pending( $product );
+
+		$product->set_regular_price( '123.45' );
+		$product->save();
+
+		$this->assertCount( 1, $this->batch_product_helper->generate_mapi_update_entries( [ $product ] ) );
+
+		$this->assertSame(
+			SyncStatus::PENDING,
+			$this->product_meta->get_sync_status( $this->wc->get_product( $product->get_id() ) )
+		);
+	}
+
+	public function test_generate_keeps_has_errors_status_when_a_secondary_feed_fails_and_the_rest_are_unchanged() {
+		$this->set_up_market_service_stubs(
+			[ 'US', 'DE' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => 'en',
+				],
+				'de'      => [
+					'country'    => 'DE',
+					'feed_label' => 'DE',
+					'language'   => 'de',
+				],
+			]
+		);
+		$this->rules_query->expects( $this->any() )->method( 'get_results' )->willReturn( [] );
+
+		// Only the secondary (DE) feed fails, and only once the primary hash is recorded.
+		$fail_secondary = false;
+		$this->validator->expects( $this->any() )
+			->method( 'validate' )
+			->willReturnCallback(
+				function ( WCProductAdapter $adapter ) use ( &$fail_secondary ) {
+					if ( $fail_secondary && 'US' !== $adapter->getFeedLabel() ) {
+						$violations = new ConstraintViolationList();
+						$violations->add( $this->createMock( ConstraintViolation::class ) );
+						return $violations;
+					}
+
+					return [];
+				}
+			);
+
+		$product = WC_Helper_Product::create_simple_product();
+		$this->simulate_successful_sync( $product, time(), 'US' );
+		$this->product_helper->mark_as_pending( $product );
+
+		$fail_secondary = true;
+
+		// $product still reads its in-memory pending status at this point: mark_as_invalid
+		// persists has-errors against a fresh instance from ProductHelper::get_wc_product().
+		$this->assertEmpty( $this->batch_product_helper->generate_mapi_update_entries( [ $product ] ) );
+
+		$this->assertSame(
+			SyncStatus::HAS_ERRORS,
+			$this->product_meta->get_sync_status( $this->wc->get_product( $product->get_id() ) )
+		);
+	}
+
+	public function test_generate_keeps_pending_status_when_the_product_reaches_no_feed() {
+		$this->set_up_market_service_stubs(
+			[ 'US' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [ 'fr' ],
+				],
+			]
+		);
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( true );
+		$this->wpml->method( 'get_post_language' )->willReturn( 'en' );
+		$this->rules_query->expects( $this->any() )->method( 'get_results' )->willReturn( [] );
+
+		$product = WC_Helper_Product::create_simple_product();
+		$this->product_helper->mark_as_pending( $product );
+
+		// No feed was compared, so nothing proves Google already has this product.
+		$this->assertEmpty( $this->batch_product_helper->generate_mapi_update_entries( [ $product ] ) );
+
+		$this->assertSame(
+			SyncStatus::PENDING,
+			$this->product_meta->get_sync_status( $this->wc->get_product( $product->get_id() ) )
+		);
 	}
 
 	public function test_generate_mapi_update_entries_keeps_skipped_unchanged_feed_in_applicable_labels() {
@@ -2574,6 +3401,16 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 			$this->wpml,
 			$this->container->get( AttributeManager::class ),
 			$this->data_sources
+		);
+
+		// Stands in for WPML::run_in_language(): runs the callback without switching language.
+		$this->languages_built_in = [];
+		$this->wpml->method( 'run_in_language' )->willReturnCallback(
+			function ( string $language, callable $callback ) {
+				$this->languages_built_in[] = $language;
+
+				return $callback();
+			}
 		);
 	}
 }

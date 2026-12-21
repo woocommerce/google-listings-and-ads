@@ -5,13 +5,16 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Form;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\FormException;
+use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Input;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\InputInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\Select;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Input\SelectWithTextInput;
 use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\Input\GTINInput;
+use Automattic\WooCommerce\GoogleListingsAndAds\Admin\Product\Attributes\Input\MPNInput;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\ValidateInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\MPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\WithValueOptionsInterface;
 
 defined( 'ABSPATH' ) || exit;
@@ -51,6 +54,13 @@ class AttributesForm extends Form {
 	 */
 	public function get_view_data(): array {
 		$view_data = parent::get_view_data();
+
+		// Don't show the read-only MPN field when it's empty, as there is no value to see or migrate.
+		$mpn_input = $this->get_children()[ MPN::get_id() ] ?? null;
+		$mpn_value = $mpn_input instanceof Input ? $mpn_input->get_value() : null;
+		if ( $mpn_input instanceof Input && $mpn_input->is_readonly() && ( ! is_scalar( $mpn_value ) || '' === trim( (string) $mpn_value ) ) ) {
+			unset( $view_data['children'][ MPN::get_id() ] );
+		}
 
 		// add classes to hide/display attributes based on product type
 		foreach ( $view_data['children'] as $index => $input ) {
@@ -96,12 +106,12 @@ class AttributesForm extends Form {
 		 *
 		 * @see AttributeManager::map_attribute_types
 		 */
-		$applicable_product_types = apply_filters( "woocommerce_gla_attribute_applicable_product_types_{$attribute_id}", $applicable_product_types, $attribute_type );
+		$applicable_product_types = (array) apply_filters( "woocommerce_gla_attribute_applicable_product_types_{$attribute_id}", $applicable_product_types, $attribute_type );
 
 		/**
 		 * Filters the list of product types to hide the attribute for.
 		 */
-		$hidden_product_types = apply_filters( "woocommerce_gla_attribute_hidden_product_types_{$attribute_id}", [] );
+		$hidden_product_types = (array) apply_filters( "woocommerce_gla_attribute_hidden_product_types_{$attribute_id}", [] );
 
 		$visible_product_types = array_diff( $applicable_product_types, $hidden_product_types );
 
@@ -140,6 +150,13 @@ class AttributesForm extends Form {
 					$new_input->set_readonly( $gtin_input->is_readonly() );
 				}
 
+				// When MPN uses the SelectWithTextInput field, copy the readonly/hidden attributes from the MPNInput field.
+				if ( 'mpn' === $input->name ) {
+					$mpn_input = new MPNInput();
+					$new_input->set_hidden( $mpn_input->is_hidden() );
+					$new_input->set_readonly( $mpn_input->is_readonly() );
+				}
+
 				return self::init_input( $new_input, $attribute );
 			}
 
@@ -150,6 +167,29 @@ class AttributesForm extends Form {
 		}
 
 		return $input;
+	}
+
+	/**
+	 * Removes the values of read-only and hidden attributes from the given form data.
+	 *
+	 * The merchant can't change these attributes, and the submitted value of some of them is
+	 * not the stored one (a read-only select is disabled, so browsers don't submit it), so
+	 * saving them could wipe the stored value.
+	 *
+	 * @since 3.14.0
+	 *
+	 * @param array $data Form data keyed by attribute ID, as returned by `get_data()` after submission.
+	 *
+	 * @return array
+	 */
+	public function remove_non_editable_values( array $data ): array {
+		foreach ( $this->get_children() as $attribute_id => $input ) {
+			if ( $input instanceof Input && ( $input->is_readonly() || $input->is_hidden() ) ) {
+				unset( $data[ $attribute_id ] );
+			}
+		}
+
+		return $data;
 	}
 
 	/**

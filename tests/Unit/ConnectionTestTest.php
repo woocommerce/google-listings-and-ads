@@ -3,23 +3,29 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit;
 
+use Automattic\Jetpack\Connection\Manager;
+use Automattic\Jetpack\Connection\Tokens;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MapiPaths;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MerchantApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\ConnectionTest;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchInvalidProductEntry;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductEntry;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\BatchProductResponse;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleProductService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
+use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\Container;
 use PHPUnit\Framework\MockObject\MockObject;
 use ReflectionMethod;
+use ReflectionProperty;
+use WP_Error;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * Class ConnectionTestTest
  *
- * Covers the MAPI data-source helpers added to the Connection Test debug page.
- * The class is a WP-admin action dispatcher, so its public register()/handle_actions()
- * surface is driven by superglobals and WordPress core functions; these tests target
- * the private, side-effect-free helpers instead, via Reflection.
+ * Covers the Connection Test debug page's actions and MAPI data-source helpers.
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit
  */
@@ -35,7 +41,7 @@ class ConnectionTestTest extends UnitTest {
 	}
 
 	/**
-	 * Invoke a private method via Reflection.
+	 * Invoke a non-public method via Reflection.
 	 *
 	 * @param string $method Method name.
 	 * @param array  $args   Arguments to pass.
@@ -51,6 +57,39 @@ class ConnectionTestTest extends UnitTest {
 		}
 
 		return $reflection->invokeArgs( $this->page, $args );
+	}
+
+	public function test_connect_preserves_the_connection_when_blog_token_validation_times_out() {
+		$tokens = $this->createMock( Tokens::class );
+		$tokens->expects( $this->once() )->method( 'validate_blog_token' )
+			->willReturn( new WP_Error( 'http_request_failed', 'Request timed out.' ) );
+
+		$manager = $this->createMock( Manager::class );
+		$manager->method( 'is_connected' )->willReturn( true );
+		$manager->method( 'get_tokens' )->willReturn( $tokens );
+		$manager->expects( $this->never() )->method( 'register' );
+		$manager->expects( $this->never() )->method( 'reconnect' );
+		$manager->expects( $this->never() )->method( 'get_authorization_url' );
+
+		$container = new Container();
+		$container->addShared( Manager::class, $manager );
+		$this->page->set_container( $container );
+
+		$this->login_as_administrator();
+		$_GET['page']         = 'connection-test-admin-page';
+		$_GET['action']       = 'connect';
+		$_REQUEST['_wpnonce'] = wp_create_nonce( 'connect' );
+		try {
+			$this->invoke( 'handle_actions', [] );
+		} finally {
+			unset( $_GET['page'], $_GET['action'], $_REQUEST['_wpnonce'] );
+		}
+
+		$response = new ReflectionProperty( ConnectionTest::class, 'response' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$response->setAccessible( true );
+		}
+		$this->assertStringContainsString( 'Please try again', $response->getValue( $this->page ) );
 	}
 
 	public function test_describe_mapi_data_source_detects_product_source_without_file_input() {
@@ -250,5 +289,61 @@ class ConnectionTestTest extends UnitTest {
 		);
 
 		$this->assertSame( 'No resolved-data-source cache entry pointed at this data source.', $summary );
+	}
+
+	public function test_describe_delete_result_lists_not_found_products_apart_from_errors() {
+		$result = new BatchProductResponse(
+			[ new BatchProductEntry( 10 ) ],
+			[
+				new BatchInvalidProductEntry( 208, 'en~GB~gla_208', [ GoogleProductService::NOT_FOUND_ERROR_REASON => 'The resource was not found.' ] ),
+				new BatchInvalidProductEntry( 209, 'en~GB~gla_209', [ GoogleProductService::NOT_FOUND_ERROR_REASON => 'The resource was not found.' ] ),
+				new BatchInvalidProductEntry( 300, 'en~GB~gla_300', [ 'invalid' => 'Permission denied.' ] ),
+			]
+		);
+
+		$summary = $this->invoke( 'describe_delete_result', [ $result ] );
+
+		$this->assertSame(
+			"1 synced product deleted from Google.\n" .
+			"2 products were missing from Google Merchant Center, their locally stored Google IDs were removed: 208 (en~GB~gla_208), 209 (en~GB~gla_209)\n" .
+			"There was 1 error:\n" .
+			"300:\nPermission denied.\n",
+			$summary
+		);
+	}
+
+	public function test_describe_delete_result_uses_plural_wording_for_several_deleted_products_and_errors() {
+		$result = new BatchProductResponse(
+			[ new BatchProductEntry( 10 ), new BatchProductEntry( 11 ) ],
+			[
+				new BatchInvalidProductEntry( 300, 'en~GB~gla_300', [ 'invalid' => 'Permission denied.' ] ),
+				new BatchInvalidProductEntry( 301, 'en~GB~gla_301', [ 'invalid' => 'Quota exceeded.' ] ),
+			]
+		);
+
+		$summary = $this->invoke( 'describe_delete_result', [ $result ] );
+
+		$this->assertSame(
+			"2 synced products deleted from Google.\n" .
+			"There were 2 errors:\n" .
+			"300:\nPermission denied.\n" .
+			"301:\nQuota exceeded.\n",
+			$summary
+		);
+	}
+
+	public function test_describe_delete_result_reports_no_errors_when_all_failures_are_not_found() {
+		$result = new BatchProductResponse(
+			[],
+			[ new BatchInvalidProductEntry( 208, 'en~GB~gla_208', [ GoogleProductService::NOT_FOUND_ERROR_REASON => 'The resource was not found.' ] ) ]
+		);
+
+		$summary = $this->invoke( 'describe_delete_result', [ $result ] );
+
+		$this->assertSame(
+			"0 synced products deleted from Google.\n" .
+			"1 product was missing from Google Merchant Center, its locally stored Google ID was removed: 208 (en~GB~gla_208)\n",
+			$summary
+		);
 	}
 }

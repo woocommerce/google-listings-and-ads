@@ -74,10 +74,28 @@ export function getVariationName( { attributes, name } ) {
 	return attributeList ? name + separator + attributeList : name;
 }
 
+/**
+ * Whether the `products` URL query value is a single numeric product ID.
+ *
+ * The value comes from the URL and is used to build REST paths, here and in
+ * WooCommerce's variations autocompleter, so anything else must be rejected.
+ *
+ * @param {*} products The `products` query value.
+ * @return {boolean} True for a single numeric ID such as `'123'`, or a single-item array of one.
+ */
+export const isSingleProductId = ( products ) => {
+	const value =
+		Array.isArray( products ) && products.length === 1
+			? products[ 0 ]
+			: products;
+
+	return typeof value === 'string' && /^\d+$/.test( value );
+};
+
 export const getVariationLabels = getRequestByIdString(
 	( { products } ) => {
-		// If a product was specified, get just its variations.
-		if ( products ) {
+		// If a single product ID was specified, get just its variations.
+		if ( isSingleProductId( products ) ) {
 			return NAMESPACE + `/products/${ products }/variations`;
 		}
 

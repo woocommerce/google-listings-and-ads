@@ -24,10 +24,10 @@ import {
 	CONTEXT_EXTENSION_ONBOARDING,
 	recordGlaEvent,
 } from '~/utils/tracks';
-import { useAppDispatch } from '~/data';
 import {
 	GUIDE_NAMES,
 	GOOGLE_ADS_BILLING_STATUS,
+	INCENTIVE_APPLIED_QUERY,
 	EU_POLITICAL_ADVERTISING_DECLARATION_REQUIRED_ERROR_CODE,
 } from '~/constants';
 import { ACTION_COMPLETE, ACTION_SKIP } from './constants';
@@ -36,6 +36,7 @@ import clientSession from './clientSession';
 import AppSpinner from '~/components/app-spinner';
 import useEuPoliticalDeclarationContext from '~/hooks/useEuPoliticalDeclarationContext';
 import useApplyCYOIncentive from '~/hooks/useApplyCYOIncentive';
+import queueSettingsSync from '~/utils/queueSettingsSync';
 
 /**
  * Clicking on the "Complete setup" button to complete the onboarding flow with paid ads.
@@ -64,12 +65,12 @@ import useApplyCYOIncentive from '~/hooks/useApplyCYOIncentive';
  */
 export default function SetupPaidAds() {
 	const budgetPromptRef = useRef();
+	const hasAppliedIncentiveRef = useRef( false );
 	const adminUrl = useAdminUrl();
 	const [ completing, setCompleting ] = useState( null );
 	const { data: countryCodes } = useTargetAudienceFinalCountryCodes();
 	const [ handleSetupComplete ] = useAdsSetupCompleteCallback();
 	const { billingStatus } = useGoogleAdsAccountBillingStatus();
-	const { syncSettings } = useAppDispatch();
 	const { handleError: handleEuPoliticalDeclarationError } =
 		useEuPoliticalDeclarationContext();
 	const { applyIncentive, loading: incentiveLoading } =
@@ -83,7 +84,7 @@ export default function SetupPaidAds() {
 
 	const finishOnboardingSetup = async ( onBeforeFinish = noop ) => {
 		try {
-			await syncSettings();
+			await queueSettingsSync();
 			await onBeforeFinish();
 		} catch ( e ) {
 			handleEuPoliticalDeclarationError( e );
@@ -105,22 +106,31 @@ export default function SetupPaidAds() {
 		}
 
 		// Force reload WC admin page to initiate the relevant dependencies of the Dashboard page.
-		const query = { guide: GUIDE_NAMES.SUBMISSION_SUCCESS };
+		const query = {
+			guide: GUIDE_NAMES.SUBMISSION_SUCCESS,
+			...( hasAppliedIncentiveRef.current && INCENTIVE_APPLIED_QUERY ),
+		};
 		window.location.href = adminUrl + getProductFeedUrl( query );
 	};
 
-	const skipCreatePaidAds = async ( incentiveOffer ) => {
-		setCompleting( ACTION_SKIP );
+	// A failed apply doesn't block finishing the setup. Once an offer is applied, a later attempt
+	// gets `false`, so keep the result for the redirect in case finishing the setup is retried.
+	const applySelectedIncentive = async ( incentiveOffer ) => {
+		const hasAppliedIncentive = await applyIncentive( incentiveOffer );
 
-		const applied = await applyIncentive( incentiveOffer );
-
-		if ( applied ) {
+		if ( hasAppliedIncentive ) {
+			hasAppliedIncentiveRef.current = true;
 			recordGlaEvent( 'gla_onboarding_with_cyo_incentive_selected', {
 				context: CONTEXT_EXTENSION_ONBOARDING,
 				level: incentiveOffer,
 			} );
 		}
+	};
 
+	const skipCreatePaidAds = async ( incentiveOffer ) => {
+		setCompleting( ACTION_SKIP );
+
+		await applySelectedIncentive( incentiveOffer );
 		await finishOnboardingSetup();
 	};
 
@@ -163,11 +173,11 @@ export default function SetupPaidAds() {
 
 		return (
 			<AppButton
-				isPrimary
 				disabled={ disabled }
 				onClick={ handleClick }
 				loading={ completing === ACTION_COMPLETE }
 				text={ __( 'Complete setup', 'google-listings-and-ads' ) }
+				isPrimary
 			/>
 		);
 	};
@@ -188,13 +198,7 @@ export default function SetupPaidAds() {
 
 		setCompleting( ACTION_COMPLETE );
 
-		const applied = await applyIncentive( incentiveOffer );
-		if ( applied ) {
-			recordGlaEvent( 'gla_onboarding_with_cyo_incentive_selected', {
-				context: CONTEXT_EXTENSION_ONBOARDING,
-				level: incentiveOffer,
-			} );
-		}
+		await applySelectedIncentive( incentiveOffer );
 
 		const onBeforeFinish = handleSetupComplete.bind(
 			null,

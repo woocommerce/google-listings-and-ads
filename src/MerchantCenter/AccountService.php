@@ -20,7 +20,9 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Internal\ContainerAwareTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ContainerAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\CleanupSyncedProducts;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobRepository;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\AdsAccountState;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\FreshReadOptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\MerchantAccountState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsAwareTrait;
@@ -114,6 +116,11 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 
 		$state = $this->state->get();
 
+		if ( self::is_setup_without_account( $state, $merchant_id ) ) {
+			$this->disconnect();
+			$state = $this->state->get();
+		}
+
 		// Don't do anything if this step was already finished.
 		if ( MerchantAccountState::STEP_DONE === $state['set_id']['status'] ) {
 			return;
@@ -138,7 +145,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 
 			$middleware->link_merchant_account( $account_id );
 			$state['set_id']['status'] = MerchantAccountState::STEP_DONE;
-			$this->state->update( $state );
+			$this->state->update_steps( [ 'set_id' => $state['set_id'] ] );
 		} catch ( ExceptionWithResponseData $e ) {
 			throw $e;
 		} catch ( Exception $e ) {
@@ -160,9 +167,17 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 	 */
 	public function setup_account( int $account_id ) {
 		// Reset the process if the provided ID isn't the same as the one stored in options.
-		$merchant_id = $this->options->get_merchant_id();
+		$merchant_id = $this->get_saved_merchant_id();
 		if ( $merchant_id && $merchant_id !== $account_id ) {
 			$this->reset_account_setup();
+		}
+
+		// Callers pass an account ID only once that account is linked, so a missing ID means a
+		// disconnect ran since. Setup would otherwise create an account the merchant didn't ask for.
+		if ( $account_id && ! $merchant_id ) {
+			throw $this->prepare_exception(
+				__( 'The Merchant Center account was disconnected while connecting. Please try again.', 'google-listings-and-ads' )
+			);
 		}
 
 		try {
@@ -218,6 +233,15 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 			);
 		}
 
+		// With no saved ID, setup would create an account the merchant didn't ask for. Clear the
+		// progress so the merchant can pick their account again.
+		if ( ! $this->get_saved_merchant_id() ) {
+			$this->disconnect();
+			throw $this->prepare_exception(
+				__( 'The Merchant Center account was disconnected while connecting. Please try again.', 'google-listings-and-ads' )
+			);
+		}
+
 		$this->overwrite_claim = true;
 		return $this->setup_account( $account_id );
 	}
@@ -259,6 +283,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 	public function disconnect() {
 		$this->options->delete( OptionsInterface::CONTACT_INFO_SETUP );
 		$this->options->delete( OptionsInterface::MAPI_DATA_SOURCES );
+		$this->options->delete( OptionsInterface::MAPI_FAILED_DATA_SOURCES );
 		$this->options->delete( OptionsInterface::MAPI_RECREATED_DATA_SOURCES );
 		$this->options->delete( OptionsInterface::MC_SETUP_COMPLETED_AT );
 		$this->options->delete( OptionsInterface::MERCHANT_ACCOUNT_STATE );
@@ -266,6 +291,8 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		$this->options->delete( OptionsInterface::SITE_VERIFICATION );
 		$this->options->delete( OptionsInterface::MERCHANT_ID );
 		$this->options->delete( OptionsInterface::CLAIMED_URL_HASH );
+		// Nothing synced is left to migrate, and setting up again runs a full sync.
+		$this->options->delete( OptionsInterface::PLUGIN_UPDATE_PENDING_JOBS );
 
 		$this->container->get( MarketService::class )->reset_markets();
 		$this->container->get( MerchantStatuses::class )->delete();
@@ -281,6 +308,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		$this->container->get( TransientsInterface::class )->delete( TransientsInterface::MC_IS_SUBACCOUNT );
 
 		$this->container->get( ServiceBasedMerchantState::class )->reset_service_based_merchant_status();
+		$this->container->get( NotificationService::class )->clear_cached_results();
 	}
 
 	/**
@@ -289,7 +317,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 	 * has already been created, the ID is simply returned.
 	 *
 	 * @return array The newly created (or pre-existing) Merchant account data.
-	 * @throws ExceptionWithResponseData If an error occurs during any step.
+	 * @throws ExceptionWithResponseData If an error occurs during any step, or setup ends with no account ID.
 	 * @throws Exception                 If the step is unknown.
 	 * @throws ApiNotReady               If we should wait to complete the next step.
 	 */
@@ -298,6 +326,11 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		$merchant_id = $this->options->get_merchant_id();
 		$merchant    = $this->container->get( Merchant::class );
 		$middleware  = $this->container->get( Middleware::class );
+
+		if ( self::is_setup_without_account( $state, $merchant_id ) ) {
+			$this->disconnect();
+			$state = $this->state->get();
+		}
 
 		foreach ( $state as $name => &$step ) {
 			if ( MerchantAccountState::STEP_DONE === $step['status'] ) {
@@ -352,8 +385,8 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 						// Continue to next step if Ads account is not connected yet.
 						if ( ! $this->options->get_ads_id() ) {
 							// Save step as pending and continue the foreach loop with `continue 2`.
-							$state[ $name ]['status'] = MerchantAccountState::STEP_PENDING;
-							$this->state->update( $state );
+							$step['status'] = MerchantAccountState::STEP_PENDING;
+							$this->state->update_steps( [ $name => $step ] );
 							continue 2;
 						}
 
@@ -370,10 +403,11 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 				}
 				$step['status']  = MerchantAccountState::STEP_DONE;
 				$step['message'] = '';
-				$this->state->update( $state );
+				$this->state->update_steps( [ $name => $step ] );
 			} catch ( Exception $e ) {
 				$step['status']  = MerchantAccountState::STEP_ERROR;
 				$step['message'] = $e->getMessage();
+				$changed_steps   = [];
 
 				// URL already claimed.
 				if ( 'claim' === $name && 403 === $e->getCode() ) {
@@ -403,13 +437,23 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 				} elseif ( 'link' === $name && 401 === $e->getCode() ) {
 					// New sub-account not yet manipulable.
 					$state['set_id']['data']['created_timestamp'] = time();
+					$changed_steps['set_id']                      = $state['set_id'];
 
 					$e = ApiNotReady::retry_after( MerchantAccountState::MC_DELAY_AFTER_CREATE );
 				}
 
-				$this->state->update( $state );
+				$changed_steps[ $name ] = $step;
+				$this->state->update_steps( $changed_steps );
 				throw $e;
 			}
+		}
+
+		// A disconnect can run while a step waits on Google, so check the ID that is still saved.
+		$merchant_id = $this->get_saved_merchant_id();
+		if ( ! $merchant_id ) {
+			throw $this->prepare_exception(
+				__( 'Unable to connect a Merchant Center account. Please try again.', 'google-listings-and-ads' )
+			);
 		}
 
 		return [ 'id' => $merchant_id ];
@@ -434,6 +478,36 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 		}
 
 		$this->disconnect();
+	}
+
+	/**
+	 * Get the saved Merchant Center ID, bypassing the request caches.
+	 *
+	 * A concurrent disconnect deletes the ID, but this request may still hold it in its caches.
+	 *
+	 * @return int
+	 */
+	private function get_saved_merchant_id(): int {
+		if ( $this->options instanceof FreshReadOptionsInterface ) {
+			$this->options->get_fresh( OptionsInterface::MERCHANT_ID );
+		}
+
+		// Read through get_merchant_id() so the woocommerce_gla_merchant_id filter still applies.
+		return $this->options->get_merchant_id();
+	}
+
+	/**
+	 * Whether the setup progress marks the account step done while no account ID exists.
+	 * Setup would then skip the account step on every attempt, so callers clear the progress.
+	 * With no account to protect, callers skip the completed-setup guard of reset_account_setup().
+	 *
+	 * @param array $state       The account setup state.
+	 * @param int   $merchant_id The saved Merchant Center ID.
+	 *
+	 * @return bool
+	 */
+	private static function is_setup_without_account( array $state, int $merchant_id ): bool {
+		return ! $merchant_id && MerchantAccountState::STEP_DONE === ( $state['set_id']['status'] ?? null );
 	}
 
 	/**
@@ -522,7 +596,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 	/**
 	 * Prepares an Exception to be thrown with Merchant data:
 	 * - Ensure it has the merchant_id value
-	 * - Default to a 400 error code
+	 * - Default to a 400 error code, also when the code isn't an error status (an invalid 200 response)
 	 *
 	 * @param string   $message
 	 * @param array    $data
@@ -537,7 +611,7 @@ class AccountService implements ContainerAwareInterface, OptionsAwareInterface, 
 			$data['id'] = $merchant_id;
 		}
 
-		return new ExceptionWithResponseData( $message, $code ?: 400, null, $data );
+		return new ExceptionWithResponseData( $message, $code >= 400 ? $code : 400, null, $data );
 	}
 
 	/**

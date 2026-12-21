@@ -19,8 +19,10 @@ use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\AccountService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantCenterService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantStatuses;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\AdsAccountState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\MerchantAccountState;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\Options;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\ServiceBasedMerchantState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\TransientsInterface;
@@ -72,6 +74,12 @@ class AccountServiceTest extends UnitTest {
 	/** @var MockObject|OptionsInterface $options */
 	protected $options;
 
+	/** @var int The merchant ID held in the request cache of use_options_with_request_cache(). */
+	private $cached_merchant_id = 0;
+
+	/** @var int The merchant ID saved in the database for use_options_with_request_cache(). */
+	private $saved_merchant_id = 0;
+
 	/** @var MockObject|SiteVerification $site_verification */
 	protected $site_verification;
 
@@ -92,6 +100,9 @@ class AccountServiceTest extends UnitTest {
 
 	/** @var MockObject|ServiceBasedMerchantState $service_based_merchant_state */
 	protected $service_based_merchant_state;
+
+	/** @var MockObject|NotificationService $notification_service */
+	protected $notification_service;
 
 	/** @var AccountService $account */
 	protected $account;
@@ -147,6 +158,7 @@ class AccountServiceTest extends UnitTest {
 		$this->options                      = $this->createMock( OptionsInterface::class );
 		$this->transients                   = $this->createMock( TransientsInterface::class );
 		$this->service_based_merchant_state = $this->createMock( ServiceBasedMerchantState::class );
+		$this->notification_service         = $this->createMock( NotificationService::class );
 
 		$this->container = new Container();
 		$this->container->addShared( Ads::class, $this->ads );
@@ -164,6 +176,7 @@ class AccountServiceTest extends UnitTest {
 		$this->container->addShared( ShippingTimeTable::class, $this->time_table );
 		$this->container->addShared( TransientsInterface::class, $this->transients );
 		$this->container->addShared( ServiceBasedMerchantState::class, $this->service_based_merchant_state );
+		$this->container->addShared( NotificationService::class, $this->notification_service );
 
 		$this->job_repository = new JobRepository();
 		$this->job_repository->set_container( $this->container );
@@ -214,7 +227,7 @@ class AccountServiceTest extends UnitTest {
 	public function test_existing_account_already_completed() {
 		$this->options->expects( $this->once() )
 			->method( 'get_merchant_id' )
-			->willReturn( 0 );
+			->willReturn( self::TEST_ACCOUNT_ID );
 
 		$this->state->expects( $this->any() )
 			->method( 'get' )
@@ -224,7 +237,63 @@ class AccountServiceTest extends UnitTest {
 				]
 			);
 
+		$this->options->expects( $this->never() )->method( 'delete' );
 		$this->middleware->expects( $this->never() )->method( 'link_merchant_account' );
+
+		$this->account->use_existing_account_id( self::TEST_ACCOUNT_ID );
+	}
+
+	public function test_existing_account_completed_without_account_id_is_linked() {
+		$this->options->expects( $this->once() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->state->expects( $this->any() )
+			->method( 'get' )
+			->willReturnOnConsecutiveCalls(
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_DONE ] ],
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ] ],
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ] ]
+			);
+
+		$this->options->expects( $this->atLeastOnce() )
+			->method( 'delete' )
+			->withConsecutive(
+				[ OptionsInterface::CONTACT_INFO_SETUP ],
+				[ OptionsInterface::MAPI_DATA_SOURCES ],
+				[ OptionsInterface::MAPI_FAILED_DATA_SOURCES ],
+				[ OptionsInterface::MAPI_RECREATED_DATA_SOURCES ],
+				[ OptionsInterface::MC_SETUP_COMPLETED_AT ],
+				[ OptionsInterface::MERCHANT_ACCOUNT_STATE ]
+			);
+
+		$this->middleware->expects( $this->once() )
+			->method( 'link_merchant_account' )
+			->with( self::TEST_ACCOUNT_ID );
+
+		$this->account->use_existing_account_id( self::TEST_ACCOUNT_ID );
+	}
+
+	public function test_existing_account_completed_without_account_id_ignores_setup_completed() {
+		$this->options->expects( $this->once() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->mc_service->expects( $this->any() )
+			->method( 'is_setup_complete' )
+			->willReturn( true );
+
+		$this->state->expects( $this->any() )
+			->method( 'get' )
+			->willReturnOnConsecutiveCalls(
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_DONE ] ],
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ] ],
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ] ]
+			);
+
+		$this->middleware->expects( $this->once() )
+			->method( 'link_merchant_account' )
+			->with( self::TEST_ACCOUNT_ID );
 
 		$this->account->use_existing_account_id( self::TEST_ACCOUNT_ID );
 	}
@@ -246,8 +315,11 @@ class AccountServiceTest extends UnitTest {
 			->method( 'link_merchant_account' )
 			->with( self::TEST_ACCOUNT_ID );
 
+		$this->state->expects( $this->never() )
+			->method( 'update' );
+
 		$this->state->expects( $this->once() )
-			->method( 'update' )
+			->method( 'update_steps' )
 			->with(
 				[
 					'set_id' => [
@@ -433,9 +505,7 @@ class AccountServiceTest extends UnitTest {
 	}
 
 	public function test_setup_account_step_set_id() {
-		$this->options->expects( $this->any() )
-			->method( 'get_merchant_id' )
-			->willReturn( 0 );
+		$this->use_options_with_request_cache( 0, 0 );
 
 		$this->state->expects( $this->any() )
 			->method( 'get' )
@@ -445,11 +515,71 @@ class AccountServiceTest extends UnitTest {
 				]
 			);
 
-		$this->middleware->expects( $this->once() )
-			->method( 'create_merchant_account' )
-			->willReturn( self::TEST_ACCOUNT_ID );
+		$this->expect_account_created();
 
 		$this->assertEquals( self::TEST_ACCOUNT_DATA, $this->account->setup_account( 0 ) );
+	}
+
+	public function test_setup_account_step_set_id_completed_without_account_id() {
+		$options = $this->use_options_with_request_cache( 0, 0 );
+
+		$this->state->expects( $this->exactly( 2 ) )
+			->method( 'get' )
+			->willReturnOnConsecutiveCalls(
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_DONE ] ],
+				[ 'set_id' => [ 'status' => MerchantAccountState::STEP_PENDING ] ]
+			);
+
+		$options->expects( $this->atLeastOnce() )
+			->method( 'delete' );
+
+		$this->expect_account_created();
+
+		$this->assertEquals( self::TEST_ACCOUNT_DATA, $this->account->setup_account( 0 ) );
+	}
+
+	public function test_setup_account_ends_without_account_id() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->state->expects( $this->once() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'verify' => [ 'status' => MerchantAccountState::STEP_DONE ],
+				]
+			);
+
+		$this->expectException( ExceptionWithResponseData::class );
+		$this->expectExceptionMessage( 'Unable to connect a Merchant Center account. Please try again.' );
+
+		$this->account->setup_account( 0 );
+	}
+
+	public function test_setup_account_invalid_success_response_is_an_error() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
+		$this->state->expects( $this->any() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'link' => [ 'status' => MerchantAccountState::STEP_PENDING ],
+				]
+			);
+
+		// Middleware throws with the upstream status code, which is 200 for an invalid body.
+		$this->middleware->expects( $this->once() )
+			->method( 'link_merchant_to_mca' )
+			->willThrowException( new Exception( 'Invalid response when linking merchant to MCA', 200 ) );
+
+		$this->expectException( ExceptionWithResponseData::class );
+		$this->expectExceptionMessage( 'Invalid response when linking merchant to MCA' );
+		$this->expectExceptionCode( 400 );
+
+		$this->account->setup_account( self::TEST_ACCOUNT_ID );
 	}
 
 	public function test_setup_account_step_verify() {
@@ -546,6 +676,47 @@ class AccountServiceTest extends UnitTest {
 		}
 	}
 
+	public function test_setup_account_step_link_retry_response_writes_new_created_timestamp() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
+		$this->state->expects( $this->any() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'set_id' => [
+						'status' => MerchantAccountState::STEP_DONE,
+						'data'   => [ 'created_timestamp' => 1 ],
+					],
+					'link'   => [ 'status' => MerchantAccountState::STEP_PENDING ],
+				]
+			);
+
+		$this->middleware->expects( $this->once() )
+			->method( 'link_merchant_to_mca' )
+			->willThrowException( new Exception( 'error', 401 ) );
+
+		// The set_id step is written with a new timestamp, so the next attempt waits
+		// again, and the link step is written as failed.
+		$this->state->expects( $this->once() )
+			->method( 'update_steps' )
+			->with(
+				$this->callback(
+					function ( array $steps ) {
+						return [ 'set_id', 'link' ] === array_keys( $steps )
+							&& $steps['set_id']['data']['created_timestamp'] > 1
+							&& MerchantAccountState::STEP_DONE === $steps['set_id']['status']
+							&& MerchantAccountState::STEP_ERROR === $steps['link']['status'];
+					}
+				)
+			);
+
+		$this->expectException( ApiNotReady::class );
+
+		$this->account->setup_account( self::TEST_ACCOUNT_ID );
+	}
+
 	public function test_setup_account_step_claim() {
 		$this->options->expects( $this->any() )
 			->method( 'get_merchant_id' )
@@ -607,7 +778,7 @@ class AccountServiceTest extends UnitTest {
 			->willThrowException( new Exception( 'error', 403 ) );
 
 		$this->state->expects( $this->once() )
-			->method( 'update' )
+			->method( 'update_steps' )
 			->with(
 				[
 					'claim' => [
@@ -654,6 +825,10 @@ class AccountServiceTest extends UnitTest {
 	}
 
 	public function test_setup_account_step_invalid() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
 		$this->state->expects( $this->once() )
 			->method( 'get' )
 			->willReturn(
@@ -779,7 +954,7 @@ class AccountServiceTest extends UnitTest {
 			->willReturn( $mc_account_state );
 
 		$this->state->expects( $this->once() )
-			->method( 'update' )
+			->method( 'update_steps' )
 			->with( $mc_account_state );
 
 		$this->middleware->expects( $this->never() )
@@ -807,6 +982,58 @@ class AccountServiceTest extends UnitTest {
 
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'A Merchant Center account must be connected' );
+
+		$this->account->setup_account( 0 );
+	}
+
+	public function test_setup_account_with_account_id_no_longer_saved() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->state->expects( $this->never() )->method( 'get' );
+		$this->middleware->expects( $this->never() )->method( 'create_merchant_account' );
+
+		$this->expectException( ExceptionWithResponseData::class );
+		$this->expectExceptionMessage( 'The Merchant Center account was disconnected while connecting. Please try again.' );
+
+		$this->account->setup_account( self::TEST_ACCOUNT_ID );
+	}
+
+	public function test_setup_account_with_account_id_still_cached_after_disconnect() {
+		$this->use_options_with_request_cache( self::TEST_ACCOUNT_ID, 0 );
+
+		$this->state->expects( $this->never() )->method( 'get' );
+		$this->middleware->expects( $this->never() )->method( 'create_merchant_account' );
+
+		$this->expectException( ExceptionWithResponseData::class );
+		$this->expectExceptionMessage( 'The Merchant Center account was disconnected while connecting. Please try again.' );
+
+		$this->account->setup_account( self::TEST_ACCOUNT_ID );
+	}
+
+	public function test_setup_account_disconnected_during_setup_step() {
+		$this->use_options_with_request_cache( self::TEST_ACCOUNT_ID, self::TEST_ACCOUNT_ID );
+
+		$this->state->expects( $this->any() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'verify' => [ 'status' => MerchantAccountState::STEP_PENDING ],
+				]
+			);
+
+		// A disconnect deletes the saved ID while the step waits on Google.
+		$this->site_verification->expects( $this->once() )
+			->method( 'verify_site' )
+			->willReturnCallback(
+				function () {
+					$this->saved_merchant_id = 0;
+				}
+			);
+
+		$this->expectException( ExceptionWithResponseData::class );
+		$this->expectExceptionMessage( 'Unable to connect a Merchant Center account. Please try again.' );
 
 		$this->account->setup_account( self::TEST_ACCOUNT_ID );
 	}
@@ -872,6 +1099,44 @@ class AccountServiceTest extends UnitTest {
 		$this->account->overwrite_claim( self::TEST_ACCOUNT_ID );
 	}
 
+	public function test_overwrite_claim_without_account_id() {
+		$this->options->expects( $this->any() )
+			->method( 'get_merchant_id' )
+			->willReturn( 0 );
+
+		$this->state->expects( $this->any() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'set_id' => [ 'status' => MerchantAccountState::STEP_DONE ],
+					'claim'  => [
+						'status' => MerchantAccountState::STEP_ERROR,
+						'data'   => [ 'overwrite_required' => true ],
+					],
+				]
+			);
+
+		// The disconnect clears the setup progress along with the other account options.
+		$this->options->expects( $this->atLeastOnce() )
+			->method( 'delete' )
+			->withConsecutive(
+				[ OptionsInterface::CONTACT_INFO_SETUP ],
+				[ OptionsInterface::MAPI_DATA_SOURCES ],
+				[ OptionsInterface::MAPI_FAILED_DATA_SOURCES ],
+				[ OptionsInterface::MAPI_RECREATED_DATA_SOURCES ],
+				[ OptionsInterface::MC_SETUP_COMPLETED_AT ],
+				[ OptionsInterface::MERCHANT_ACCOUNT_STATE ]
+			);
+
+		$this->middleware->expects( $this->never() )->method( 'create_merchant_account' );
+		$this->middleware->expects( $this->never() )->method( 'claim_merchant_website' );
+
+		$this->expectException( ExceptionWithResponseData::class );
+		$this->expectExceptionMessage( 'The Merchant Center account was disconnected while connecting. Please try again.' );
+
+		$this->account->overwrite_claim( 0 );
+	}
+
 	public function test_get_connected_status() {
 		$this->options->expects( $this->once() )
 			->method( 'get_merchant_id' )
@@ -914,18 +1179,20 @@ class AccountServiceTest extends UnitTest {
 	}
 
 	public function test_disconnect() {
-		$this->options->expects( $this->exactly( 9 ) )
+		$this->options->expects( $this->exactly( 11 ) )
 			->method( 'delete' )
 			->withConsecutive(
 				[ OptionsInterface::CONTACT_INFO_SETUP ],
 				[ OptionsInterface::MAPI_DATA_SOURCES ],
+				[ OptionsInterface::MAPI_FAILED_DATA_SOURCES ],
 				[ OptionsInterface::MAPI_RECREATED_DATA_SOURCES ],
 				[ OptionsInterface::MC_SETUP_COMPLETED_AT ],
 				[ OptionsInterface::MERCHANT_ACCOUNT_STATE ],
 				[ OptionsInterface::MERCHANT_CENTER ],
 				[ OptionsInterface::SITE_VERIFICATION ],
 				[ OptionsInterface::MERCHANT_ID ],
-				[ OptionsInterface::CLAIMED_URL_HASH ]
+				[ OptionsInterface::CLAIMED_URL_HASH ],
+				[ OptionsInterface::PLUGIN_UPDATE_PENDING_JOBS ]
 			);
 
 		$this->market_service->expects( $this->once() )->method( 'reset_markets' );
@@ -947,17 +1214,70 @@ class AccountServiceTest extends UnitTest {
 		$this->service_based_merchant_state->expects( $this->once() )
 			->method( 'reset_service_based_merchant_status' );
 
+		$this->notification_service->expects( $this->once() )
+			->method( 'clear_cached_results' );
+
 		$this->account->disconnect();
 	}
 
 	public function test_disconnect_never_updates_options() {
 		// GOOGLE_CUSTOMER_REVIEWS is its own dedicated option, untouched by disconnect() — it
 		// naturally survives a disconnect/reconnect cycle without any special-case preservation.
-		// (test_disconnect above already proves delete() only ever targets its exact 8 keys,
+		// (test_disconnect above already proves delete() only ever targets its exact keys,
 		// which don't include GOOGLE_CUSTOMER_REVIEWS.)
 		$this->options->expects( $this->never() )
 			->method( 'update' );
 
 		$this->account->disconnect();
+	}
+
+
+	/**
+	 * Use an options mock that keeps the merchant ID in a request cache, as Options does.
+	 * get_merchant_id() returns the cached ID until get_fresh() reloads the saved one.
+	 *
+	 * @param int $cached_merchant_id The ID this request read earlier.
+	 * @param int $saved_merchant_id  The ID currently saved.
+	 *
+	 * @return MockObject|Options
+	 */
+	private function use_options_with_request_cache( int $cached_merchant_id, int $saved_merchant_id ) {
+		$this->cached_merchant_id = $cached_merchant_id;
+		$this->saved_merchant_id  = $saved_merchant_id;
+
+		$options = $this->createMock( Options::class );
+		$options->method( 'get_fresh' )
+			->willReturnCallback(
+				function ( string $name ) {
+					if ( OptionsInterface::MERCHANT_ID === $name ) {
+						$this->cached_merchant_id = $this->saved_merchant_id;
+					}
+				}
+			);
+		$options->method( 'get_merchant_id' )
+			->willReturnCallback(
+				function () {
+					return $this->cached_merchant_id;
+				}
+			);
+
+		$this->account->set_options_object( $options );
+
+		return $options;
+	}
+
+	/**
+	 * Expect one account creation, which saves the new ID as Middleware does.
+	 */
+	private function expect_account_created(): void {
+		$this->middleware->expects( $this->once() )
+			->method( 'create_merchant_account' )
+			->willReturnCallback(
+				function () {
+					$this->saved_merchant_id  = self::TEST_ACCOUNT_ID;
+					$this->cached_merchant_id = self::TEST_ACCOUNT_ID;
+					return self::TEST_ACCOUNT_ID;
+				}
+			);
 	}
 }

@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Jobs;
 use Automattic\WooCommerce\GoogleListingsAndAds\ActionScheduler\ActionSchedulerInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use Exception;
+use Throwable;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -81,22 +82,58 @@ abstract class AbstractActionSchedulerJob implements ActionSchedulerJobInterface
 		$process_hook = $this->get_process_item_hook();
 		$process_args = [ $items ];
 
-		$this->monitor->validate_failure_rate( $this, $process_hook, $process_args );
+		$this->monitor->validate_failure_rate( $this, $process_hook, $this->get_failure_rate_args( $process_args ) );
 		if ( $this->retry_on_timeout ) {
 			$this->monitor->attach_timeout_monitor( $process_hook, $process_args );
 		}
 
 		try {
 			$this->process_items( $items );
+		} catch ( NonRetryableJobException $exception ) {
+			// Running the same items again would fail the same way, so fail without rescheduling.
+			$this->monitor->detach_timeout_monitor( $process_hook, $process_args );
+
+			throw $exception;
 		} catch ( Exception $exception ) {
 			// reschedule on failure
-			$this->action_scheduler->schedule_immediate( $process_hook, $process_args );
+			$this->action_scheduler->schedule_immediate( $process_hook, [ $this->get_retry_items( $items ) ] );
 
 			// throw the exception again so that it can be logged
 			throw $exception;
 		}
 
 		$this->monitor->detach_timeout_monitor( $process_hook, $process_args );
+	}
+
+	/**
+	 * The action arguments the failure rate is counted against before processing.
+	 *
+	 * Defaults to the current action's arguments, so only failures of these exact
+	 * items count. Return null to count failures of the job's action with any arguments.
+	 *
+	 * @since 3.14.0
+	 *
+	 * @param array $process_args The current action's arguments.
+	 *
+	 * @return array|null
+	 */
+	protected function get_failure_rate_args( array $process_args ): ?array {
+		return $process_args;
+	}
+
+	/**
+	 * The items to reschedule after processing fails.
+	 *
+	 * Defaults to the items that failed, so the retry picks up where it stopped.
+	 *
+	 * @since 3.14.0
+	 *
+	 * @param array $items The job items that failed.
+	 *
+	 * @return array
+	 */
+	protected function get_retry_items( array $items ): array {
+		return $items;
 	}
 
 	/**
@@ -140,4 +177,14 @@ abstract class AbstractActionSchedulerJob implements ActionSchedulerJobInterface
 	 * @throws Exception If an error occurs. The exception will be logged by ActionScheduler.
 	 */
 	abstract protected function process_items( array $items );
+
+	/**
+	 * Report a hook callback that threw, so it can't break the job it was dispatched from.
+	 *
+	 * @param string    $hook  The hook whose callback threw.
+	 * @param Throwable $error
+	 */
+	protected function report_listener_error( string $hook, Throwable $error ): void {
+		do_action( 'woocommerce_gla_error', sprintf( 'A %s callback threw: %s', $hook, $error->getMessage() ), __METHOD__ );
+	}
 }

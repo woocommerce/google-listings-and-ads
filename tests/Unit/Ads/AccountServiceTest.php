@@ -9,8 +9,11 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsConversionAction;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\BillingSetupStatus;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Merchant;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Middleware;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\Connection as TagManagerConnection;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\ExceptionWithResponseData;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\AdsAccountState;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\FreshReadOptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\MerchantAccountState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\TransientsInterface;
@@ -19,6 +22,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\Containe
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection;
 use Exception;
 use PHPUnit\Framework\MockObject\MockObject;
+use wpdb;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -62,6 +66,15 @@ class AccountServiceTest extends UnitTest {
 	/** @var Connection $connection */
 	protected $connection;
 
+	/** @var MockObject|wpdb $wpdb */
+	protected $wpdb;
+
+	/** @var MockObject|TagManagerConnection $tag_manager_connection */
+	protected $tag_manager_connection;
+
+	/** @var MockObject|NotificationService $notification_service */
+	protected $notification_service;
+
 	protected const TEST_ACCOUNT_ID        = 1234567890;
 	protected const TEST_ACCOUNT_OCID      = 9876543210;
 	protected const TEST_OLD_ACCOUNT_ID    = 2345678901;
@@ -82,27 +95,34 @@ class AccountServiceTest extends UnitTest {
 		'sub_account'       => true,
 		'created_timestamp' => 1643833342,
 	];
+	protected const TEST_NO_CONVERSION_TAG = [
+		'id'      => null,
+		'enabled' => false,
+	];
 	protected const TEST_CONNECTED_DATA    = [
-		'id'       => self::TEST_ACCOUNT_ID,
-		'ocid'     => self::TEST_ACCOUNT_OCID,
-		'currency' => 'EUR',
-		'symbol'   => '€',
-		'status'   => 'connected',
+		'id'             => self::TEST_ACCOUNT_ID,
+		'ocid'           => self::TEST_ACCOUNT_OCID,
+		'currency'       => 'EUR',
+		'symbol'         => '€',
+		'status'         => 'connected',
+		'conversion_tag' => self::TEST_NO_CONVERSION_TAG,
 	];
 	protected const TEST_INCOMPLETE_DATA   = [
-		'id'       => self::TEST_ACCOUNT_ID,
-		'ocid'     => self::TEST_ACCOUNT_OCID,
-		'currency' => 'EUR',
-		'symbol'   => '€',
-		'status'   => 'incomplete',
-		'step'     => 'billing',
+		'id'             => self::TEST_ACCOUNT_ID,
+		'ocid'           => self::TEST_ACCOUNT_OCID,
+		'currency'       => 'EUR',
+		'symbol'         => '€',
+		'status'         => 'incomplete',
+		'step'           => 'billing',
+		'conversion_tag' => self::TEST_NO_CONVERSION_TAG,
 	];
 	protected const TEST_DISCONNECTED_DATA = [
-		'id'       => 0,
-		'ocid'     => null,
-		'currency' => null,
-		'symbol'   => '$',
-		'status'   => 'disconnected',
+		'id'             => 0,
+		'ocid'           => null,
+		'currency'       => null,
+		'symbol'         => '$',
+		'status'         => 'disconnected',
+		'conversion_tag' => self::TEST_NO_CONVERSION_TAG,
 	];
 	protected const TEST_CONVERSION_ACTION = [
 		'id'   => 12345678,
@@ -114,15 +134,29 @@ class AccountServiceTest extends UnitTest {
 	 */
 	public function setUp(): void {
 		parent::setUp();
-		$this->ads               = $this->createMock( Ads::class );
-		$this->conversion_action = $this->createMock( AdsConversionAction::class );
-		$this->merchant          = $this->createMock( Merchant::class );
-		$this->middleware        = $this->createMock( Middleware::class );
-		$this->state             = $this->createMock( AdsAccountState::class );
-		$this->merchant_state    = $this->createMock( MerchantAccountState::class );
-		$this->options           = $this->createMock( OptionsInterface::class );
-		$this->transients        = $this->createMock( TransientsInterface::class );
-		$this->connection        = $this->createMock( Connection::class );
+		$this->ads                    = $this->createMock( Ads::class );
+		$this->conversion_action      = $this->createMock( AdsConversionAction::class );
+		$this->merchant               = $this->createMock( Merchant::class );
+		$this->middleware             = $this->createMock( Middleware::class );
+		$this->state                  = $this->createMock( AdsAccountState::class );
+		$this->merchant_state         = $this->createMock( MerchantAccountState::class );
+		$this->options                = $this->createMock( OptionsInterface::class );
+		$this->transients             = $this->createMock( TransientsInterface::class );
+		$this->connection             = $this->createMock( Connection::class );
+		$this->tag_manager_connection = $this->getMockBuilder( TagManagerConnection::class )
+			->disableOriginalConstructor()
+			->onlyMethods( [ 'get_connection_data', 'has_ads_conversion_conflict' ] )
+			->getMock();
+
+		// Connected by default so the conflict-only tests below don't need to opt in separately.
+		$this->tag_manager_connection->method( 'get_connection_data' )->willReturn(
+			[ 'container_public_id' => 'GTM-TEST1234' ]
+		);
+
+		$this->notification_service = $this->createMock( NotificationService::class );
+		$this->wpdb                 = $this->createMock( wpdb::class );
+		$this->wpdb->dbname         = 'test_db';
+		$this->wpdb->prefix         = 'wp_';
 
 		$this->container = new Container();
 		$this->container->addShared( Ads::class, $this->ads );
@@ -132,6 +166,9 @@ class AccountServiceTest extends UnitTest {
 		$this->container->addShared( MerchantAccountState::class, $this->merchant_state );
 		$this->container->addShared( TransientsInterface::class, $this->transients );
 		$this->container->addShared( Connection::class, $this->connection );
+		$this->container->addShared( wpdb::class, $this->wpdb );
+		$this->container->addShared( TagManagerConnection::class, $this->tag_manager_connection );
+		$this->container->addShared( NotificationService::class, $this->notification_service );
 
 		$this->account = new AccountService( $this->state );
 		$this->account->set_container( $this->container );
@@ -206,6 +243,111 @@ class AccountServiceTest extends UnitTest {
 			self::TEST_INCOMPLETE_DATA +
 			self::TEST_STEP_DATA,
 			$this->account->get_connected_account()
+		);
+	}
+
+	public function test_get_connected_account_with_conversion_tag_enabled_when_no_gtm_conflict() {
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ACCOUNT_ID );
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[ OptionsInterface::ADS_ACCOUNT_OCID, null, self::TEST_ACCOUNT_OCID ],
+				[ OptionsInterface::ADS_ACCOUNT_CURRENCY, null, self::TEST_CURRENCY ],
+				[
+					OptionsInterface::ADS_CONVERSION_ACTION,
+					null,
+					[
+						'conversion_id'    => 'AW-123456789',
+						'conversion_label' => 'abcDEF123',
+					],
+				],
+			]
+		);
+		$this->tag_manager_connection->method( 'has_ads_conversion_conflict' )->willReturn( false );
+
+		$connected_account = $this->account->get_connected_account();
+
+		$this->assertSame(
+			[
+				'id'      => 'AW-123456789',
+				'enabled' => true,
+			],
+			$connected_account['conversion_tag']
+		);
+	}
+
+	public function test_get_connected_account_with_conversion_tag_disabled_when_gtm_conflict() {
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ACCOUNT_ID );
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[ OptionsInterface::ADS_ACCOUNT_OCID, null, self::TEST_ACCOUNT_OCID ],
+				[ OptionsInterface::ADS_ACCOUNT_CURRENCY, null, self::TEST_CURRENCY ],
+				[
+					OptionsInterface::ADS_CONVERSION_ACTION,
+					null,
+					[
+						'conversion_id'    => 'AW-123456789',
+						'conversion_label' => 'abcDEF123',
+					],
+				],
+			]
+		);
+		$this->tag_manager_connection->method( 'has_ads_conversion_conflict' )->willReturn( true );
+
+		$connected_account = $this->account->get_connected_account();
+
+		$this->assertSame(
+			[
+				'id'      => 'AW-123456789',
+				'enabled' => false,
+			],
+			$connected_account['conversion_tag']
+		);
+	}
+
+	public function test_get_connected_account_with_conversion_tag_enabled_when_conflict_is_detected_but_container_is_not_connected() {
+		// A stored conflict alone isn't enough to disable the native tag: if there's no connected
+		// Tag Manager container, its own Ads tag never runs on the storefront, so there's nothing
+		// actually tracking the conversion to give way to.
+		$this->options->method( 'get_ads_id' )->willReturn( self::TEST_ACCOUNT_ID );
+		$this->options->method( 'get' )->willReturnMap(
+			[
+				[ OptionsInterface::ADS_ACCOUNT_OCID, null, self::TEST_ACCOUNT_OCID ],
+				[ OptionsInterface::ADS_ACCOUNT_CURRENCY, null, self::TEST_CURRENCY ],
+				[
+					OptionsInterface::ADS_CONVERSION_ACTION,
+					null,
+					[
+						'conversion_id'    => 'AW-123456789',
+						'conversion_label' => 'abcDEF123',
+					],
+				],
+			]
+		);
+		$this->tag_manager_connection->method( 'has_ads_conversion_conflict' )->willReturn( true );
+
+		// Container::addShared() appends rather than replaces, so re-registering the same id on
+		// $this->container wouldn't actually override the "connected" mock already shared in
+		// setUp() — the first definition registered still wins. A fresh container, built the
+		// same way as setUp()'s but with a disconnected Tag Manager mock, sidesteps that.
+		$disconnected_tag_manager = $this->getMockBuilder( TagManagerConnection::class )
+			->disableOriginalConstructor()
+			->onlyMethods( [ 'get_connection_data', 'has_ads_conversion_conflict' ] )
+			->getMock();
+		$disconnected_tag_manager->method( 'get_connection_data' )->willReturn( [] );
+		$disconnected_tag_manager->method( 'has_ads_conversion_conflict' )->willReturn( true );
+
+		$container = new Container();
+		$container->addShared( TagManagerConnection::class, $disconnected_tag_manager );
+		$this->account->set_container( $container );
+
+		$connected_account = $this->account->get_connected_account();
+
+		$this->assertSame(
+			[
+				'id'      => 'AW-123456789',
+				'enabled' => true,
+			],
+			$connected_account['conversion_tag']
 		);
 	}
 
@@ -290,6 +432,46 @@ class AccountServiceTest extends UnitTest {
 		$this->account->use_existing_account( self::TEST_ACCOUNT_ID );
 	}
 
+	public function test_use_existing_account_same_account_with_reverted_state() {
+		$this->options->expects( $this->once() )
+			->method( 'get_ads_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
+		$this->state->expects( $this->once() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'set_id'  => [ 'status' => AdsAccountState::STEP_PENDING ],
+					'billing' => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		$this->state->expects( $this->once() )
+			->method( 'get_fresh' )
+			->willReturn(
+				[
+					'set_id'  => [ 'status' => AdsAccountState::STEP_PENDING ],
+					'billing' => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		// The account is already linked, so it must not be linked again.
+		$this->middleware->expects( $this->never() )
+			->method( 'link_ads_account' );
+
+		// Billing is left for setup_account() to check.
+		$this->state->expects( $this->once() )
+			->method( 'update' )
+			->with(
+				[
+					'set_id'  => [ 'status' => AdsAccountState::STEP_DONE ],
+					'billing' => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		$this->account->use_existing_account( self::TEST_ACCOUNT_ID );
+	}
+
 	public function test_use_existing_account() {
 		$this->options->expects( $this->once() )
 			->method( 'get_ads_id' )
@@ -297,6 +479,14 @@ class AccountServiceTest extends UnitTest {
 
 		$this->state->expects( $this->once() )
 			->method( 'get' )
+			->willReturn(
+				[
+					'set_id' => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		$this->state->expects( $this->once() )
+			->method( 'get_fresh' )
 			->willReturn(
 				[
 					'set_id' => [ 'status' => AdsAccountState::STEP_PENDING ],
@@ -313,6 +503,50 @@ class AccountServiceTest extends UnitTest {
 				[
 					'set_id'  => [ 'status' => AdsAccountState::STEP_DONE ],
 					'billing' => [ 'status' => AdsAccountState::STEP_DONE ],
+				]
+			);
+
+		$this->account->use_existing_account( self::TEST_ACCOUNT_ID );
+	}
+
+	public function test_use_existing_account_preserves_concurrent_completions() {
+		$this->options->expects( $this->once() )
+			->method( 'get_ads_id' )
+			->willReturn( 0 );
+
+		$this->state->expects( $this->once() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'set_id'         => [ 'status' => AdsAccountState::STEP_PENDING ],
+					'account_access' => [ 'status' => AdsAccountState::STEP_PENDING ],
+					'billing'        => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		// Another request completed the account_access step while the account
+		// was being linked, so the fresh read differs from the initial one.
+		$this->state->expects( $this->once() )
+			->method( 'get_fresh' )
+			->willReturn(
+				[
+					'set_id'         => [ 'status' => AdsAccountState::STEP_PENDING ],
+					'account_access' => [ 'status' => AdsAccountState::STEP_DONE ],
+					'billing'        => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		$this->middleware->expects( $this->once() )
+			->method( 'link_ads_account' )
+			->with( self::TEST_ACCOUNT_ID );
+
+		$this->state->expects( $this->once() )
+			->method( 'update' )
+			->with(
+				[
+					'set_id'         => [ 'status' => AdsAccountState::STEP_DONE ],
+					'account_access' => [ 'status' => AdsAccountState::STEP_DONE ],
+					'billing'        => [ 'status' => AdsAccountState::STEP_DONE ],
 				]
 			);
 
@@ -337,16 +571,23 @@ class AccountServiceTest extends UnitTest {
 			->willReturn( [ 'id' => self::TEST_ACCOUNT_ID ] );
 
 		$this->state->expects( $this->once() )
-			->method( 'update' );
+			->method( 'update_steps' );
 
 		$this->assertEquals( [ 'id' => self::TEST_ACCOUNT_ID ], $this->account->setup_account() );
 	}
 
 	public function test_setup_account_step_account_access() {
-		// Mock return values
+		// Mock return values. The conversion_action step also reads the stored
+		// ADS_CONVERSION_ACTION option, which returns its default here.
 		$this->options->method( 'get' )
-			->with( OptionsInterface::ADS_BILLING_URL, '' )
-			->willReturn( self::TEST_BILLING_URL );
+			->willReturnCallback(
+				function ( $name, $default_value = null ) {
+					if ( OptionsInterface::ADS_BILLING_URL === $name ) {
+						return self::TEST_BILLING_URL;
+					}
+					return $default_value;
+				}
+			);
 
 		$this->connection->method( 'get_status' )
 			->willReturn( [ 'email' => 'test@domain.com' ] );
@@ -560,7 +801,7 @@ class AccountServiceTest extends UnitTest {
 			->willReturn( $ads_account_state );
 
 		$this->state->expects( $this->once() )
-			->method( 'update' )
+			->method( 'update_steps' )
 			->with( $ads_account_state );
 
 		$this->middleware->expects( $this->never() )
@@ -582,6 +823,10 @@ class AccountServiceTest extends UnitTest {
 				]
 			);
 
+		$this->wpdb->expects( $this->once() )
+			->method( 'get_var' )
+			->willReturn( '1' );
+
 		$this->conversion_action->expects( $this->once() )
 			->method( 'create_conversion_action' )
 			->willReturn( self::TEST_CONVERSION_ACTION );
@@ -593,7 +838,202 @@ class AccountServiceTest extends UnitTest {
 				self::TEST_CONVERSION_ACTION
 			);
 
+		// The lock is released once the conversion action is stored.
+		$this->wpdb->expects( $this->once() )
+			->method( 'query' );
+
 		$this->assertEquals( [ 'id' => self::TEST_ACCOUNT_ID ], $this->account->setup_account() );
+	}
+
+	public function test_setup_account_step_conversion_action_locked_by_another_request() {
+		$this->options->expects( $this->once() )
+			->method( 'get_ads_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
+		$this->state->expects( $this->once() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'conversion_action' => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		$this->wpdb->expects( $this->once() )
+			->method( 'get_var' )
+			->willReturn( '0' );
+
+		$this->conversion_action->expects( $this->never() )
+			->method( 'create_conversion_action' );
+
+		$this->options->expects( $this->never() )
+			->method( 'update' );
+
+		// The lock isn't held by this request, so it must not release it.
+		$this->wpdb->expects( $this->never() )
+			->method( 'query' );
+
+		// The step stays pending, so a later setup retries it if the other request fails.
+		$this->state->expects( $this->never() )
+			->method( 'update_steps' );
+
+		$this->assertEquals( [ 'id' => self::TEST_ACCOUNT_ID ], $this->account->setup_account() );
+	}
+
+	public function test_setup_account_step_conversion_action_without_lock_support() {
+		$this->options->expects( $this->once() )
+			->method( 'get_ads_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
+		$this->state->expects( $this->once() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'conversion_action' => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		// GET_LOCK() returns NULL when locking isn't available.
+		$this->wpdb->expects( $this->once() )
+			->method( 'get_var' )
+			->willReturn( null );
+
+		$this->conversion_action->expects( $this->once() )
+			->method( 'create_conversion_action' )
+			->willReturn( self::TEST_CONVERSION_ACTION );
+
+		$this->wpdb->expects( $this->never() )
+			->method( 'query' );
+
+		$this->assertEquals( [ 'id' => self::TEST_ACCOUNT_ID ], $this->account->setup_account() );
+	}
+
+	public function test_setup_account_step_conversion_action_already_stored() {
+		$this->options->expects( $this->once() )
+			->method( 'get_ads_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
+		$this->options->method( 'get' )
+			->with( OptionsInterface::ADS_CONVERSION_ACTION )
+			->willReturn( self::TEST_CONVERSION_ACTION );
+
+		$this->state->expects( $this->once() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'conversion_action' => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		$this->conversion_action->expects( $this->never() )
+			->method( 'create_conversion_action' );
+
+		$this->options->expects( $this->never() )
+			->method( 'update' );
+
+		$this->wpdb->expects( $this->never() )
+			->method( 'get_var' );
+
+		$this->assertEquals( [ 'id' => self::TEST_ACCOUNT_ID ], $this->account->setup_account() );
+	}
+
+	public function test_setup_account_step_conversion_action_stored_while_waiting_for_lock() {
+		$options = $this->createMock( FreshReadOptionsInterface::class );
+		$this->account->set_options_object( $options );
+
+		$options->expects( $this->once() )
+			->method( 'get_ads_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
+		// The cached read before the lock sees no action.
+		$options->method( 'get' )
+			->with( OptionsInterface::ADS_CONVERSION_ACTION )
+			->willReturn( null );
+
+		// The fresh read inside the lock sees the action another request stored.
+		$options->expects( $this->once() )
+			->method( 'get_fresh' )
+			->with( OptionsInterface::ADS_CONVERSION_ACTION )
+			->willReturn( self::TEST_CONVERSION_ACTION );
+
+		$this->state->expects( $this->once() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'conversion_action' => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		$this->wpdb->expects( $this->once() )
+			->method( 'get_var' )
+			->willReturn( '1' );
+
+		$this->conversion_action->expects( $this->never() )
+			->method( 'create_conversion_action' );
+
+		$options->expects( $this->never() )
+			->method( 'update' );
+
+		// The lock is released, and the step is done because an action is stored.
+		$this->wpdb->expects( $this->once() )
+			->method( 'query' );
+
+		$this->state->expects( $this->once() )
+			->method( 'update_steps' )
+			->with(
+				[
+					'conversion_action' => [
+						'status'  => AdsAccountState::STEP_DONE,
+						'message' => '',
+					],
+				]
+			);
+
+		$this->assertEquals( [ 'id' => self::TEST_ACCOUNT_ID ], $this->account->setup_account() );
+	}
+
+	public function test_setup_account_step_conversion_action_error_releases_lock() {
+		$this->options->expects( $this->once() )
+			->method( 'get_ads_id' )
+			->willReturn( self::TEST_ACCOUNT_ID );
+
+		$this->state->expects( $this->once() )
+			->method( 'get' )
+			->willReturn(
+				[
+					'conversion_action' => [ 'status' => AdsAccountState::STEP_PENDING ],
+				]
+			);
+
+		$this->wpdb->expects( $this->once() )
+			->method( 'get_var' )
+			->willReturn( '1' );
+
+		$this->conversion_action->expects( $this->once() )
+			->method( 'create_conversion_action' )
+			->willThrowException( new Exception( 'error' ) );
+
+		$this->options->expects( $this->never() )
+			->method( 'update' );
+
+		// The lock is released even though creating the action failed.
+		$this->wpdb->expects( $this->once() )
+			->method( 'query' );
+
+		$this->state->expects( $this->once() )
+			->method( 'update_steps' )
+			->with(
+				[
+					'conversion_action' => [
+						'status'  => AdsAccountState::STEP_ERROR,
+						'message' => 'error',
+					],
+				]
+			);
+
+		$this->expectException( Exception::class );
+		$this->expectExceptionMessage( 'error' );
+
+		$this->account->setup_account();
 	}
 
 	public function test_setup_account_step_invalid() {
@@ -780,7 +1220,7 @@ class AccountServiceTest extends UnitTest {
 	}
 
 	public function test_disconnect() {
-		$this->options->expects( $this->exactly( 12 ) )
+		$this->options->expects( $this->exactly( 13 ) )
 			->method( 'delete' )
 			->withConsecutive(
 				[ OptionsInterface::ADS_ACCOUNT_CURRENCY ],
@@ -792,16 +1232,23 @@ class AccountServiceTest extends UnitTest {
 				[ OptionsInterface::ADS_EU_POLITICAL_DECLARATIONS_COMPLETE ],
 				[ OptionsInterface::ADS_HAS_UNCLAIMED_INCENTIVE ],
 				[ OptionsInterface::ADS_ID ],
+				[ OptionsInterface::ADS_INCENTIVE_APPLIED ],
 				[ OptionsInterface::ADS_INCENTIVE_APPLY_ERROR ],
 				[ OptionsInterface::ADS_SETUP_COMPLETED_AT ],
 				[ OptionsInterface::CAMPAIGN_CONVERT_STATUS ]
 			);
 
-		$this->transients->expects( $this->exactly( 1 ) )
+		$this->transients->expects( $this->exactly( 4 ) )
 			->method( 'delete' )
 			->withConsecutive(
 				[ TransientsInterface::ADS_CAMPAIGN_COUNT ],
+				[ TransientsInterface::ADS_SERVING_CAMPAIGN_COUNT ],
+				[ TransientsInterface::ADS_INCENTIVE_APPLIED_CHECK ],
+				[ TransientsInterface::ADS_BILLING_STATUS ],
 			);
+
+		$this->notification_service->expects( $this->once() )
+			->method( 'clear_cached_results' );
 
 		$this->account->disconnect();
 	}

@@ -21,11 +21,19 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsConversionAction;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsReport;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAssetGroupAsset;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAsset;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsImageFetcher;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\BudgetMetrics;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\BudgetRecommendations;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\AccountManagementApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\BusinessInformationApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\BusinessProfileApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\VerificationsApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Connection;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\JetpackAuthCircuitBreaker;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantAccessCircuitBreaker;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MerchantApiClient;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\MerchantApiException;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\TagManager\TagManagerApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountBusinessInfoService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountHomepageService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountIssuesService;
@@ -45,12 +53,14 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\MerchantPriceBenchmar
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Middleware;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Settings;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\SiteVerification;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\SearchConsole\SearchConsoleApiClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\AccountReconnect;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\WPError;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\WPErrorTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\Ads\GoogleAdsClient;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notes\ReconnectWordPress;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\MerchantAccountState;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\Options;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\TransientsInterface;
@@ -73,6 +83,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Psr\Http\Message\RequestI
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Psr\Http\Message\ResponseInterface;
 use Google\Ads\GoogleAds\Util\V23\GoogleAdsFailures;
 use Jetpack_Options;
+use Throwable;
 
 /**
  * Class GoogleServiceProvider
@@ -83,6 +94,44 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 
 	use PluginHelper;
 	use WPErrorTrait;
+
+	/**
+	 * Default time limit in seconds for a request on the shared client.
+	 *
+	 * A job action has 300 seconds before Action Scheduler marks it failed, and the
+	 * first status refresh page makes at least two requests. With one retry after a
+	 * response timeout, a request waits at most about 2 × 30 seconds plus backoff.
+	 *
+	 * @since 3.14.0
+	 */
+	protected const REQUEST_TIMEOUT = 30.0;
+
+	/**
+	 * Default time limit in seconds for connecting to the Connect Server.
+	 *
+	 * @since 3.14.0
+	 */
+	protected const CONNECT_TIMEOUT = 10.0;
+
+	/**
+	 * Default number of retries for a transient failure: 429, 5xx, a connection
+	 * error, or another transport failure.
+	 *
+	 * @since 3.14.0
+	 */
+	protected const RETRY_LIMIT = 3;
+
+	/**
+	 * A response timeout is retried only while the request has had fewer retries
+	 * than this, so slow responses can't use up the general retry limit.
+	 *
+	 * A response that was slow once is likely to be slow again, and each attempt can
+	 * wait the full request timeout, so retrying it as often as a fast failure would
+	 * spend most of a job action's 300 seconds waiting.
+	 *
+	 * @since 3.14.0
+	 */
+	protected const RESPONSE_TIMEOUT_RETRY_LIMIT = 1;
 
 	/**
 	 * Array of classes provided by this container.
@@ -112,11 +161,18 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		AdsAssetGenerationService::class          => true,
 		AdsAssetGroupAsset::class                 => true,
 		AdsAsset::class                           => true,
+		AdsImageFetcher::class                    => true,
 		BudgetMetrics::class                      => true,
 		BudgetRecommendations::class              => true,
+		AccountManagementApiClient::class         => true,
+		BusinessInformationApiClient::class       => true,
+		BusinessProfileApiClient::class           => true,
+		VerificationsApiClient::class             => true,
 		'connect_server_root'                     => true,
 		Connection::class                         => true,
 		MerchantApiClient::class                  => true,
+		SearchConsoleApiClient::class             => true,
+		TagManagerApiClient::class                => true,
 		MapiProductsService::class                => true,
 		MapiDataSourcesService::class             => true,
 		MapiProductInputsService::class           => true,
@@ -150,19 +206,20 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		$this->add( Settings::class );
 
 		$this->share( Ads::class, GoogleAdsClient::class );
-		$this->share( AdsIncentives::class, GoogleAdsClient::class, WC::class );
+		$this->share( AdsIncentives::class, GoogleAdsClient::class, WC::class, TransientsInterface::class );
 		$this->share( AdsAssetGroup::class, GoogleAdsClient::class, AdsAssetGroupAsset::class, AdsCampaign::class );
 		$this->share( AdsCampaign::class, GoogleAdsClient::class, AdsCampaignBudget::class, AdsCampaignCriterion::class, GoogleHelper::class, AdsCampaignLabel::class, AdsCampaignAsset::class );
 		$this->share( AdsCampaignAsset::class, GoogleAdsClient::class );
 		$this->share( AdsCampaignBudget::class, GoogleAdsClient::class );
 		$this->share( AdsAssetGroupAsset::class, GoogleAdsClient::class, AdsAsset::class );
-		$this->share( AdsAsset::class, GoogleAdsClient::class, WP::class );
+		$this->share( AdsAsset::class, GoogleAdsClient::class, WP::class, AdsImageFetcher::class );
+		$this->share( AdsImageFetcher::class, WP::class );
 		$this->share( AdsCampaignCriterion::class );
 		$this->share( AdsCampaignLabel::class, GoogleAdsClient::class );
 		$this->share( AdsConversionAction::class, GoogleAdsClient::class );
 		$this->share( AdsReport::class, GoogleAdsClient::class );
 		$this->share( AdsRecommendationsService::class, GoogleAdsClient::class );
-		$this->share( AdsAssetGenerationService::class, GoogleAdsClient::class );
+		$this->share( AdsAssetGenerationService::class, GoogleAdsClient::class, AdsAsset::class );
 		$this->share( BudgetMetrics::class, GoogleAdsClient::class, MerchantMetrics::class );
 		$this->share( BudgetRecommendations::class, GoogleAdsClient::class, MerchantMetrics::class );
 
@@ -172,7 +229,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 
 		$this->share( MerchantPriceBenchmarks::class, MerchantApiClient::class );
 
-		$this->share( SiteVerification::class );
+		$this->share( SiteVerification::class, MerchantAccountState::class );
 
 		$this->getContainer()->add( 'connect_server_root', $this->get_connect_server_url_root() );
 	}
@@ -200,11 +257,83 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 			// Innermost: retry transient failures before handle_response_status() turns them into exceptions.
 			$handler_stack->push( $this->retry_on_transient_error(), 'retry_on_transient_error' );
 
-			return new GuzzleClient( [ 'handler' => $handler_stack ] );
+			return new GuzzleClient(
+				[
+					'handler'         => $handler_stack,
+					'timeout'         => $this->get_request_timeout(),
+					'connect_timeout' => $this->get_connect_timeout(),
+				]
+			);
 		};
 
 		$this->share_concrete( GuzzleClient::class, new Definition( GuzzleClient::class, $callback ) );
 		$this->share_concrete( ClientInterface::class, new Definition( GuzzleClient::class, $callback ) );
+	}
+
+	/**
+	 * The default time limit in seconds for a whole request on the shared client.
+	 *
+	 * Without a limit, a slow response keeps a background job waiting until Action
+	 * Scheduler marks it failed at 300 seconds, along with the other actions it
+	 * claimed in the same batch. The retry middleware can send a single request more
+	 * than once, so keep the limit well under that window.
+	 *
+	 * @since 3.14.0
+	 *
+	 * @return float
+	 */
+	protected function get_request_timeout(): float {
+		/**
+		 * Filters the time limit in seconds for a request to the Connect Server.
+		 *
+		 * Requests that set their own timeout, such as Google Ads calls, are not affected.
+		 *
+		 * @since 3.14.0
+		 *
+		 * @param float $timeout Time limit in seconds. Defaults to 30.
+		 */
+		$timeout = apply_filters( 'woocommerce_gla_request_timeout', self::REQUEST_TIMEOUT );
+
+		return self::sanitize_timeout( $timeout, self::REQUEST_TIMEOUT );
+	}
+
+	/**
+	 * The default time limit in seconds for connecting to the Connect Server.
+	 *
+	 * @since 3.14.0
+	 *
+	 * @return float
+	 */
+	protected function get_connect_timeout(): float {
+		/**
+		 * Filters the time limit in seconds for connecting to the Connect Server.
+		 *
+		 * @since 3.14.0
+		 *
+		 * @param float $timeout Time limit in seconds. Defaults to 10.
+		 */
+		$timeout = apply_filters( 'woocommerce_gla_connect_timeout', self::CONNECT_TIMEOUT );
+
+		return self::sanitize_timeout( $timeout, self::CONNECT_TIMEOUT );
+	}
+
+	/**
+	 * Use a filtered timeout only when it's a positive number, since any callback
+	 * can return the wrong type, and zero means no limit at all in Guzzle.
+	 *
+	 * @since 3.14.0
+	 *
+	 * @param mixed $timeout  The filtered timeout in seconds.
+	 * @param float $fallback The default timeout in seconds.
+	 *
+	 * @return float
+	 */
+	private static function sanitize_timeout( $timeout, float $fallback ): float {
+		if ( ! is_numeric( $timeout ) || (float) $timeout <= 0 ) {
+			return $fallback;
+		}
+
+		return (float) $timeout;
 	}
 
 	/**
@@ -230,23 +359,33 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	}
 
 	/**
-	 * Retry middleware for transient Merchant API failures: HTTP 429, 5xx, and
-	 * connection errors. Honors a Retry-After header when present, otherwise uses
-	 * capped exponential backoff with jitter.
+	 * Retry middleware for transient failures of every Google request sent through this
+	 * client: HTTP 429, 5xx, connection errors, and response timeouts. Honors a Retry-After header when present,
+	 * otherwise uses capped exponential backoff with jitter. Creating a Business Profile post
+	 * and reading a location's verification state are never retried; see
+	 * {@see self::is_business_profile_post_create()} and
+	 * {@see self::is_business_profile_verification_read()}.
 	 *
 	 * @return callable
 	 */
 	protected function retry_on_transient_error(): callable {
-		$limit = (int) apply_filters( 'woocommerce_gla_mapi_retry_limit', 3 );
+		$limit = (int) apply_filters( 'woocommerce_gla_mapi_retry_limit', self::RETRY_LIMIT );
 
 		return GuzzleMiddleware::retry(
 			function ( int $retries, RequestInterface $request, ?ResponseInterface $response = null, ?\Throwable $reason = null ) use ( $limit ): bool {
-				if ( $retries >= $limit ) {
+				if ( $retries >= $limit || $this->is_business_profile_post_create( $request ) || $this->is_business_profile_verification_read( $request ) ) {
 					return false;
 				}
 
 				// No response means the request did not complete.
 				if ( ! $response instanceof ResponseInterface ) {
+					// A response timeout may have reached the server after the request was
+					// sent, so treat it like the other transport failures below. It has also
+					// already waited the full timeout, so it gets fewer retries.
+					if ( $reason instanceof ConnectException && self::is_response_timeout( $reason ) ) {
+						return $retries < self::RESPONSE_TIMEOUT_RETRY_LIMIT && $this->is_retryable_request( $request );
+					}
+
 					// A connection error never reached the server, so any method is safe.
 					if ( $reason instanceof ConnectException ) {
 						return true;
@@ -301,8 +440,29 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	}
 
 	/**
-	 * Whether a request is safe to retry on a 5xx: idempotent methods, or the product
-	 * upsert/batch endpoints where a POST is an upsert rather than a create.
+	 * Whether a connection exception is a timeout after the request was sent.
+	 *
+	 * Guzzle reports every cURL timeout as a ConnectException, whether the limit ran
+	 * out while connecting or while waiting for the response. cURL uses error 28 for
+	 * both, so the bytes already sent tell them apart.
+	 *
+	 * @since 3.14.0
+	 *
+	 * @param ConnectException $exception
+	 *
+	 * @return bool
+	 */
+	private static function is_response_timeout( ConnectException $exception ): bool {
+		$context = $exception->getHandlerContext();
+
+		// 28 is CURLE_OPERATION_TIMEDOUT. The literal avoids depending on the cURL extension's constants.
+		return 28 === (int) ( $context['errno'] ?? 0 ) && (int) ( $context['request_size'] ?? 0 ) > 0;
+	}
+
+	/**
+	 * Whether a request is safe to retry when it may have been applied (a 5xx, a
+	 * response timeout, or another transport failure): idempotent methods, or the
+	 * product upsert/batch endpoints where a POST is an upsert rather than a create.
 	 *
 	 * @param RequestInterface $request
 	 *
@@ -316,6 +476,32 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		$path = $request->getUri()->getPath();
 
 		return false !== strpos( $path, 'productInputs' ) || '/batch' === substr( $path, -6 );
+	}
+
+	/**
+	 * Whether a request creates a Google Business Profile post. It's sent while the editor waits
+	 * on a publish, and the merchant retries a failed one by saving the post again, so it's only
+	 * ever sent once.
+	 *
+	 * @param RequestInterface $request
+	 *
+	 * @return bool
+	 */
+	protected function is_business_profile_post_create( RequestInterface $request ): bool {
+		return 'POST' === strtoupper( $request->getMethod() ) && '/localPosts' === substr( $request->getUri()->getPath(), -11 );
+	}
+
+	/**
+	 * Whether a request reads a Google Business Profile location's verification state. It's sent
+	 * while the editor waits on a publish, and a failed read only means the post is stored as a
+	 * plain success, so it's only ever sent once.
+	 *
+	 * @param RequestInterface $request
+	 *
+	 * @return bool
+	 */
+	protected function is_business_profile_verification_read( RequestInterface $request ): bool {
+		return 'GET' === strtoupper( $request->getMethod() ) && '/VoiceOfMerchantState' === substr( $request->getUri()->getPath(), -21 );
 	}
 
 	/**
@@ -348,6 +534,11 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 			ClientInterface::class,
 			$this->get_connect_server_url_root( 'google/google-merchant' )
 		);
+		$this->share(
+			SearchConsoleApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/webmasters/v3' )
+		);
 		$this->share( MapiProductsService::class, MerchantApiClient::class );
 		$this->share( MapiDataSourcesService::class, MerchantApiClient::class );
 		$this->share( MapiProductInputsService::class, MerchantApiClient::class, MapiDataSourcesService::class );
@@ -360,6 +551,36 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		$this->share( MapiAccountShippingSettingsService::class, MerchantApiClient::class );
 		$this->share( MapiAccountRegionsService::class, MerchantApiClient::class );
 		$this->share( MapiAccountServicesService::class, MerchantApiClient::class );
+
+		// Business Profile is split across four real hosts: this one is the legacy My Business
+		// v4 API (local posts). The other three each need their own base URL, so each gets its
+		// own class -- a type-hinted constructor can't otherwise tell apart multiple instances
+		// of the same generic client.
+		$this->share(
+			BusinessProfileApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/google-gbp/v4' )
+		);
+		$this->share(
+			AccountManagementApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/google-gbp-account-management/v1' )
+		);
+		$this->share(
+			BusinessInformationApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/google-gbp-business-information/v1' )
+		);
+		$this->share(
+			VerificationsApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/google-gbp-verifications/v1' )
+		);
+		$this->share(
+			TagManagerApiClient::class,
+			ClientInterface::class,
+			$this->get_connect_server_url_root( 'google/google-gtm/v2' )
+		);
 	}
 
 	/**
@@ -415,6 +636,9 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	 * Marks either the Jetpack or the Google account as disconnected. A Jetpack
 	 * authentication failure also pauses syncing (see JetpackAuthCircuitBreaker);
 	 * a Google one already stops it through the GOOGLE_CONNECTED option.
+	 * A Merchant API reply saying the Google account has no access to the Merchant Center
+	 * account is not a sign-in failure: the Google account stays connected, and syncing is
+	 * paused instead (see MerchantAccessCircuitBreaker).
 	 *
 	 * @since 1.12.5
 	 *
@@ -440,9 +664,35 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 			// Log original exception before throwing reconnect exception.
 			do_action( 'woocommerce_gla_exception', RequestException::create( $request, $response ), __METHOD__ );
 
+			// The Google account is still signed in but has no access to the Merchant Center account.
+			// Keep it connected, so the account check can report no access instead of a disconnect,
+			// and pause syncing so jobs stop sending requests that are rejected the same way.
+			if ( $this->is_merchant_account_access_denied( $response ) ) {
+				$this->getContainer()->get( MerchantAccessCircuitBreaker::class )->trip();
+				throw AccountReconnect::google_account_no_access();
+			}
+
 			$this->set_google_disconnected();
 			throw AccountReconnect::google_disconnected();
 		}
+	}
+
+	/**
+	 * Whether a 401 response is the Merchant API saying the Google account has no access to the
+	 * Merchant Center account. Any body that can't be read or decoded counts as a different error.
+	 *
+	 * @param ResponseInterface $response
+	 *
+	 * @return bool
+	 */
+	protected function is_merchant_account_access_denied( ResponseInterface $response ): bool {
+		try {
+			$decoded = json_decode( (string) $response->getBody(), true );
+		} catch ( Throwable $e ) {
+			return false;
+		}
+
+		return is_array( $decoded ) && MerchantApiException::response_denies_account_access( $decoded );
 	}
 
 	/**

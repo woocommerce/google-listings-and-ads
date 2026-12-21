@@ -62,21 +62,15 @@ class AttributesTab implements Service, Registerable, Conditional {
 			return;
 		}
 
+		// Save the submitted Google attributes only from the product edit screen. WooCommerce fires this
+		// hook from the edit-screen save, after verifying the product meta box nonce and the user's capability.
 		add_action(
-			'woocommerce_new_product',
-			function ( int $product_id, WC_Product $product ) {
-				$this->handle_update_product( $product );
-			},
-			10,
-			2
-		);
-		add_action(
-			'woocommerce_update_product',
-			function ( int $product_id, WC_Product $product ) {
-				$this->handle_update_product( $product );
-			},
-			10,
-			2
+			'woocommerce_admin_process_product_object',
+			function ( $product ) {
+				if ( $product instanceof WC_Product ) {
+					$this->handle_update_product( $product );
+				}
+			}
 		);
 
 		add_action(
@@ -135,6 +129,10 @@ class AttributesTab implements Service, Registerable, Conditional {
 			return;
 		}
 
+		if ( ! current_user_can( 'edit_post', $product->get_id() ) ) {
+			return;
+		}
+
 		$form           = $this->get_form( $product );
 		$form_view_data = $form->get_view_data();
 
@@ -147,7 +145,7 @@ class AttributesTab implements Service, Registerable, Conditional {
 		// phpcs:enable WordPress.Security.NonceVerification
 
 		$form->submit( $submitted_data );
-		$this->update_data( $product, $form->get_data() );
+		$this->update_data( $product, $form->remove_non_editable_values( $form->get_data() ) );
 
 		$already_updated[ $product->get_id() ] = true;
 	}

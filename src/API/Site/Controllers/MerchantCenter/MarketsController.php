@@ -4,9 +4,12 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\MerchantCenter;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\BaseController;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\CountryCodeTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\TransportMethods;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelperAwareInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Interfaces\ISO3166AwareInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\RESTServer;
 use WP_REST_Request as Request;
@@ -19,7 +22,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers\MerchantCenter
  */
-class MarketsController extends BaseController {
+class MarketsController extends BaseController implements GoogleHelperAwareInterface, ISO3166AwareInterface {
+
+	use CountryCodeTrait;
 
 	/**
 	 * @var MarketService
@@ -468,7 +473,10 @@ class MarketsController extends BaseController {
 				'description'       => __( 'Array of country codes in ISO 3166-1 alpha-2 format.', 'google-listings-and-ads' ),
 				'context'           => [ 'view', 'edit' ],
 				'items'             => [ 'type' => 'string' ],
-				'validate_callback' => 'rest_validate_request_arg',
+				'sanitize_callback' => $this->get_country_code_sanitize_callback(),
+				// Rejects countries Google Merchant Center does not support, so a stored unsupported
+				// country cannot be saved back to the primary market.
+				'validate_callback' => $this->get_supported_country_code_validate_callback(),
 			],
 			'country'       => [
 				'type'              => 'string',
@@ -478,7 +486,7 @@ class MarketsController extends BaseController {
 				// two-character column, so anything else is persisted before the row insert
 				// rejects it, and a value that sanitises to an empty id is unaddressable.
 				'pattern'           => '^[A-Z]{2}$',
-				'validate_callback' => 'rest_validate_request_arg',
+				'validate_callback' => $this->get_supported_country_code_validate_callback(),
 			],
 			'language'      => [
 				'type'              => 'array',

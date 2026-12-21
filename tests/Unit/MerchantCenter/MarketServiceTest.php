@@ -336,11 +336,12 @@ class MarketServiceTest extends UnitTest {
 	}
 
 	public function test_reset_markets_deletes_target_audience_and_markets_options(): void {
-		$this->options->expects( $this->exactly( 2 ) )
+		$this->options->expects( $this->exactly( 3 ) )
 			->method( 'delete' )
 			->withConsecutive(
 				[ OptionsInterface::TARGET_AUDIENCE ],
-				[ OptionsInterface::MARKETS ]
+				[ OptionsInterface::MARKETS ],
+				[ OptionsInterface::UNSUPPORTED_COUNTRIES_REMOVED ]
 			);
 
 		$this->market_service->reset_markets();
@@ -5027,6 +5028,33 @@ class MarketServiceTest extends UnitTest {
 		$this->assertTrue( $this->market_service->has_syncable_markets() );
 	}
 
+	/**
+	 * @dataProvider provide_syncable_shipping_rates
+	 *
+	 * @param string $rate
+	 */
+	public function test_shipping_pauses_when_only_unsupported_countries_are_selected( string $rate ): void {
+		$this->set_up_options_get(
+			[
+				OptionsInterface::MERCHANT_CENTER => [
+					'shipping_rate' => $rate,
+					'shipping_time' => 'flat',
+				],
+			]
+		);
+		$this->set_up_primary_market_dependencies( 'PT', [ 'PT' ] );
+		$this->target_audience->method( 'has_only_unsupported_countries' )->willReturn( true );
+
+		$this->assertFalse( $this->market_service->has_syncable_markets() );
+	}
+
+	public function provide_syncable_shipping_rates(): array {
+		return [
+			'flat'      => [ 'flat' ],
+			'automatic' => [ 'automatic' ],
+		];
+	}
+
 	public function test_has_syncable_markets_true_when_global_is_automatic(): void {
 		$this->set_up_options_get(
 			[
@@ -6689,6 +6717,29 @@ class MarketServiceTest extends UnitTest {
 		$service->set_options_object( $this->options );
 
 		return $service;
+	}
+
+	/**
+	 * @dataProvider provide_exchange_rates
+	 *
+	 * @param array $market
+	 * @param float $expected
+	 */
+	public function test_get_exchange_rate( array $market, float $expected ): void {
+		$this->assertSame( $expected, MarketService::get_exchange_rate( $market ) );
+	}
+
+	public function provide_exchange_rates(): array {
+		return [
+			'float rate'     => [ [ 'exchange_rate' => 1.25 ], 1.25 ],
+			'numeric string' => [ [ 'exchange_rate' => '0.9' ], 0.9 ],
+			'integer'        => [ [ 'exchange_rate' => 2 ], 2.0 ],
+			'zero'           => [ [ 'exchange_rate' => 0 ], 0.0 ],
+			'negative'       => [ [ 'exchange_rate' => '-1' ], 0.0 ],
+			'not numeric'    => [ [ 'exchange_rate' => 'abc' ], 0.0 ],
+			'null'           => [ [ 'exchange_rate' => null ], 0.0 ],
+			'missing'        => [ [ 'currency' => [ 'EUR' ] ], 0.0 ],
+		];
 	}
 
 	public function test_get_participating_currencies_drops_foreign_currency_without_conversion(): void {

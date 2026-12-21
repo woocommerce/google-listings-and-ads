@@ -69,7 +69,13 @@ trait CountryCodeTrait {
 				if ( $check_supported_country ) {
 					$country_supported = $this->google_helper->is_country_supported( $country );
 					if ( ! $country_supported ) {
-						throw new Exception( __( 'Country is not supported', 'google-listings-and-ads' ) );
+						throw new Exception(
+							sprintf(
+								/* translators: %s: country code in ISO 3166-1 alpha-2 format. */
+								__( 'Google Merchant Center does not support %s yet. Remove it to save your settings.', 'google-listings-and-ads' ),
+								$country
+							)
+						);
 					}
 				}
 			}

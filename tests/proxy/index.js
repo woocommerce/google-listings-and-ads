@@ -26,14 +26,21 @@ const init = async () => {
 					return response;
 				}
 
+				// Forward the path and query exactly as received.
+				// `request.params.path` is decoded and `request.url` is
+				// normalized, so an encoded segment such as
+				// `sites/https%3A%2F%2Fexample.com%2F` would not reach the
+				// Connect Server intact.
 				const proxy = {
-					uri: `${ config.connectServer }/${ request.params.path }${
-						request.url.search || ''
-					}`,
+					uri: `${ config.connectServer }${ request.raw.req.url }`,
 					passThrough: true,
 				};
 
-				if ( config.logResponses ) {
+				if ( handler.shouldAddBusinessProfileScope( request ) ) {
+					// An uncompressed response, so the handler can read and change the JSON.
+					proxy.acceptEncoding = false;
+					proxy.onResponse = handler.addBusinessProfileScope;
+				} else if ( config.logResponses ) {
 					proxy.onResponse = ( err, res ) => {
 						let body = '';
 

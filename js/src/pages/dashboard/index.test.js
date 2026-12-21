@@ -22,6 +22,13 @@ jest.mock( '~/hooks/useGTINMigrationStatus', () =>
 		.mockName( 'useGTINMigrationStatus' )
 );
 
+jest.mock( '~/hooks/useMPNMigrationStatus', () =>
+	jest
+		.fn()
+		.mockReturnValue( [ 'completed', false, jest.fn() ] )
+		.mockName( 'useMPNMigrationStatus' )
+);
+
 jest.mock( '~/components/different-currency-notice', () =>
 	jest.fn().mockName( 'DifferentCurrencyNotice' )
 );
@@ -79,6 +86,10 @@ jest.mock( '~/components/raise-budget-recommendation-banner', () =>
 
 jest.mock( '~/components/unclaimed-incentive-notice', () =>
 	jest.fn().mockName( 'UnclaimedIncentiveNotice' )
+);
+
+jest.mock( '~/components/unsupported-countries-notices', () =>
+	jest.fn().mockReturnValue( null ).mockName( 'UnsupportedCountriesNotices' )
 );
 
 beforeAll( () => {

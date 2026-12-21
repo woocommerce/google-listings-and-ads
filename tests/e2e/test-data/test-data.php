@@ -9,7 +9,11 @@
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\TestData;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\API\BusinessProfile\LocalPostService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
+use WP_Error;
+use WP_REST_Request;
+use WP_REST_Response;
 
 add_action( 'rest_api_init', __NAMESPACE__ . '\register_routes' );
 
@@ -96,6 +100,18 @@ function register_routes() {
 
 	register_rest_route(
 		'wc/v3',
+		'gla-test/core-mpn',
+		[
+			[
+				'methods'             => 'GET',
+				'callback'            => __NAMESPACE__ . '\get_core_mpn',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+			],
+		],
+	);
+
+	register_rest_route(
+		'wc/v3',
 		'gla-test/gtin-hidden',
 		[
 			[
@@ -156,6 +172,117 @@ function register_routes() {
 			],
 		],
 	);
+
+	register_rest_route(
+		'wc/v3',
+		'gla-test/business-profile-location',
+		[
+			[
+				'methods'             => 'POST',
+				'callback'            => __NAMESPACE__ . '\set_business_profile_location',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+			],
+			[
+				'methods'             => 'DELETE',
+				'callback'            => __NAMESPACE__ . '\clear_business_profile_location',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+			],
+		],
+	);
+
+	register_rest_route(
+		'wc/v3',
+		'gla-test/business-profile-shared-post',
+		[
+			[
+				'methods'             => 'POST',
+				'callback'            => __NAMESPACE__ . '\set_business_profile_shared_post',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+				'args'                => [
+					'post_id' => [
+						'required'          => true,
+						'sanitize_callback' => 'absint',
+					],
+				],
+			],
+		],
+	);
+
+	register_rest_route(
+		'wc/v3',
+		'gla-test/tag-manager',
+		[
+			[
+				'methods'             => 'POST',
+				'callback'            => __NAMESPACE__ . '\set_tag_manager_container',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+			],
+			[
+				'methods'             => 'DELETE',
+				'callback'            => __NAMESPACE__ . '\clear_tag_manager_container',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+			],
+		],
+	);
+
+	register_rest_route(
+		'wc/v3',
+		'gla-test/theme',
+		[
+			[
+				'methods'             => 'POST',
+				'callback'            => __NAMESPACE__ . '\switch_test_theme',
+				'permission_callback' => __NAMESPACE__ . '\permissions',
+				'args'                => [
+					'stylesheet' => [
+						'type'     => 'string',
+						'required' => true,
+					],
+				],
+			],
+		],
+	);
+}
+
+/**
+ * Connect a fake Tag Manager container, so the storefront pushes the GA4-schema
+ * data layer events. It only sets the public ID the storefront snippet needs.
+ */
+function set_tag_manager_container() {
+	/** @var OptionsInterface $options */
+	$options = woogle_get_container()->get( OptionsInterface::class );
+	$options->update(
+		OptionsInterface::TAG_MANAGER,
+		[ 'container_public_id' => 'GTM-ABC1234' ]
+	);
+}
+
+/**
+ * Clear a previously set fake Tag Manager container.
+ */
+function clear_tag_manager_container() {
+	/** @var OptionsInterface $options */
+	$options = woogle_get_container()->get( OptionsInterface::class );
+	$options->delete( OptionsInterface::TAG_MANAGER );
+}
+
+/**
+ * Switch to an installed theme, so tests can check classic and block theme markup.
+ *
+ * @param WP_REST_Request $request The request with the `stylesheet` of the theme to activate.
+ *
+ * @return WP_REST_Response|WP_Error
+ */
+function switch_test_theme( WP_REST_Request $request ) {
+	$theme = wp_get_theme( $request->get_param( 'stylesheet' ) );
+
+	if ( ! $theme->exists() ) {
+		return new WP_Error( 'gla_test_theme_missing', 'Theme is not installed.', [ 'status' => 400 ] );
+	}
+
+	switch_theme( $theme->get_stylesheet() );
+
+	return new WP_REST_Response( [ 'stylesheet' => get_stylesheet() ] );
 }
 
 /**
@@ -310,6 +437,59 @@ function clear_conversion_id() {
 }
 
 /**
+ * Connect a fake Google Business Profile location, so the editors show their sharing controls.
+ * Also point the Connect Server URL at an address nothing listens on, using the GLA Test Snippets
+ * plugin, so no post shared from the editors can reach Google while the location is set.
+ */
+function set_business_profile_location() {
+	/** @var OptionsInterface $options */
+	$options = woogle_get_container()->get( OptionsInterface::class );
+	$options->update(
+		OptionsInterface::BUSINESS_PROFILE,
+		[
+			'account_id'       => '9000001',
+			'location_id'      => '1111',
+			'location_title'   => "Jane's Bakery",
+			'location_address' => '1 Main Street, Springfield',
+			'place_id'         => 'place-1111',
+			'maps_uri'         => 'https://maps.google.com/?cid=1111',
+		]
+	);
+	update_option( 'gla_e2e_block_connect_server', 'yes' );
+}
+
+/**
+ * Disconnect the fake Google Business Profile location and restore the Connect Server URL.
+ */
+function clear_business_profile_location() {
+	/** @var OptionsInterface $options */
+	$options = woogle_get_container()->get( OptionsInterface::class );
+	$options->delete( OptionsInterface::BUSINESS_PROFILE );
+	delete_option( 'gla_e2e_block_connect_server' );
+}
+
+/**
+ * Mark a post as already shared to Google Business Profile, without sending anything to Google.
+ *
+ * @param \WP_REST_Request $request
+ */
+function set_business_profile_shared_post( $request ) {
+	$post_id = (int) $request->get_param( 'post_id' );
+
+	update_post_meta(
+		$post_id,
+		LocalPostService::RESULT_META_KEY,
+		[
+			'wp_post_id'     => $post_id,
+			'account_id'     => '9000001',
+			'location_id'    => '1111',
+			'google_post_id' => 'google-post-1',
+			'search_url'     => 'https://www.google.com/search?q=janes-bakery',
+		]
+	);
+}
+
+/**
  * Check permissions for API requests.
  */
 function permissions() {
@@ -351,6 +531,18 @@ function set_hidden_gtin_version() {
 	/** @var OptionsInterface $options */
 	$options = woogle_get_container()->get( OptionsInterface::class );
 	$options->update( OptionsInterface::INSTALL_VERSION, '2.9.0' );
+}
+
+/**
+ * Check whether WooCommerce core has its own MPN field (11.4+).
+ * The plugin's MPN field is then not shown on products without a plugin MPN value.
+ *
+ * @return WP_REST_Response Whether WooCommerce core has its own MPN field.
+ */
+function get_core_mpn() {
+	return new WP_REST_Response(
+		[ 'core_mpn' => method_exists( \WC_Product::class, 'get_mpn' ) ]
+	);
 }
 
 /**

@@ -7,6 +7,9 @@ import { render } from '@testing-library/react';
 jest.mock( '~/hooks/useGoogleMCAccount' );
 jest.mock( '~/hooks/useMenuEffect' );
 jest.mock( '~/components/gtin-migration-banner', () => () => null );
+jest.mock( '~/components/mpn-migration-banner', () => () => (
+	<div data-testid="mpn-migration-banner" />
+) );
 jest.mock( '@woocommerce/navigation', () => ( {
 	getNewPath: ( _query, path ) => path,
 	getPath: jest.fn().mockReturnValue( '/google/dashboard' ),
@@ -34,6 +37,7 @@ describe( 'MainTabNav', () => {
 		window.glaData = {
 			...window.glaData,
 			mcSetupComplete: true,
+			adsSetupComplete: false,
 			enableReports: true,
 		};
 
@@ -82,8 +86,36 @@ describe( 'MainTabNav', () => {
 		expect( secondKeys.size ).toBeGreaterThan( firstKeys.size );
 	} );
 
-	it( 'renders only dashboard and settings when there is no MC connection', () => {
+	it( 'renders only dashboard and settings when there is no MC or Ads connection', () => {
 		window.glaData.mcSetupComplete = false;
+		useGoogleMCAccount.mockReturnValue( { hasGoogleMCConnection: false } );
+
+		const { container } = render( <MainTabNav /> );
+
+		expect( renderedTabKeys( container ) ).toEqual( [
+			'dashboard',
+			'settings',
+		] );
+	} );
+
+	it( 'renders dashboard, reports and settings when there is Ads but no MC connection', () => {
+		window.glaData.mcSetupComplete = false;
+		window.glaData.adsSetupComplete = true;
+		useGoogleMCAccount.mockReturnValue( { hasGoogleMCConnection: false } );
+
+		const { container } = render( <MainTabNav /> );
+
+		expect( renderedTabKeys( container ) ).toEqual( [
+			'dashboard',
+			'reports',
+			'settings',
+		] );
+	} );
+
+	it( 'hides the reports tab for Ads-only merchants when enableReports is false', () => {
+		window.glaData.mcSetupComplete = false;
+		window.glaData.adsSetupComplete = true;
+		window.glaData.enableReports = false;
 		useGoogleMCAccount.mockReturnValue( { hasGoogleMCConnection: false } );
 
 		const { container } = render( <MainTabNav /> );
@@ -125,6 +157,12 @@ describe( 'MainTabNav', () => {
 		expect( renderedTabKeys( container ) ).toEqual(
 			ALL_TABS.map( ( t ) => t.key )
 		);
+	} );
+
+	it( 'renders the MPN migration banner, which handles the notification link', () => {
+		const { getByTestId } = render( <MainTabNav /> );
+
+		expect( getByTestId( 'mpn-migration-banner' ) ).toBeInTheDocument();
 	} );
 
 	it( 'marks the tab matching the current URL path as selected', () => {
