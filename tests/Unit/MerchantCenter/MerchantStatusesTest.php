@@ -22,6 +22,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductRepository;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\Container;
+use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Models\ItemLevelIssue;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Models\Product;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAccountIssuesService;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiDataSourcesService;
@@ -1190,18 +1191,9 @@ class MerchantStatusesTest extends UnitTest {
 		$display_only         = WC_Helper_Product::create_simple_product();
 		$stored               = $this->use_product_status_fakes( [ $shopping_disapproved, $display_only ] );
 
-		$offer = function ( int $product_id, array $destination_statuses ): Product {
-			return Product::from_array(
-				[
-					'name'          => 'accounts/123/products/en~US~gla_' . $product_id,
-					'productStatus' => [ 'destinationStatuses' => $destination_statuses ],
-				]
-			);
-		};
-
 		$this->merchant_statuses->process_mapi_products(
 			[
-				$offer(
+				$this->get_mapi_offer_with_destination_statuses(
 					$shopping_disapproved->get_id(),
 					[
 						[
@@ -1214,7 +1206,7 @@ class MerchantStatusesTest extends UnitTest {
 						],
 					]
 				),
-				$offer(
+				$this->get_mapi_offer_with_destination_statuses(
 					$display_only->get_id(),
 					[
 						[
@@ -1273,6 +1265,282 @@ class MerchantStatusesTest extends UnitTest {
 				],
 				$variable->get_id() => [ 'missing_brand' => true ],
 			],
+			$stored( OptionsInterface::FEED_ISSUE_TRACKING )['issue_codes']
+		);
+	}
+
+	public function test_process_mapi_products_stores_the_shopping_ads_and_free_listings_status() {
+		$statuses_spy = $this->createPartialMock( MerchantStatuses::class, [ 'process_product_statuses' ] );
+		$statuses_spy->set_container( $this->container );
+		$this->use_product_status_fakes( [] );
+
+		$demand_gen_disapproved = $this->get_mapi_offer_with_destination_statuses(
+			21,
+			[
+				[
+					'reportingContext'  => 'SHOPPING_ADS',
+					'approvedCountries' => [ 'US' ],
+				],
+				[
+					'reportingContext'  => 'FREE_LISTINGS',
+					'approvedCountries' => [ 'US' ],
+				],
+				[
+					'reportingContext'     => 'DEMAND_GEN_ADS',
+					'disapprovedCountries' => [ 'US' ],
+				],
+			]
+		);
+		$shopping_disapproved   = $this->get_mapi_offer_with_destination_statuses(
+			22,
+			[
+				[
+					'reportingContext'     => 'SHOPPING_ADS',
+					'disapprovedCountries' => [ 'US' ],
+				],
+				[
+					'reportingContext'  => 'DISPLAY_ADS',
+					'approvedCountries' => [ 'US' ],
+				],
+			]
+		);
+		$display_only           = $this->get_mapi_offer_with_destination_statuses(
+			23,
+			[
+				[
+					'reportingContext'  => 'DISPLAY_ADS',
+					'approvedCountries' => [ 'US' ],
+				],
+			]
+		);
+		$no_reporting_context   = $this->get_mapi_offer_with_destination_statuses(
+			24,
+			[
+				[ 'pendingCountries' => [ 'US' ] ],
+				[
+					'reportingContext'  => 'VIDEO_ADS',
+					'approvedCountries' => [ 'US' ],
+				],
+			]
+		);
+		$free_listings_limited  = $this->get_mapi_offer_with_destination_statuses(
+			25,
+			[
+				[
+					'reportingContext'  => 'SHOPPING_ADS',
+					'approvedCountries' => [ 'US' ],
+				],
+				[
+					'reportingContext'     => 'FREE_LISTINGS',
+					'disapprovedCountries' => [ 'US' ],
+				],
+			]
+		);
+
+		$statuses_spy->expects( $this->once() )
+		->method( 'process_product_statuses' )
+		->with(
+			$this->callback(
+				function ( array $statuses ) {
+					return [
+						21 => MCStatus::APPROVED,
+						22 => MCStatus::DISAPPROVED,
+						23 => MCStatus::APPROVED,
+						24 => MCStatus::PENDING,
+						25 => MCStatus::PARTIALLY_APPROVED,
+					] === array_map(
+						function ( array $status ) {
+							return $status['status'];
+						},
+						$statuses
+					);
+				}
+			)
+		);
+
+		$statuses_spy->process_mapi_products( [ $demand_gen_disapproved, $shopping_disapproved, $display_only, $no_reporting_context, $free_listings_limited ] );
+	}
+
+	public function test_process_mapi_products_writes_only_shopping_ads_and_free_listings_product_issues() {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->use_product_status_fakes( [ $product ] );
+		$this->product_helper->method( 'get_synced_google_product_ids' )->willReturnCallback(
+			function ( $wc_product ) {
+				return [ 'US' => $this->get_mapi_id( $wc_product->get_id() ) ];
+			}
+		);
+		$this->merchant_issue_query->method( 'get_results' )->willReturn( [] );
+
+		$written = [];
+		$this->merchant_issue_query->method( 'update_or_insert' )->willReturnCallback(
+			function ( array $rows ) use ( &$written ) {
+				foreach ( $rows as $row ) {
+					$written[ $row['code'] ] = [ $row['severity'], $row['applicable_countries'] ];
+				}
+				return $this->merchant_issue_query;
+			}
+		);
+
+		$this->merchant_statuses->process_mapi_products(
+			[
+				$this->get_mapi_offer_with_issues(
+					$product->get_id(),
+					[
+						$this->item_level_issue( 'attribute_violated_discovery_ads_policy', 'DEMAND_GEN_ADS' ),
+						$this->item_level_issue( 'attribute_violated_discovery_ads_policy', 'DEMAND_GEN_ADS_DISCOVER_SURFACE' ),
+						$this->item_level_issue( 'missing_gtin', 'SHOPPING_ADS', 'DEMOTED' ),
+						$this->item_level_issue( 'no_reporting_context', null ),
+						$this->item_level_issue( 'worse_last', 'SHOPPING_ADS', 'DEMOTED' ),
+						$this->item_level_issue( 'worse_last', 'FREE_LISTINGS', 'DISAPPROVED' ),
+						$this->item_level_issue( 'worse_first', 'FREE_LISTINGS', 'DISAPPROVED' ),
+						$this->item_level_issue( 'worse_first', 'SHOPPING_ADS', 'DEMOTED' ),
+						$this->item_level_issue( 'video_disapproved', 'SHOPPING_ADS', 'NOT_IMPACTED' ),
+						$this->item_level_issue( 'video_disapproved', 'VIDEO_ADS', 'DISAPPROVED', 'merchant_action', [ 'FR' ] ),
+					]
+				),
+			]
+		);
+
+		ksort( $written );
+		$this->assertSame(
+			[
+				'missing_gtin'         => [ 'DEMOTED', '["ES"]' ],
+				'no_reporting_context' => [ 'DISAPPROVED', '["ES"]' ],
+				'video_disapproved'    => [ 'NOT_IMPACTED', '["ES"]' ],
+				'worse_first'          => [ 'DISAPPROVED', '["ES"]' ],
+				'worse_last'           => [ 'DISAPPROVED', '["ES"]' ],
+			],
+			$written
+		);
+	}
+
+	/**
+	 * @dataProvider earlier_page_severity_provider
+	 *
+	 * @param string $earlier_severity Severity of the row an earlier page wrote.
+	 * @param string $current_severity Severity of the same issue on this page.
+	 * @param string $expected
+	 */
+	public function test_refresh_product_issues_keeps_the_highest_severity_across_pages( string $earlier_severity, string $current_severity, string $expected ) {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->use_product_status_fakes( [ $product ] );
+		$this->product_helper->method( 'get_synced_google_product_ids' )->willReturnCallback(
+			function ( $wc_product ) {
+				return [ 'ES' => $this->get_mapi_id( $wc_product->get_id() ) ];
+			}
+		);
+
+		// The same Shopping ads issue for the product's US offer, written by an earlier page.
+		$this->merchant_issue_query->method( 'get_results' )->willReturn(
+			[
+				[
+					'id'                   => 7,
+					'product_id'           => $product->get_id(),
+					'issue'                => 'Description of missing_gtin',
+					'severity'             => $earlier_severity,
+					'applicable_countries' => wp_json_encode( [ 'US' ] ),
+				],
+			]
+		);
+
+		$this->merchant_issue_query->expects( $this->once() )->method( 'update_or_insert' )->with(
+			$this->callback(
+				function ( array $rows ) use ( $expected ) {
+					return 1 === count( $rows )
+						&& $expected === $rows[0]['severity']
+						&& wp_json_encode( [ 'ES', 'US' ] ) === $rows[0]['applicable_countries'];
+				}
+			)
+		);
+
+		$this->merchant_statuses->process_mapi_products(
+			[
+				$this->get_mapi_offer_with_issues(
+					$product->get_id(),
+					[ $this->item_level_issue( 'missing_gtin', 'SHOPPING_ADS', $current_severity ) ]
+				),
+			]
+		);
+	}
+
+	/**
+	 * @return array
+	 */
+	public function earlier_page_severity_provider(): array {
+		return [
+			'earlier page is worse'     => [ 'DISAPPROVED', 'DEMOTED', 'DISAPPROVED' ],
+			'current page is worse'     => [ 'DEMOTED', 'DISAPPROVED', 'DISAPPROVED' ],
+			'both are warnings'         => [ 'DEMOTED', 'NOT_IMPACTED', 'DEMOTED' ],
+			'unknown outranks warnings' => [ 'SEVERITY_UNSPECIFIED', 'DEMOTED', 'SEVERITY_UNSPECIFIED' ],
+			'stored empty ranks lowest' => [ '', 'NOT_IMPACTED', 'NOT_IMPACTED' ],
+		];
+	}
+
+	public function test_process_mapi_products_does_not_carry_a_severity_over_from_an_earlier_refresh() {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->use_product_status_fakes( [ $product ] );
+		$this->product_helper->method( 'get_synced_google_product_ids' )->willReturnCallback(
+			function ( $wc_product ) {
+				return [ 'ES' => $this->get_mapi_id( $wc_product->get_id() ) ];
+			}
+		);
+
+		// The first call folds in a disapproved row; the second starts from an empty table.
+		$this->merchant_issue_query->method( 'get_results' )->willReturnOnConsecutiveCalls(
+			[
+				[
+					'id'                   => 7,
+					'product_id'           => $product->get_id(),
+					'issue'                => 'Description of missing_gtin',
+					'severity'             => 'DISAPPROVED',
+					'applicable_countries' => wp_json_encode( [ 'ES' ] ),
+				],
+			],
+			[]
+		);
+
+		$written = [];
+		$this->merchant_issue_query->method( 'update_or_insert' )->willReturnCallback(
+			function ( array $rows ) use ( &$written ) {
+				$written[] = $rows[0]['severity'];
+				return $this->merchant_issue_query;
+			}
+		);
+
+		$offer = $this->get_mapi_offer_with_issues( $product->get_id(), [ $this->item_level_issue( 'missing_gtin', 'SHOPPING_ADS', 'DEMOTED' ) ] );
+		$this->merchant_statuses->process_mapi_products( [ $offer ] );
+		$this->merchant_statuses->process_mapi_products( [ $offer ] );
+
+		$this->assertSame( [ 'DISAPPROVED', 'DEMOTED' ], $written );
+	}
+
+	public function test_process_mapi_products_asks_is_feed_product_issue_about_other_programs_issues() {
+		$product = WC_Helper_Product::create_simple_product();
+		$stored  = $this->use_product_status_fakes( [ $product ] );
+		$this->product_helper->method( 'get_synced_google_product_ids' )->willReturnCallback(
+			function ( $wc_product ) {
+				return [ 'ES' => $this->get_mapi_id( $wc_product->get_id() ) ];
+			}
+		);
+		$this->merchant_issue_query->method( 'get_results' )->willReturn( [] );
+
+		// A subclass that also counts blocking video ads issues in the feed issue summary.
+		$merchant_statuses = $this->getMockBuilder( MerchantStatuses::class )->onlyMethods( [ 'is_feed_product_issue' ] )->getMock();
+		$merchant_statuses->set_container( $this->container );
+		$merchant_statuses->set_options_object( $this->options );
+		$merchant_statuses->method( 'is_feed_product_issue' )->willReturnCallback(
+			function ( ItemLevelIssue $issue ) {
+				return 'VIDEO_ADS' === $issue->get_reporting_context();
+			}
+		);
+
+		$merchant_statuses->process_mapi_products(
+			[ $this->get_mapi_offer_with_issues( $product->get_id(), [ $this->item_level_issue( 'video_only', 'VIDEO_ADS' ) ] ) ]
+		);
+		$merchant_statuses->record_feed_issue_page( null, null );
+
+		$this->assertSame(
+			[ $product->get_id() => [ 'video_only' => true ] ],
 			$stored( OptionsInterface::FEED_ISSUE_TRACKING )['issue_codes']
 		);
 	}
@@ -1456,6 +1724,153 @@ class MerchantStatusesTest extends UnitTest {
 			],
 			$stored( OptionsInterface::FEED_ISSUE_TRACKING )['account_issues']
 		);
+	}
+
+	public function test_refresh_account_issues_writes_only_shopping_ads_and_free_listings_issues() {
+		$this->product_meta_query_helper->method( 'get_all_values' )->willReturn( [] );
+		$this->mapi_account_issues_service->method( 'get_account_issues' )->willReturn(
+			[
+				[
+					'name'                 => 'accounts/1/issues/youtube-only',
+					'title'                => 'YouTube only',
+					'severity'             => 'CRITICAL',
+					'impactedDestinations' => [
+						[
+							'reportingContext' => 'YOUTUBE_SHOPPING',
+							'impacts'          => [
+								[
+									'regionCode' => 'US',
+									'severity'   => 'CRITICAL',
+								],
+							],
+						],
+					],
+				],
+				[
+					'name'                 => 'accounts/1/issues/mixed-programs',
+					'title'                => 'Mixed programs',
+					'severity'             => 'CRITICAL',
+					'impactedDestinations' => [
+						[
+							'reportingContext' => 'DISPLAY_ADS',
+							'impacts'          => [
+								[
+									'regionCode' => 'DE',
+									'severity'   => 'CRITICAL',
+								],
+							],
+						],
+						[
+							'reportingContext' => 'SHOPPING_ADS',
+							'impacts'          => [
+								[
+									'regionCode' => 'US',
+									'severity'   => 'ERROR',
+								],
+							],
+						],
+					],
+				],
+				[
+					'name'     => 'accounts/1/issues/no-destinations',
+					'title'    => 'No destinations',
+					'severity' => 'SUGGESTION',
+				],
+				[
+					'name'                 => 'accounts/1/issues/repeated-us',
+					'title'                => 'Repeated',
+					'severity'             => 'ERROR',
+					'impactedDestinations' => [
+						[
+							'reportingContext' => 'FREE_LISTINGS',
+							'impacts'          => [
+								[
+									'regionCode' => 'US',
+									'severity'   => 'ERROR',
+								],
+							],
+						],
+					],
+				],
+				[
+					'name'                 => 'accounts/1/issues/repeated-fr',
+					'title'                => 'Repeated',
+					'severity'             => 'CRITICAL',
+					'impactedDestinations' => [
+						[
+							'reportingContext' => 'FREE_LISTINGS',
+							'impacts'          => [
+								[
+									'regionCode' => 'FR',
+									'severity'   => 'CRITICAL',
+								],
+							],
+						],
+					],
+				],
+				[
+					'name'                 => 'accounts/1/issues/repeated-again',
+					'title'                => 'Repeated',
+					'severity'             => 'ERROR',
+					'impactedDestinations' => [
+						[
+							'reportingContext' => 'FREE_LISTINGS',
+							'impacts'          => [
+								[
+									'regionCode' => 'US',
+									'severity'   => 'ERROR',
+								],
+							],
+						],
+					],
+				],
+			]
+		);
+
+		$written = [];
+		$this->merchant_issue_query->method( 'update_or_insert' )->willReturnCallback(
+			function ( array $rows ) use ( &$written ) {
+				foreach ( $rows as $row ) {
+					$written[ $row['issue'] ] = [ $row['severity'], $row['applicable_countries'] ];
+				}
+				return $this->merchant_issue_query;
+			}
+		);
+
+		$this->merchant_statuses->refresh_account_and_presync_issues();
+
+		ksort( $written );
+		$this->assertSame(
+			[
+				'Mixed programs'  => [ 'error', '["US"]' ],
+				'No destinations' => [ 'suggestion', '[]' ],
+				'Repeated'        => [ 'critical', '["FR","US"]' ],
+			],
+			$written
+		);
+	}
+
+	public function test_refresh_account_issues_asks_account_issue_region_codes_about_other_programs_issues() {
+		$this->product_meta_query_helper->method( 'get_all_values' )->willReturn( [] );
+		$youtube_only = [
+			'name'                 => 'accounts/1/issues/youtube-only',
+			'title'                => 'YouTube only',
+			'severity'             => 'CRITICAL',
+			'impactedDestinations' => [
+				[
+					'reportingContext' => 'YOUTUBE_SHOPPING',
+					'impacts'          => [ [ 'regionCode' => 'US' ] ],
+				],
+			],
+		];
+		$this->mapi_account_issues_service->method( 'get_account_issues' )->willReturn( [ $youtube_only ] );
+
+		$merchant_statuses = $this->getMockBuilder( MerchantStatuses::class )->onlyMethods( [ 'account_issue_region_codes' ] )->getMock();
+		$merchant_statuses->set_container( $this->container );
+		$merchant_statuses->set_options_object( $this->options );
+		$merchant_statuses->expects( $this->once() )->method( 'account_issue_region_codes' )->with( $youtube_only )->willReturn( [] );
+
+		$merchant_statuses->refresh_account_and_presync_issues();
 	}
 
 	public function test_record_feed_issue_page_leaves_account_issues_unknown_without_a_refresh() {
@@ -3045,23 +3460,41 @@ class MerchantStatusesTest extends UnitTest {
 	}
 
 	/**
+	 * Get a Merchant API offer of a WooCommerce product with the given destination statuses.
+	 *
+	 * @param int     $wc_product_id
+	 * @param array[] $destination_statuses
+	 *
+	 * @return Product
+	 */
+	protected function get_mapi_offer_with_destination_statuses( int $wc_product_id, array $destination_statuses ): Product {
+		return Product::from_array(
+			[
+				'name'          => 'accounts/123/products/en~US~gla_' . $wc_product_id,
+				'productStatus' => [ 'destinationStatuses' => $destination_statuses ],
+			]
+		);
+	}
+
+	/**
 	 * An item-level issue as the Merchant API returns it.
 	 *
 	 * @param string      $code
 	 * @param string|null $reporting_context Omitted when null.
 	 * @param string      $severity
 	 * @param string      $resolution
+	 * @param string[]    $countries
 	 *
 	 * @return array
 	 */
-	protected function item_level_issue( string $code, ?string $reporting_context, string $severity = 'DISAPPROVED', string $resolution = 'merchant_action' ): array {
+	protected function item_level_issue( string $code, ?string $reporting_context, string $severity = 'DISAPPROVED', string $resolution = 'merchant_action', array $countries = [ 'ES' ] ): array {
 		return array_filter(
 			[
 				'code'                => $code,
 				'description'         => 'Description of ' . $code,
 				'resolution'          => $resolution,
 				'severity'            => $severity,
-				'applicableCountries' => [ 'ES' ],
+				'applicableCountries' => $countries,
 				'reportingContext'    => $reporting_context,
 			],
 			function ( $value ) {

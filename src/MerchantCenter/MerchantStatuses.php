@@ -139,9 +139,10 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	];
 
 	/**
-	 * Reporting contexts (programs) whose issues and statuses the feed issue summary counts. The
-	 * Merchant API also returns them for programs such as Display ads and YouTube, which would skew it.
-	 * An issue or status that names no reporting context is counted, since it can't be ruled out.
+	 * Reporting contexts (programs) whose issues and statuses the Product Feed and the feed issue
+	 * summary show. The Merchant API also returns them for programs such as Demand Gen, Display ads and
+	 * YouTube, which don't affect Shopping ads or free listings. An issue or status that names no
+	 * reporting context is counted, since it can't be ruled out.
 	 *
 	 * @since 3.12.0
 	 */
@@ -156,6 +157,19 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 		'suggestion'         => 1,
 		self::SEVERITY_ERROR => 2,
 		'critical'           => 3,
+	];
+
+	/**
+	 * Product issue severities from lowest to highest, for picking the highest one when the same
+	 * issue is reported more than once. Any other non-empty severity is shown as an error and ranks
+	 * with DISAPPROVED.
+	 *
+	 * @since x.x.x
+	 */
+	private const PRODUCT_ISSUE_SEVERITY_RANK = [
+		'NOT_IMPACTED' => 1,
+		'DEMOTED'      => 2,
+		'DISAPPROVED'  => 3,
 	];
 
 	/**
@@ -174,6 +188,12 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * @var array Reference array of countries associated to each product+issue combo.
 	 */
 	protected $product_issue_countries = [];
+
+	/**
+	 * @var string[] Severities of the product issue rows written by earlier pages of the current
+	 *               refresh, keyed like $product_issue_countries.
+	 */
+	protected $earlier_page_issue_severities = [];
 
 	/**
 	 * @var array Transient with timestamp and product statuses as reported by Merchant Center.
@@ -585,6 +605,10 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 					$this->page_issue_codes[ $top_level_id ][ $this->get_feed_issue_base_code( (string) $item_level_issue->get_code() ) ] = true;
 				}
 
+				if ( ! $this->is_feed_reporting_context( $item_level_issue->get_reporting_context() ) ) {
+					continue;
+				}
+
 				$hash_key = $wc_product_id . '__' . md5( $item_level_issue->get_description() );
 
 				$this->product_issue_countries[ $hash_key ] = array_merge(
@@ -597,7 +621,10 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 					'issue'      => $item_level_issue->get_description(),
 					'action'     => $item_level_issue->get_detail(),
 					'action_url' => $item_level_issue->get_documentation(),
-					'severity'   => $item_level_issue->get_severity(),
+					'severity'   => $this->get_higher_product_issue_severity(
+						$product_issues[ $hash_key ]['severity'] ?? null,
+						$item_level_issue->get_severity()
+					),
 				];
 			}
 		}
@@ -615,10 +642,54 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * @return bool
 	 */
 	protected function is_feed_product_issue( ItemLevelIssue $issue ): bool {
-		$context = $issue->get_reporting_context();
-
 		return ! in_array( $issue->get_severity(), self::WARNING_SEVERITIES, true )
-			&& ( null === $context || in_array( $context, self::FEED_ISSUE_REPORTING_CONTEXTS, true ) );
+			&& $this->is_feed_reporting_context( $issue->get_reporting_context() );
+	}
+
+	/**
+	 * Whether a reporting context is Shopping ads or free listings. A missing reporting context counts,
+	 * since it can't be ruled out.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string|null $context Merchant API reporting context, e.g. SHOPPING_ADS.
+	 *
+	 * @return bool
+	 */
+	protected function is_feed_reporting_context( ?string $context ): bool {
+		return null === $context || in_array( $context, self::FEED_ISSUE_REPORTING_CONTEXTS, true );
+	}
+
+	/**
+	 * Get the higher of two product issue severities, keeping the first on a tie.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string|null $a Severity, or null or '' for none.
+	 * @param string|null $b Severity, or null or '' for none.
+	 *
+	 * @return string|null
+	 */
+	protected function get_higher_product_issue_severity( ?string $a, ?string $b ): ?string {
+		return $this->get_product_issue_severity_rank( $b ) > $this->get_product_issue_severity_rank( $a ) ? $b : $a;
+	}
+
+	/**
+	 * Rank a product issue severity for get_higher_product_issue_severity(). A missing severity, or the
+	 * empty string a stored row returns for it, ranks lowest.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string|null $severity
+	 *
+	 * @return int
+	 */
+	protected function get_product_issue_severity_rank( ?string $severity ): int {
+		if ( null === $severity || '' === $severity ) {
+			return 0;
+		}
+
+		return self::PRODUCT_ISSUE_SEVERITY_RANK[ $severity ] ?? self::PRODUCT_ISSUE_SEVERITY_RANK['DISAPPROVED'];
 	}
 
 	/**
@@ -655,7 +726,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	}
 
 	/**
-	 * Retrieve all account-level issues and store them in the database.
+	 * Retrieve the account-level issues that affect Shopping ads or free listings and store them in the database.
 	 *
 	 * @throws Exception If the account state can't be retrieved from Google.
 	 */
@@ -671,39 +742,48 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 		foreach ( $account_issues_service->get_account_issues() as $issue ) {
 			$title        = $issue['title'] ?? '';
 			$key          = md5( $title );
+			$code         = $this->account_issue_code( $issue['name'] ?? '' );
 			$region_codes = $this->account_issue_region_codes( $issue );
 
 			$feed_impact = $this->get_feed_account_issue_impact( $issue );
-			if ( null !== $feed_impact ) {
-				$feed_account_issues[ $key ] = [
-					'code'               => $this->account_issue_code( $issue['name'] ?? '' ),
-					'issue'              => $title,
-					'severity'           => $this->get_higher_account_issue_severity( $feed_account_issues[ $key ]['severity'] ?? '', $feed_impact['severity'] ),
-					'critical_countries' => array_merge( $feed_account_issues[ $key ]['critical_countries'] ?? [], $feed_impact['critical_countries'] ),
-				];
+			if ( null === $feed_impact ) {
+				continue;
 			}
+
+			$feed_account_issues[ $key ] = [
+				'code'               => $code,
+				'issue'              => $title,
+				'severity'           => $this->get_higher_account_issue_severity( $feed_account_issues[ $key ]['severity'] ?? '', $feed_impact['severity'] ),
+				'critical_countries' => array_merge( $feed_account_issues[ $key ]['critical_countries'] ?? [], $feed_impact['critical_countries'] ),
+			];
+
+			$account_issue = $this->maybe_override_issue_values(
+				[
+					'product_id'           => 0,
+					'product'              => __( 'All products', 'google-listings-and-ads' ),
+					'code'                 => $code,
+					'issue'                => $title,
+					'action'               => $issue['detail'] ?? '',
+					'action_url'           => $issue['documentationUri'] ?? '',
+					'created_at'           => $created_at,
+					'type'                 => self::TYPE_ACCOUNT,
+					'severity'             => $feed_impact['severity'],
+					'source'               => 'mc',
+					'applicable_countries' => $region_codes,
+				]
+			);
 
 			if ( isset( $account_issues[ $key ] ) ) {
 				$account_issues[ $key ]['applicable_countries'] = array_merge(
 					$account_issues[ $key ]['applicable_countries'],
 					$region_codes
 				);
+				$account_issues[ $key ]['severity']             = $this->get_higher_account_issue_severity(
+					$account_issues[ $key ]['severity'],
+					$account_issue['severity']
+				);
 			} else {
-				$account_issues[ $key ] = [
-					'product_id'           => 0,
-					'product'              => __( 'All products', 'google-listings-and-ads' ),
-					'code'                 => $this->account_issue_code( $issue['name'] ?? '' ),
-					'issue'                => $title,
-					'action'               => $issue['detail'] ?? '',
-					'action_url'           => $issue['documentationUri'] ?? '',
-					'created_at'           => $created_at,
-					'type'                 => self::TYPE_ACCOUNT,
-					'severity'             => $this->account_issue_severity( $issue['severity'] ?? '' ),
-					'source'               => 'mc',
-					'applicable_countries' => $region_codes,
-				];
-
-				$account_issues[ $key ] = $this->maybe_override_issue_values( $account_issues[ $key ] );
+				$account_issues[ $key ] = $account_issue;
 			}
 		}
 
@@ -766,8 +846,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 		$countries          = [];
 		$critical_countries = [];
 		foreach ( $destinations as $destination ) {
-			$context = $destination['reportingContext'] ?? null;
-			if ( null !== $context && ! in_array( $context, self::FEED_ISSUE_REPORTING_CONTEXTS, true ) ) {
+			if ( ! $this->is_feed_reporting_context( $destination['reportingContext'] ?? null ) ) {
 				continue;
 			}
 
@@ -844,7 +923,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	}
 
 	/**
-	 * Extract the region codes a Merchant API account issue impacts.
+	 * Extract the region codes where a Merchant API account issue impacts Shopping ads or free listings.
 	 *
 	 * @param array $issue AccountIssue resource, decoded as an array.
 	 *
@@ -853,6 +932,10 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	protected function account_issue_region_codes( array $issue ): array {
 		$codes = [];
 		foreach ( $issue['impactedDestinations'] ?? [] as $destination ) {
+			if ( ! $this->is_feed_reporting_context( $destination['reportingContext'] ?? null ) ) {
+				continue;
+			}
+
 			foreach ( $destination['impacts'] ?? [] as $impact ) {
 				if ( ! empty( $impact['regionCode'] ) ) {
 					$codes[] = $impact['regionCode'];
@@ -945,6 +1028,10 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 		ksort( $product_issues );
 		$product_issues = array_map(
 			function ( $unique_key, $issue ) {
+				$issue['severity']             = $this->get_higher_product_issue_severity(
+					$issue['severity'],
+					$this->earlier_page_issue_severities[ $unique_key ] ?? null
+				);
 				$issue['applicable_countries'] = wp_json_encode(
 					array_values( array_unique( $this->product_issue_countries[ $unique_key ] ) )
 				);
@@ -978,6 +1065,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * because the table has no unique key an upsert could update through, leaves
 	 * one row per product and issue whose country list is the union across all
 	 * of the product's entries, the same result a single-page refresh produces.
+	 * The highest severity of the folded-in rows is kept the same way.
 	 *
 	 * @since 3.9.3
 	 *
@@ -988,6 +1076,8 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * @throws ContainerExceptionInterface If the container throws an exception.
 	 */
 	protected function merge_issue_countries_from_earlier_pages( array $product_issues ): array {
+		$this->earlier_page_issue_severities = [];
+
 		if ( empty( $product_issues ) ) {
 			return [];
 		}
@@ -1006,6 +1096,11 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 			}
 
 			$stale_row_ids[] = (int) $row['id'];
+
+			$this->earlier_page_issue_severities[ $unique_key ] = $this->get_higher_product_issue_severity(
+				$this->earlier_page_issue_severities[ $unique_key ] ?? null,
+				$row['severity'] ?? null
+			);
 
 			$stored_countries = json_decode( $row['applicable_countries'], true );
 
@@ -1130,20 +1225,20 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 				}
 			}
 
-			$status = MCStatus::from_aggregated_reporting_context_status( $aggregated );
+			// The stored status covers Shopping ads and free listings when those programs have a status,
+			// so a product that only other programs limit still shows as approved. Otherwise it covers
+			// every program.
+			$feed_aggregated = $product_status->get_aggregated_status_for_reporting_contexts( self::FEED_ISSUE_REPORTING_CONTEXTS );
+			$feed_status     = MCStatus::from_aggregated_reporting_context_status( $feed_aggregated );
+			$status          = '' === $feed_aggregated ? MCStatus::from_aggregated_reporting_context_status( $aggregated ) : $feed_status;
 
-			// The feed issue summary counts Shopping ads and free listings statuses only; the
-			// product's stored status above still covers every program.
-			// Each market's offer is a separate entry, and the status below keeps only the last one.
-			$feed_status = MCStatus::from_aggregated_reporting_context_status(
-				$product_status->get_aggregated_status_for_reporting_contexts( self::FEED_ISSUE_REPORTING_CONTEXTS )
-			);
 			if ( MCStatus::DISAPPROVED === $feed_status ) {
 				$disapproved_ids[ $wc_product_id ] = true;
 			} elseif ( in_array( $feed_status, [ MCStatus::APPROVED, MCStatus::PARTIALLY_APPROVED ], true ) ) {
 				$approved_ids[ $wc_product_id ] = true;
 			}
 
+			// Each market's offer is a separate entry, and the status below keeps only the last one.
 			$statuses[ $wc_product_id ] = [
 				'mc_id'           => $product->get_id(),
 				'product_id'      => $wc_product_id,
