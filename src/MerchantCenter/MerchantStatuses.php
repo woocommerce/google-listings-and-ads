@@ -161,15 +161,16 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 
 	/**
 	 * Product issue severities from lowest to highest, for picking the highest one when the same
-	 * issue is reported more than once. Any other severity is shown as an error and ranks highest.
+	 * issue is reported more than once. Any other non-empty severity is shown as an error and ranks
+	 * with DISAPPROVED.
 	 *
 	 * @since x.x.x
 	 */
 	private const PRODUCT_ISSUE_SEVERITY_RANK = [
 		'NOT_IMPACTED' => 1,
 		'DEMOTED'      => 2,
+		'DISAPPROVED'  => 3,
 	];
-
 
 	/**
 	 * CLDR region code for the World, which the Merchant API uses for an issue that applies to every country.
@@ -600,13 +601,12 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 					continue;
 				}
 
-				// Issues for other programs, such as Demand Gen or YouTube, don't affect Shopping ads or free listings.
-				if ( ! $this->is_feed_reporting_context( $item_level_issue->get_reporting_context() ) ) {
-					continue;
-				}
-
 				if ( $this->is_feed_product_issue( $item_level_issue ) ) {
 					$this->page_issue_codes[ $top_level_id ][ $this->get_feed_issue_base_code( (string) $item_level_issue->get_code() ) ] = true;
+				}
+
+				if ( ! $this->is_feed_reporting_context( $item_level_issue->get_reporting_context() ) ) {
+					continue;
 				}
 
 				$hash_key = $wc_product_id . '__' . md5( $item_level_issue->get_description() );
@@ -665,21 +665,31 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 *
 	 * @since x.x.x
 	 *
-	 * @param string|null $a Severity, or null for none.
-	 * @param string|null $b Severity, or null for none.
+	 * @param string|null $a Severity, or null or '' for none.
+	 * @param string|null $b Severity, or null or '' for none.
 	 *
 	 * @return string|null
 	 */
 	protected function get_higher_product_issue_severity( ?string $a, ?string $b ): ?string {
-		$rank = function ( ?string $severity ): int {
-			if ( null === $severity ) {
-				return 0;
-			}
+		return $this->get_product_issue_severity_rank( $b ) > $this->get_product_issue_severity_rank( $a ) ? $b : $a;
+	}
 
-			return self::PRODUCT_ISSUE_SEVERITY_RANK[ $severity ] ?? count( self::PRODUCT_ISSUE_SEVERITY_RANK ) + 1;
-		};
+	/**
+	 * Rank a product issue severity for get_higher_product_issue_severity(). A missing severity, or the
+	 * empty string a stored row returns for it, ranks lowest.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string|null $severity
+	 *
+	 * @return int
+	 */
+	protected function get_product_issue_severity_rank( ?string $severity ): int {
+		if ( null === $severity || '' === $severity ) {
+			return 0;
+		}
 
-		return $rank( $b ) > $rank( $a ) ? $b : $a;
+		return self::PRODUCT_ISSUE_SEVERITY_RANK[ $severity ] ?? self::PRODUCT_ISSUE_SEVERITY_RANK['DISAPPROVED'];
 	}
 
 	/**
@@ -716,7 +726,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	}
 
 	/**
-	 * Retrieve all account-level issues and store them in the database.
+	 * Retrieve the account-level issues that affect Shopping ads or free listings and store them in the database.
 	 *
 	 * @throws Exception If the account state can't be retrieved from Google.
 	 */
@@ -733,7 +743,6 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 			$title = $issue['title'] ?? '';
 			$key   = md5( $title );
 
-			// Issues that only affect other programs, such as Display ads or YouTube, are left out.
 			$feed_impact = $this->get_feed_account_issue_impact( $issue );
 			if ( null === $feed_impact ) {
 				continue;
@@ -1216,19 +1225,20 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 				}
 			}
 
-			// The stored status covers Shopping ads and free listings only, so a product that only
-			// other programs, such as Demand Gen or YouTube, limit still shows as approved. A product
-			// with no status for those two programs keeps the status across every program.
-			// Each market's offer is a separate entry, and the status below keeps only the last one.
+			// The stored status covers Shopping ads and free listings when those programs have a status,
+			// so a product that only other programs limit still shows as approved. Otherwise it covers
+			// every program.
 			$feed_aggregated = $product_status->get_aggregated_status_for_reporting_contexts( self::FEED_ISSUE_REPORTING_CONTEXTS );
 			$feed_status     = MCStatus::from_aggregated_reporting_context_status( $feed_aggregated );
 			$status          = '' === $feed_aggregated ? MCStatus::from_aggregated_reporting_context_status( $aggregated ) : $feed_status;
+
 			if ( MCStatus::DISAPPROVED === $feed_status ) {
 				$disapproved_ids[ $wc_product_id ] = true;
 			} elseif ( in_array( $feed_status, [ MCStatus::APPROVED, MCStatus::PARTIALLY_APPROVED ], true ) ) {
 				$approved_ids[ $wc_product_id ] = true;
 			}
 
+			// Each market's offer is a separate entry, and the status below keeps only the last one.
 			$statuses[ $wc_product_id ] = [
 				'mc_id'           => $product->get_id(),
 				'product_id'      => $wc_product_id,
