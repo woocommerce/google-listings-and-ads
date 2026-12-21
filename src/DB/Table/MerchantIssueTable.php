@@ -136,6 +136,78 @@ CREATE TABLE `{$this->get_sql_safe_name()}` (
 	}
 
 	/**
+	 * Get the product issues of a list of products.
+	 *
+	 * The issues of a variation are stored under its own ID, so a variable product also gets
+	 * the issues of its variations.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param int[] $product_ids Product and variation IDs.
+	 *
+	 * @return array[][] Lists of issue rows, keyed by the requested product ID.
+	 */
+	public function get_product_issues( array $product_ids ): array {
+		if ( empty( $product_ids ) ) {
+			return [];
+		}
+
+		$placeholder = '(' . implode( ',', array_fill( 0, count( $product_ids ), '%d' ) ) . ')';
+		$query       = "SELECT i.`product_id`, i.`issue`, i.`code`, i.`severity`, i.`action`, i.`action_url`, p.`post_parent`
+			FROM %i i LEFT JOIN %i p ON p.`ID` = i.`product_id` AND p.`post_type` = 'product_variation'
+			WHERE i.`type` = 'product' AND ( i.`product_id` IN {$placeholder} OR p.`post_parent` IN {$placeholder} )
+			ORDER BY i.`issue`, i.`product_id`";
+		$values      = [ $this->get_sql_safe_name(), $this->wpdb->posts, ...$product_ids, ...$product_ids ];
+
+		// The IN-list placeholders are generated locally from the product ID count.
+		$rows = $this->wpdb->get_results( $this->wpdb->prepare( $query, $values ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		$issues = array_fill_keys( $product_ids, [] );
+		foreach ( $rows as $row ) {
+			$product_id = (int) $row['product_id'];
+			$parent_id  = (int) $row['post_parent'];
+			unset( $row['post_parent'] );
+			$row['product_id'] = $product_id;
+
+			foreach ( [ $product_id, $parent_id ] as $id ) {
+				if ( isset( $issues[ $id ] ) ) {
+					$issues[ $id ][] = $row;
+				}
+			}
+		}
+
+		return array_filter( $issues );
+	}
+
+	/**
+	 * Get the IDs of the products with at least one product issue.
+	 *
+	 * A variation with an issue also adds its parent product.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return int[]
+	 */
+	public function get_product_ids_with_issues(): array {
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- $this->wpdb is the injected wpdb instance and the query is prepared inline.
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT DISTINCT i.`product_id`, p.`post_parent`
+				FROM %i i LEFT JOIN %i p ON p.`ID` = i.`product_id` AND p.`post_type` = 'product_variation'
+				WHERE i.`type` = 'product'",
+				$this->get_sql_safe_name(),
+				$this->wpdb->posts
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+
+		$ids = array_merge( array_column( $rows, 'product_id' ), array_column( $rows, 'post_parent' ) );
+
+		return array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+	}
+
+	/**
 	 * Count the products with at least one product issue from the given source.
 	 *
 	 * A variation is counted as its parent product, so a variable product counts once.
