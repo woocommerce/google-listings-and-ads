@@ -143,25 +143,26 @@ To allow your products to appear in all relevant locations, make sure you’ve c
 = 3.14.0 - 2026-12-21 =
 * Add - On WooCommerce 11.4+, make the Google for WooCommerce MPN field read-only on existing stores and hide it on new ones, and add a notification to migrate MPNs to the WooCommerce MPN field.
 * Add - Send the WooCommerce 11.4 core MPN to Google, with priority over the MPN set in the Google for WooCommerce tab.
-* Dev - Speed up the PHP unit tests and collect coverage with PCOV so the coverage job stops timing out.
 * Fix - Add missing spacing under the Linked accounts section description on mobile view.
 * Fix - Add timeouts to Google API requests so background jobs fail fast instead of hanging until Action Scheduler stops them.
 * Fix - Adding, editing or deleting a market no longer waits for the Google Merchant Center sync, and Save stays disabled until a market changes.
 * Fix - Connecting an existing Merchant Center account could report success without saving the account.
 * Fix - Explain on the YouTube account card why Google refused a channel, and name the channel while setup is incomplete.
 * Fix - Fatal error on the Google pages when the WordPress.com connection check fails, and the Connect button not repairing a rejected connection.
-* Fix - Fix JSDoc types in the Search Console report that break `doc:tracking`.
-* Fix - Fix the Markets, classic product editor and notifications inbox E2E tests.
 * Fix - Google Ads report totals, chart and tables now cover the full selected date range instead of only the first 200 rows.
-* Fix - Mention the market's fixed exchange rate in the shipping error logged when a currency can't be converted.
 * Fix - Refresh the notifications inbox after connecting or disconnecting a Google Ads account, or changing the Enhanced Conversions setting.
 * Fix - Remove Bulgaria, Cyprus, Estonia, Latvia, Lithuania, Luxembourg, Malta and Slovenia from the Google Merchant Center supported countries, as Merchant Center does not fully support them yet. Stores that selected one of them have it removed from their target audience and markets, and see a notice explaining why.
 * Fix - Render blocks in product descriptions so synced patterns and dynamic blocks sync to Google as text, not block markup.
 * Fix - Report the quantity catalog Add to Cart buttons add in the Google Ads and Tag Manager add_to_cart events in block themes.
+* Fix - Reports chart days no longer shift by one day, or miss the last day, in some time zones.
+* Fix - Restart the product status refresh from the first page after a failure, so statistics are never partial.
 * Fix - Send each WPML translation of a product to Google with its own landing page link and category names.
 * Fix - Send site titles and taglines that contain apostrophes, quotes, or ampersands to Google as plain text instead of HTML entities.
 * Fix - Update the Google Customer Reviews notifications on Marketing > Overview after their setting changes, without a page reload.
-* Tweak - Bump WooCommerce "tested up to" version 11.4.
+* Tweak - Bump WooCommerce "tested up to" version to 11.4.
+* Tweak - Bump WooCommerce minimum supported version to 11.2.
+* Tweak - Bump WordPress "tested up to" version to 7.2.
+* Tweak - Mention the market's fixed exchange rate in the shipping error logged when a currency can't be converted.
 * Tweak - Update the Google Ads cost FAQ in campaign creation to explain the minimum daily budget.
 
 = 3.13.0 - 2026-12-14 =
