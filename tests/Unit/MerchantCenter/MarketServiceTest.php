@@ -5028,6 +5028,33 @@ class MarketServiceTest extends UnitTest {
 		$this->assertTrue( $this->market_service->has_syncable_markets() );
 	}
 
+	/**
+	 * @dataProvider provide_syncable_shipping_rates
+	 *
+	 * @param string $rate
+	 */
+	public function test_shipping_pauses_when_only_unsupported_countries_are_selected( string $rate ): void {
+		$this->set_up_options_get(
+			[
+				OptionsInterface::MERCHANT_CENTER => [
+					'shipping_rate' => $rate,
+					'shipping_time' => 'flat',
+				],
+			]
+		);
+		$this->set_up_primary_market_dependencies( 'PT', [ 'PT' ] );
+		$this->target_audience->method( 'has_only_unsupported_countries' )->willReturn( true );
+
+		$this->assertFalse( $this->market_service->has_syncable_markets() );
+	}
+
+	public function provide_syncable_shipping_rates(): array {
+		return [
+			'flat'      => [ 'flat' ],
+			'automatic' => [ 'automatic' ],
+		];
+	}
+
 	public function test_has_syncable_markets_true_when_global_is_automatic(): void {
 		$this->set_up_options_get(
 			[

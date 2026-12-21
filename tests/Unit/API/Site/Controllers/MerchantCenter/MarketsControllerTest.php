@@ -814,6 +814,33 @@ class MarketsControllerTest extends RESTControllerUnitTest {
 		);
 	}
 
+	/**
+	 * @dataProvider provide_market_country_writes
+	 *
+	 * @param string $route
+	 * @param string $method
+	 */
+	public function test_rejects_unsupported_market_country( string $route, string $method ): void {
+		$this->market_service->method( 'get_market' )->willReturnMap( [ [ 'gb', self::SECONDARY_MARKET ] ] );
+		$this->market_service->expects( $this->never() )->method( 'add_market_or_merge_into_primary' );
+		$this->market_service->expects( $this->never() )->method( 'update_market' );
+
+		$response = $this->do_request( $route, $method, [ 'country' => 'LT' ] );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame(
+			'Google Merchant Center does not support LT yet. Remove it to save your settings.',
+			$response->get_data()['data']['params']['country']
+		);
+	}
+
+	public function provide_market_country_writes(): array {
+		return [
+			'create' => [ self::ROUTE_MARKETS, 'POST' ],
+			'update' => [ self::ROUTE_MARKET . 'gb', 'PUT' ],
+		];
+	}
+
 	public function test_put_primary_returns_400_invalid_shipping_rate(): void {
 		$response = $this->do_request(
 			self::ROUTE_MARKET . 'primary',

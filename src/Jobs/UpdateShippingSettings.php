@@ -127,6 +127,11 @@ class UpdateShippingSettings extends AbstractActionSchedulerJob implements Optio
 	 */
 	public function process_items( array $items ) {
 		if ( ! $this->can_sync_shipping() ) {
+			// A job queued before the pause cannot make progress by retrying.
+			if ( $this->market_service->is_shipping_sync_paused() ) {
+				return;
+			}
+
 			throw new JobException( 'Cannot sync shipping settings. Confirm that the merchant center account is connected and the option to automatically sync the shipping settings is selected.' );
 		}
 

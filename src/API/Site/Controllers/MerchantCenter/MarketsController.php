@@ -486,7 +486,7 @@ class MarketsController extends BaseController implements GoogleHelperAwareInter
 				// two-character column, so anything else is persisted before the row insert
 				// rejects it, and a value that sanitises to an empty id is unaddressable.
 				'pattern'           => '^[A-Z]{2}$',
-				'validate_callback' => 'rest_validate_request_arg',
+				'validate_callback' => $this->get_supported_country_code_validate_callback(),
 			],
 			'language'      => [
 				'type'              => 'array',

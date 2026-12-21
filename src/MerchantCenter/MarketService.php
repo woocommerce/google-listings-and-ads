@@ -1736,6 +1736,18 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	}
 
 	/**
+	 * Whether shipping must wait for the merchant to choose a supported target
+	 * country. The store country fallback is for display only during this pause.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return bool
+	 */
+	public function is_shipping_sync_paused(): bool {
+		return $this->target_audience->has_only_unsupported_countries();
+	}
+
+	/**
 	 * Whether any configured market needs its shipping settings synced to Merchant Center.
 	 *
 	 * A market is syncable when its `shipping_rate` is `flat` or `automatic` and its
@@ -1753,7 +1765,7 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	public function has_syncable_markets(): bool {
 		foreach ( $this->get_participating_markets() as $market ) {
 			if ( $this->is_syncable_shipping_method( $market['shipping_rate'] ?? null, $market['shipping_time'] ?? null ) ) {
-				return true;
+				return ! $this->is_shipping_sync_paused();
 			}
 		}
 
