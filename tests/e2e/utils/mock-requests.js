@@ -1223,6 +1223,7 @@ export default class MockRequests {
 		await this.fulfillSettingsSync( {
 			status: 'success',
 			message: 'Successfully synchronized settings with Google.',
+			shipping_synced: true,
 		} );
 	}
 

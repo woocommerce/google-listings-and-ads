@@ -26,7 +26,7 @@ let lastSync = Promise.resolve();
  * sync could finish last and send older settings. Every settings sync should
  * go through this function instead of calling the `syncSettings` action.
  *
- * @return {Promise<void>} Resolves when this sync succeeds, and rejects with its error when it fails.
+ * @return {Promise<Object>} Resolves with the response of this sync when it succeeds, and rejects with its error when it fails.
  */
 const queueSettingsSync = () => {
 	const run = lastSync.then( () => dispatch( STORE_KEY ).syncSettings() );

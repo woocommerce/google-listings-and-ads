@@ -58,6 +58,32 @@ class SettingsSyncControllerTest extends RESTControllerUnitTest {
 		$this->assertEquals( 1, did_action( 'woocommerce_gla_mc_settings_sync' ) );
 	}
 
+	/**
+	 * @dataProvider data_shipping_synced
+	 *
+	 * @param mixed $sync_result     What Settings::sync_shipping() returns.
+	 * @param bool  $shipping_synced The expected `shipping_synced` of the response.
+	 */
+	public function test_settings_sync_says_whether_the_shipping_settings_were_sent( $sync_result, bool $shipping_synced ) {
+		$this->settings->method( 'sync_shipping' )->willReturn( $sync_result );
+		$this->settings->method( 'get_settings_for_tracking' )->willReturn( [] );
+
+		$response = $this->do_request( self::ROUTE, 'POST' );
+
+		$this->assertEquals( 201, $response->get_status() );
+		$this->assertEquals( 'success', $response->get_data()['status'] );
+		$this->assertSame( $shipping_synced, $response->get_data()['shipping_synced'] );
+	}
+
+	public function data_shipping_synced(): array {
+		return [
+			'sent'                                    => [ true, true ],
+			'nothing to send'                         => [ false, false ],
+			// A class that extends Settings and still returns nothing must not be read as a skipped sync.
+			'an override that returns nothing (null)' => [ null, true ],
+		];
+	}
+
 	public function test_settings_sync_with_non_json_exception() {
 		$this->settings->expects( $this->once() )
 			->method( 'sync_shipping' )

@@ -402,10 +402,11 @@ export function* saveSettings( settings ) {
 /**
  * Sync the shipping settings to Google Merchant Center.
  *
+ * @return {Object} The response of the sync. Its `shipping_synced` is `false` when there was nothing to send.
  * @throws Will throw an error if the request failed.
  */
 export function* syncSettings() {
-	yield apiFetch( {
+	return yield apiFetch( {
 		path: `${ API_NAMESPACE }/mc/settings/sync`,
 		method: 'POST',
 	} );

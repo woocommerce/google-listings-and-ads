@@ -63,20 +63,42 @@ class Settings implements ContainerAwareInterface {
 
 	/**
 	 * Sync the shipping settings with Google.
+	 *
+	 * @since x.x.x Returns whether the shipping settings were sent.
+	 *
+	 * @return bool False when there was nothing to send: no market needs a sync, or no
+	 *              shipping service could be built. True when the settings were sent.
 	 */
 	public function sync_shipping() {
 		if ( ! $this->should_sync_shipping() ) {
-			return;
+			return false;
 		}
 
-		$adapter = $this->generate_shipping_settings();
+		$adapter  = $this->generate_shipping_settings();
+		$services = $adapter->get_services();
+
+		// The insert replaces all of the account's shipping settings, so sending no
+		// services would delete the ones Merchant Center already has. No services
+		// usually means the store's shipping zones could not be read, for example
+		// zones that only list postcodes.
+		if ( empty( $services ) ) {
+			do_action(
+				'woocommerce_gla_error',
+				'Skipping the shipping settings sync: no shipping service could be built from the store\'s shipping settings. The shipping settings in Merchant Center are left as they are, because sending none would remove them.',
+				__METHOD__
+			);
+
+			return false;
+		}
 
 		// Regions must exist before the settings that reference them are inserted.
 		$this->sync_shipping_regions( $adapter->get_regions() );
 
 		/** @var MapiAccountShippingSettingsService $shipping_service */
 		$shipping_service = $this->container->get( MapiAccountShippingSettingsService::class );
-		$shipping_service->insert_shipping_settings( [ 'services' => $adapter->get_services() ] );
+		$shipping_service->insert_shipping_settings( [ 'services' => $services ] );
+
+		return true;
 	}
 
 	/**
