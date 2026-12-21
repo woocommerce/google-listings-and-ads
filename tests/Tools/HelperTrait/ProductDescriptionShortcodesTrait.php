@@ -69,6 +69,24 @@ trait ProductDescriptionShortcodesTrait {
 		$this->assertSame( 'Intro Rendered Inner <p>Page builder text</p>', $this->get_adapted_description( $product ) );
 	}
 
+	public function test_description_keeps_text_of_registered_page_builder_shortcodes() {
+		$this->register_page_builder_shortcodes();
+
+		$product = $this->create_product_with_description( $this->get_page_builder_description( 'Page builder text' ) );
+
+		$this->assertSame( '<p>Page builder text</p>', $this->get_adapted_description( $product ) );
+	}
+
+	public function test_description_keeps_text_wrapped_in_registered_and_unregistered_shortcodes() {
+		$this->register_description_shortcode();
+
+		$product = $this->create_product_with_description(
+			'[gla_test_container type="flex"][gla_test_registered]<p>Wrapped text</p>[/gla_test_registered][/gla_test_container]'
+		);
+
+		$this->assertSame( '<p>Wrapped text</p>', $this->get_adapted_description( $product ) );
+	}
+
 	public function test_variation_description_drops_tags_of_unregistered_shortcodes() {
 		$parent = WC_Helper_Product::create_variation_product();
 		$parent->set_description( $this->get_page_builder_description( 'Parent text' ) );
@@ -84,7 +102,8 @@ trait ProductDescriptionShortcodesTrait {
 	/**
 	 * Gets a description as a page builder saves it: the text sits inside nested shortcodes.
 	 *
-	 * None of these shortcodes is registered, as in a background sync that runs without the page builder.
+	 * These shortcodes are not registered, as in a background sync that runs without the page builder,
+	 * unless the test calls register_page_builder_shortcodes().
 	 *
 	 * @param string $text The text of the description.
 	 *
@@ -125,9 +144,28 @@ trait ProductDescriptionShortcodesTrait {
 	}
 
 	/**
-	 * Removes the shortcode and the filter these tests add.
+	 * Registers the shortcodes of get_page_builder_description(), as in a request that runs with the page builder.
+	 */
+	protected function register_page_builder_shortcodes(): void {
+		foreach ( $this->get_page_builder_shortcodes() as $name ) {
+			add_shortcode( $name, '__return_empty_string' );
+		}
+	}
+
+	/**
+	 * Gets the names of the shortcodes in get_page_builder_description().
+	 *
+	 * @return string[]
+	 */
+	protected function get_page_builder_shortcodes(): array {
+		return [ 'gla_test_container', 'gla_test_row', 'gla_test_column', 'gla_test_text', 'gla_test_separator' ];
+	}
+
+	/**
+	 * Removes the shortcodes and the filter these tests add.
 	 */
 	protected function remove_description_shortcodes(): void {
+		array_map( 'remove_shortcode', $this->get_page_builder_shortcodes() );
 		remove_shortcode( 'gla_test_registered' );
 		remove_all_filters( 'woocommerce_gla_product_description_apply_shortcodes' );
 	}

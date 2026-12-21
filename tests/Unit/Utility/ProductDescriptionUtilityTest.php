@@ -26,6 +26,8 @@ class ProductDescriptionUtilityTest extends UnitTest {
 
 	protected const REGISTERED_SHORTCODE = 'gla_test_registered';
 
+	protected const REGISTERED_WRAPPER_SHORTCODE = 'gla_test_wrapper';
+
 	/** @var array $logged_exceptions Exceptions sent to the exception action. */
 	protected $logged_exceptions = [];
 
@@ -100,6 +102,7 @@ class ProductDescriptionUtilityTest extends UnitTest {
 		}
 
 		remove_shortcode( self::REGISTERED_SHORTCODE );
+		remove_shortcode( self::REGISTERED_WRAPPER_SHORTCODE );
 
 		parent::tearDown();
 	}
@@ -502,6 +505,97 @@ class ProductDescriptionUtilityTest extends UnitTest {
 		);
 	}
 
+	/**
+	 * @dataProvider provide_text_in_nested_registered_shortcodes
+	 *
+	 * @param string $content  Content whose text all sits inside nested shortcodes.
+	 * @param string $expected The content with that text kept.
+	 */
+	public function test_text_is_kept_when_stripping_nested_shortcodes_would_leave_none( string $content, string $expected ) {
+		$this->register_shortcodes();
+
+		$this->assertSame( $expected, ProductDescriptionUtility::process_shortcodes( $content, false ) );
+	}
+
+	public function provide_text_in_nested_registered_shortcodes(): array {
+		return [
+			'registered wrapper and element'            => [
+				'[gla_test_wrapper type="flex"][gla_test_registered]<p>Text</p>[/gla_test_registered][/gla_test_wrapper]',
+				'<p>Text</p>',
+			],
+			'registered wrapper, unregistered element'  => [
+				'[gla_test_wrapper][gla_x_text columns=""]<p>Text</p>[/gla_x_text][/gla_test_wrapper]',
+				'<p>Text</p>',
+			],
+			'unregistered wrapper, registered element'  => [
+				'[gla_x_container type="flex"][gla_test_registered]<p>Text</p>[/gla_test_registered][/gla_x_container]',
+				'<p>Text</p>',
+			],
+			'only an image is left outside'             => [
+				'<img src="a.jpg" />[gla_test_wrapper][gla_test_registered]<p>Text</p>[/gla_test_registered][/gla_test_wrapper]',
+				'<img src="a.jpg" /> <p>Text</p>',
+			],
+			'only a non-breaking space is left outside' => [
+				"[gla_test_wrapper][gla_test_registered]<p>Text</p>[/gla_test_registered][/gla_test_wrapper]\n<p>&nbsp;</p>",
+				"<p>Text</p>\n<p>&nbsp;</p>",
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider provide_text_in_registered_shortcodes_that_are_not_nested
+	 *
+	 * @param string $content  Content whose text all sits inside registered shortcodes, none inside another.
+	 * @param string $expected The content without the shortcodes and their text.
+	 */
+	public function test_text_in_registered_shortcodes_that_are_not_nested_is_stripped_with_them( string $content, string $expected ) {
+		$this->register_shortcodes();
+
+		$this->assertSame( $expected, ProductDescriptionUtility::process_shortcodes( $content, false ) );
+	}
+
+	public function provide_text_in_registered_shortcodes_that_are_not_nested(): array {
+		return [
+			'one shortcode around all text' => [ '[gla_test_registered role="member"]<p>Text</p>[/gla_test_registered]', '' ],
+			'two shortcodes side by side'   => [
+				'[gla_test_registered]<p>One</p>[/gla_test_registered][gla_test_wrapper]<p>Two</p>[/gla_test_wrapper]',
+				'',
+			],
+			'self-closing shortcode inside' => [ '[gla_test_wrapper]Use [gla_test_registered id="1" /] here[/gla_test_wrapper]', '' ],
+			'shortcode next to an image'    => [
+				'<img src="a.jpg" />[gla_test_registered]<p>Text</p>[/gla_test_registered]',
+				'<img src="a.jpg" />',
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider provide_registered_shortcodes_without_text
+	 *
+	 * @param string $content  Content with registered shortcodes and no text between their tags.
+	 * @param string $expected The content without the shortcodes.
+	 */
+	public function test_registered_shortcodes_without_text_are_stripped( string $content, string $expected ) {
+		$this->register_shortcodes();
+
+		$this->assertSame( $expected, ProductDescriptionUtility::process_shortcodes( $content, false ) );
+	}
+
+	public function provide_registered_shortcodes_without_text(): array {
+		return [
+			'self-closing shortcode'       => [ '[gla_test_registered id="1" /]', '' ],
+			'shortcode around an image'    => [ '[gla_test_registered]<img src="a.jpg" />[/gla_test_registered]', '' ],
+			'shortcode around white space' => [ "<p></p>[gla_test_registered] \n [/gla_test_registered]", '<p></p>' ],
+			'nested shortcodes, no text'   => [ '[gla_test_wrapper][gla_test_registered]<img src="a.jpg" />[/gla_test_registered][/gla_test_wrapper]', '' ],
+		];
+	}
+
+	public function test_applied_shortcodes_that_render_nothing_leave_no_text() {
+		add_shortcode( self::REGISTERED_SHORTCODE, '__return_empty_string' );
+
+		$this->assertSame( '', ProductDescriptionUtility::process_shortcodes( '[gla_test_registered]Text[/gla_test_registered]', true ) );
+	}
+
 	public function test_registered_shortcode_is_applied() {
 		$this->register_shortcode();
 
@@ -534,13 +628,23 @@ class ProductDescriptionUtilityTest extends UnitTest {
 
 	/**
 	 * Register a shortcode that renders its content, as a plugin does in every request.
+	 *
+	 * @param string $name The name of the shortcode.
 	 */
-	protected function register_shortcode(): void {
+	protected function register_shortcode( string $name = self::REGISTERED_SHORTCODE ): void {
 		add_shortcode(
-			self::REGISTERED_SHORTCODE,
+			$name,
 			static function ( $attributes, $content = '' ) {
 				return 'Rendered ' . $content;
 			}
 		);
+	}
+
+	/**
+	 * Register two shortcodes, so that one can sit inside the other.
+	 */
+	protected function register_shortcodes(): void {
+		$this->register_shortcode();
+		$this->register_shortcode( self::REGISTERED_WRAPPER_SHORTCODE );
 	}
 }

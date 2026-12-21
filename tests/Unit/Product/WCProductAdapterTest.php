@@ -507,6 +507,25 @@ class WCProductAdapterTest extends UnitTest {
 		$this->assertEquals( $expected_description, $adapted_product->getDescription() );
 	}
 
+	public function test_description_of_registered_page_builder_shortcodes_is_not_blank() {
+		$this->register_page_builder_shortcodes();
+
+		$product         = WC_Helper_Product::create_simple_product(
+			false,
+			[
+				'description' => $this->get_page_builder_description( 'Page builder text' ),
+			]
+		);
+		$adapted_product = new WCProductAdapter(
+			[
+				'wc_product'    => $product,
+				'targetCountry' => 'US',
+			]
+		);
+
+		$this->assertNull( $this->validate_product_property( $adapted_product, 'description' ) );
+	}
+
 	public function test_short_description_is_set_if_description_empty() {
 		$product         = WC_Helper_Product::create_simple_product(
 			false,

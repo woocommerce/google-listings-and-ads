@@ -94,6 +94,13 @@ class ProductDescriptionUtility {
 	 * its shortcodes, so their tags would reach Merchant Center as text. Those tags are removed
 	 * here, and the text between them is kept.
 	 *
+	 * WordPress strips a registered shortcode together with the content it encloses. A page builder
+	 * puts the whole description inside its shortcodes, so stripping them would leave a blank
+	 * description, which fails validation. When stripping leaves no text and the shortcodes are
+	 * nested, as in a page builder layout, only the shortcode tags are removed instead, and the text
+	 * between them is kept. A single shortcode around the text is still stripped with it: it may
+	 * hide that text from some visitors on purpose.
+	 *
 	 * @since x.x.x
 	 *
 	 * @param string $content The description content.
@@ -102,33 +109,99 @@ class ProductDescriptionUtility {
 	 * @return string The content without shortcodes.
 	 */
 	public static function process_shortcodes( string $content, bool $apply ): string {
-		$content = $apply ? do_shortcode( $content ) : strip_shortcodes( $content );
+		if ( $apply ) {
+			return self::strip_shortcode_tags( do_shortcode( $content ) );
+		}
 
-		return self::strip_unregistered_shortcode_tags( $content );
+		$stripped = self::strip_shortcode_tags( strip_shortcodes( $content ) );
+
+		if ( self::has_text( $stripped ) || ! self::has_nested_shortcodes( $content ) ) {
+			return $stripped;
+		}
+
+		$unwrapped = self::strip_shortcode_tags( $content, true );
+
+		return self::has_text( $unwrapped ) ? $unwrapped : $stripped;
 	}
 
 	/**
-	 * Remove the tags of shortcodes that are not registered, and keep the text between them.
-	 *
-	 * Square brackets are also used in normal text, such as "[Limited edition]". So a tag is only
-	 * removed when its name is used like a shortcode somewhere in the content: with a closing tag
-	 * after an opening one, as a self-closing tag, or with an attribute whose value is in quotes.
-	 * A tag with none of these, such as "[spacer]" or "[L=20 W=10]", is left alone. So is text
-	 * that only looks like one of them: a bracket that holds an HTML element, such as
-	 * "[See <a href="/sizes">the size guide</a>]", or one that ends with the slash of a path, such
-	 * as "[S/M/L/]".
-	 *
-	 * Tags of registered shortcodes are left alone too. WordPress has already applied or stripped
-	 * those, and what it leaves is text, such as an escaped shortcode: "[[tag]]" becomes "[tag]".
-	 * An escaped tag of an unregistered shortcode keeps both pairs of brackets.
+	 * Check whether content has any text for a shopper to read.
 	 *
 	 * @since x.x.x
 	 *
 	 * @param string $content The description content.
 	 *
-	 * @return string The content without the tags of unregistered shortcodes.
+	 * @return bool False if the content is empty or only has markup, white space and non-breaking spaces.
 	 */
-	private static function strip_unregistered_shortcode_tags( string $content ): string {
+	private static function has_text( string $content ): bool {
+		$text = html_entity_decode( wp_strip_all_tags( $content ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+		return '' !== trim( $text, " \t\n\r\0\x0B\xC2\xA0" );
+	}
+
+	/**
+	 * Check whether the content is laid out with shortcodes, as a page builder saves it: a shortcode
+	 * with a closing tag opens inside another one, like a column inside a row.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $content The description content.
+	 *
+	 * @return bool
+	 */
+	private static function has_nested_shortcodes( string $content ): bool {
+		if ( ! preg_match_all( '@' . self::get_shortcode_tag_regex( '\w[\w-]*' ) . '@', $content, $tags, PREG_SET_ORDER ) ) {
+			return false;
+		}
+
+		$enclosing = [];
+
+		foreach ( $tags as [ 'closing' => $closing, 'name' => $name ] ) {
+			if ( '/' === $closing ) {
+				$enclosing[ $name ] = true;
+			}
+		}
+
+		$depth = 0;
+
+		foreach ( $tags as [ 'closing' => $closing, 'name' => $name, 'attributes' => $attributes ] ) {
+			if ( ! isset( $enclosing[ $name ] ) || '/' === substr( $attributes, -1 ) ) {
+				continue;
+			}
+
+			$depth = '/' === $closing ? max( 0, $depth - 1 ) : $depth + 1;
+
+			if ( $depth > 1 ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Remove the tags of shortcodes, and keep the text between them.
+	 *
+	 * Square brackets are also used in normal text, such as "[Limited edition]". So the tag of a
+	 * shortcode that is not registered is only removed when its name is used like a shortcode
+	 * somewhere in the content: with a closing tag after an opening one, as a self-closing tag, or
+	 * with an attribute whose value is in quotes. A tag with none of these, such as "[spacer]" or
+	 * "[L=20 W=10]", is left alone. So is text that only looks like one of them: a bracket that
+	 * holds an HTML element, such as "[See <a href="/sizes">the size guide</a>]", or one that ends
+	 * with the slash of a path, such as "[S/M/L/]".
+	 *
+	 * By default, tags of registered shortcodes are left alone too. WordPress has already applied
+	 * or stripped those, and what it leaves is text, such as an escaped shortcode: "[[tag]]"
+	 * becomes "[tag]". An escaped tag always keeps its brackets.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $content    The description content.
+	 * @param bool   $registered Whether to remove the tags of registered shortcodes as well.
+	 *
+	 * @return string The content without the shortcode tags.
+	 */
+	private static function strip_shortcode_tags( string $content, bool $registered = false ): string {
 		if ( false === strpos( $content, '[' ) ) {
 			return $content;
 		}
@@ -141,11 +214,13 @@ class ProductDescriptionUtility {
 		$opened = [];
 
 		foreach ( $tags as [ 'closing' => $closing, 'name' => $name, 'attributes' => $attributes ] ) {
-			if ( isset( $names[ $name ] ) || shortcode_exists( $name ) ) {
+			if ( isset( $names[ $name ] ) ) {
 				continue;
 			}
 
-			if ( '/' === $closing ) {
+			if ( shortcode_exists( $name ) ) {
+				$is_shortcode = $registered;
+			} elseif ( '/' === $closing ) {
 				$is_shortcode = '' === $attributes && isset( $opened[ $name ] );
 			} else {
 				$opened[ $name ] = true;
