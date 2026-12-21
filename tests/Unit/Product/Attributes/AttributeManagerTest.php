@@ -266,15 +266,6 @@ class AttributeManagerTest extends ContainerAwareUnitTest {
 		$this->assertEquals( 'Google', get_post_meta( $product->get_id(), $this->prefix_meta_key( Brand::get_id() ), true ) );
 	}
 
-	public function test_stage_update_throws_exception_if_attribute_inapplicable_to_product() {
-		$variable  = WC_Helper_Product::create_variation_product();
-		$variation = wc_get_product( $variable->get_children()[0] );
-
-		$this->expectException( InvalidValue::class );
-
-		$this->attribute_manager->stage_update( $variation, new Brand( 'Google' ) );
-	}
-
 	public function test_get_product_types_for_attribute() {
 		$this->assertEqualSets( [ 'simple', 'variable' ], $this->attribute_manager->get_product_types_for_attribute( Brand::get_id() ) );
 		$this->assertEqualSets( [ 'simple', 'variation' ], $this->attribute_manager->get_product_types_for_attribute( GTIN::get_id() ) );

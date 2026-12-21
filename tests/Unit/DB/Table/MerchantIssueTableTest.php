@@ -387,6 +387,33 @@ class MerchantIssueTableTest extends UnitTest {
 		$this->assertSame( [], $table->get_top_issue_codes( 'mc' ) );
 	}
 
+	public function test_product_issues_of_a_variation_also_belong_to_its_parent() {
+		$table     = $this->get_installed_table();
+		$parent    = $this->factory()->post->create( [ 'post_type' => 'product' ] );
+		$variation = $this->factory()->post->create(
+			[
+				'post_type'   => 'product_variation',
+				'post_parent' => $parent,
+			]
+		);
+		$simple    = $this->factory()->post->create( [ 'post_type' => 'product' ] );
+		$other     = $this->factory()->post->create( [ 'post_type' => 'product' ] );
+
+		$this->insert_issue( $table, $variation, 'error', 'mc', 'product', 'on_variation' );
+		$this->insert_issue( $table, $simple, 'error', 'pre-sync', 'product', 'on_simple' );
+		$this->insert_issue( $table, $other, 'error', 'mc', 'product', 'on_other' );
+		$this->insert_issue( $table, 0, 'error', 'mc', 'account', 'on_account' );
+
+		$issues = $table->get_product_issues( [ $parent, $simple ] );
+
+		$this->assertEqualSets( [ $parent, $simple ], array_keys( $issues ) );
+		$this->assertSame( [ 'on_variation' ], array_column( $issues[ $parent ], 'code' ) );
+		$this->assertSame( [ $variation ], array_column( $issues[ $parent ], 'product_id' ) );
+		$this->assertSame( [ 'on_simple' ], array_column( $issues[ $simple ], 'code' ) );
+		$this->assertSame( [ $variation => $issues[ $parent ] ], $table->get_product_issues( [ $variation ] ) );
+		$this->assertEqualSets( [ $parent, $variation, $simple, $other ], $table->get_product_ids_with_issues() );
+	}
+
 	public function test_rows_return_null_when_the_query_fails() {
 		$this->wpdb->method( 'get_results' )->willReturn( [] );
 		$this->wpdb->method( 'get_col' )->willReturn( [] );

@@ -3,26 +3,27 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Product;
 
-use Automattic\WooCommerce\Abilities\AfterSaveContext;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Table\MerchantIssueTable;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Registerable;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
-use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MerchantStatuses;
 use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AvailabilityDate;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\GTIN;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\MPN;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\WithValueOptionsInterface;
+use Automattic\WooCommerce\GoogleListingsAndAds\Utility\CoreMpnUtility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\ChannelVisibility;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\MCStatus;
 use Automattic\WooCommerce\GoogleListingsAndAds\Value\SyncStatus;
 use DateTimeZone;
 use WC_DateTime;
 use WC_Product;
+use WC_Product_Variable;
 use WC_Product_Variation;
 use WP_Error;
-use wpdb;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -46,11 +47,18 @@ class ProductAbilityFields implements Service, Registerable {
 	 * Maximum lengths that WCProductAdapter::loadValidatorMetadata allows, keyed by attribute ID.
 	 */
 	protected const MAX_LENGTHS = [
-		'mpn'      => 70,
 		'size'     => 100,
 		'color'    => 100,
 		'material' => 200,
 		'pattern'  => 100,
+	];
+
+	/**
+	 * Meta keys of the WooCommerce product fields that replace a Google attribute, keyed by attribute ID.
+	 */
+	protected const CORE_META_KEYS = [
+		'gtin' => '_global_unique_id',
+		'mpn'  => '_mpn',
 	];
 
 	/**
@@ -74,11 +82,6 @@ class ProductAbilityFields implements Service, Registerable {
 	protected $issue_table;
 
 	/**
-	 * @var wpdb
-	 */
-	protected $wpdb;
-
-	/**
 	 * @var bool|null
 	 */
 	protected $issue_table_exists;
@@ -90,27 +93,25 @@ class ProductAbilityFields implements Service, Registerable {
 	 * @param ProductHelper      $product_helper
 	 * @param ProductMetaHandler $meta_handler
 	 * @param MerchantIssueTable $issue_table
-	 * @param wpdb               $wpdb
 	 */
 	public function __construct(
 		AttributeManager $attribute_manager,
 		ProductHelper $product_helper,
 		ProductMetaHandler $meta_handler,
-		MerchantIssueTable $issue_table,
-		wpdb $wpdb
+		MerchantIssueTable $issue_table
 	) {
 		$this->attribute_manager = $attribute_manager;
 		$this->product_helper    = $product_helper;
 		$this->meta_handler      = $meta_handler;
 		$this->issue_table       = $issue_table;
-		$this->wpdb              = $wpdb;
 	}
 
 	/**
 	 * Register a service.
 	 */
 	public function register(): void {
-		if ( ! defined( 'WC_VERSION' ) || version_compare( WC_VERSION, '11.5.0-dev', '<' ) ) {
+		// compatibility-code "WC < 11.5" -- The final extensible abilities API was added in 11.5.
+		if ( version_compare( WC_VERSION, '11.5.0-dev', '<' ) ) {
 			return;
 		}
 
@@ -123,11 +124,11 @@ class ProductAbilityFields implements Service, Registerable {
 	}
 
 	/**
-	 * Register the fields, the filters, the after-save callback and the prime callback.
+	 * Register the fields, the query filters and the prime callback.
 	 */
 	protected function register_with_abilities(): void {
 		$common = [
-			'resource'  => 'product',
+			'resource'  => ExtensibleAbilitiesResource::PRODUCT,
 			'namespace' => self::ABILITY_NAMESPACE,
 		];
 
@@ -137,61 +138,33 @@ class ProductAbilityFields implements Service, Registerable {
 		foreach ( $this->get_filters() as $filter ) {
 			ExtensibleAbilities::register_query_filter( $common + $filter );
 		}
-		ExtensibleAbilities::register_after_save(
-			$common + [
-				'callback' => [ $this, 'sync_hidden_product_issues' ],
-			]
-		);
 		ExtensibleAbilities::register_prime(
 			$common + [
-				'callback' => [ $this, 'prime_merchant_issues' ],
+				'callback' => [ $this, 'get_merchant_issues' ],
 			]
 		);
 	}
 
 	/**
-	 * Load the issues of a list of products in one query. A variation gets the issues of its parent.
+	 * Load the Merchant Center issues of a list of products in one query.
 	 *
-	 * @param WC_Product[] $products The products to format.
+	 * @param WC_Product[] $products The products.
 	 *
-	 * @return array[] The issue rows, keyed by product ID.
+	 * @return array[][] Lists of issues, keyed by product ID.
 	 */
-	public function prime_merchant_issues( array $products ): array {
-		$sources = [];
-		foreach ( $products as $product ) {
-			$sources[ $product->get_id() ] = $product->get_parent_id() ?: $product->get_id();
-		}
-		if ( empty( $sources ) || ! $this->issue_table_exists() ) {
+	public function get_merchant_issues( array $products ): array {
+		if ( ! $this->issue_table_exists() ) {
 			return [];
 		}
 
-		$ids = array_values( array_unique( $sources ) );
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- $this->wpdb is the injected wpdb instance and the query is prepared inline.
-		$rows = $this->wpdb->get_results(
-			$this->wpdb->prepare(
-				'SELECT `product_id`, `issue`, `code`, `severity`, `action`, `action_url` FROM %i WHERE `type` = %s AND `product_id` IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ') ORDER BY `issue`',
-				$this->issue_table->get_name(),
-				MerchantStatuses::TYPE_PRODUCT,
-				...$ids
-			),
-			ARRAY_A
+		return $this->issue_table->get_product_issues(
+			array_map(
+				function ( WC_Product $product ): int {
+					return $product->get_id();
+				},
+				$products
+			)
 		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
-
-		$by_source = [];
-		foreach ( $rows as $row ) {
-			$source = (int) $row['product_id'];
-			unset( $row['product_id'] );
-			$by_source[ $source ][] = $row;
-		}
-		$issues = [];
-		foreach ( $sources as $id => $source ) {
-			if ( isset( $by_source[ $source ] ) ) {
-				$issues[ $id ] = $by_source[ $source ];
-			}
-		}
-
-		return $issues;
 	}
 
 	/**
@@ -208,18 +181,18 @@ class ProductAbilityFields implements Service, Registerable {
 		$product_types = ProductSyncer::get_supported_product_types();
 
 		$fields[] = [
-			'field'         => 'visibility',
-			'object_types'  => [ 'include' => $product_types ],
-			'output_schema' => [
+			'field'               => 'visibility',
+			'object_types'        => [ 'include' => $product_types ],
+			'output_schema'       => [
 				'type'        => 'string',
 				'enum'        => ChannelVisibility::ALLOWED_VALUES,
 				'title'       => __( 'Google visibility', 'google-listings-and-ads' ),
 				'description' => __( 'Whether the product syncs to Google. A variation reports the value of its parent.', 'google-listings-and-ads' ),
 			],
-			'get_callback'  => function ( WC_Product $product ): string {
+			'get_callback'        => function ( WC_Product $product ): string {
 				return $this->product_helper->get_channel_visibility( $product ) ?: ChannelVisibility::SYNC_AND_SHOW;
 			},
-			'input_schema'  => [
+			'input_schema'        => [
 				'description' => __( 'Whether the product syncs to Google. A variation follows its parent, so write it on the parent. A null value resets it to sync-and-show.', 'google-listings-and-ads' ),
 				'anyOf'       => [
 					[
@@ -229,11 +202,15 @@ class ProductAbilityFields implements Service, Registerable {
 					[ 'type' => 'null' ],
 				],
 			],
-			'validate_callback' => function ( WC_Product $product, ?string $value ): ?WP_Error {
+			'validate_callback'   => function ( WC_Product $product, ?string $value ): ?WP_Error {
 				return $this->validate_visibility( $product, $value );
 			},
-			'stage_callback'    => function ( WC_Product $product, ?string $value ): void {
+			'stage_callback'      => function ( WC_Product $product, ?string $value ): void {
 				$this->stage_visibility( $product, $value );
+			},
+			'after_save_callback' => function ( WC_Product $product, ?string $value ): ?WP_Error {
+				$this->delete_hidden_product_issues( $product, $value );
+				return null;
 			},
 		];
 		$fields[] = [
@@ -284,8 +261,7 @@ class ProductAbilityFields implements Service, Registerable {
 				'description' => __( 'Why the last sync failed. The field is left out when there are none.', 'google-listings-and-ads' ),
 			],
 			'get_callback'  => function ( WC_Product $product ): ?array {
-				$errors = $this->product_helper->get_validation_errors( $product );
-				return empty( $errors ) ? null : array_map( 'strval', array_values( $errors ) );
+				return $this->get_sync_errors( $product );
 			},
 		];
 		$fields[] = [
@@ -294,10 +270,11 @@ class ProductAbilityFields implements Service, Registerable {
 			'output_schema' => [
 				'type'        => 'array',
 				'title'       => __( 'Merchant Center issues', 'google-listings-and-ads' ),
-				'description' => __( 'What Google reports against the product, from the last status refresh. A variation reports the issues of its parent. The field is left out when there are none.', 'google-listings-and-ads' ),
+				'description' => __( 'What Google reports against the product, from the last status refresh. A variable product also reports the issues of its variations, with the ID of the variation in `product_id`. The field is left out when there are none.', 'google-listings-and-ads' ),
 				'items'       => [
 					'type'       => 'object',
 					'properties' => [
+						'product_id' => [ 'type' => 'integer' ],
 						'issue'      => [ 'type' => 'string' ],
 						'code'       => [ 'type' => 'string' ],
 						'severity'   => [ 'type' => 'string' ],
@@ -307,7 +284,7 @@ class ProductAbilityFields implements Service, Registerable {
 				],
 			],
 			'get_callback'  => function ( WC_Product $product, ?array $primed ): ?array {
-				$issues = $primed ?? $this->get_merchant_issues( $product );
+				$issues = $primed ?? $this->get_merchant_issues( [ $product ] )[ $product->get_id() ] ?? [];
 				return empty( $issues ) ? null : $issues;
 			},
 		];
@@ -361,10 +338,11 @@ class ProductAbilityFields implements Service, Registerable {
 				'filter'   => 'has_issues',
 				'schema'   => [
 					'type'        => 'boolean',
-					'description' => __( 'Limit results to products that Merchant Center reports issues for (true) or not (false).', 'google-listings-and-ads' ),
+					'description' => __( 'Limit results to products that Merchant Center reports issues for (true) or not (false). A variable product counts when one of its variations has an issue.', 'google-listings-and-ads' ),
 				],
 				'callback' => function ( bool $value ): array {
-					return [ $value ? 'include_ids' : 'exclude_ids' => $this->get_product_ids_with_issues() ];
+					$ids = $this->issue_table_exists() ? $this->issue_table->get_product_ids_with_issues() : [];
+					return [ $value ? 'include_ids' : 'exclude_ids' => $ids ];
 				},
 			],
 			[
@@ -385,31 +363,9 @@ class ProductAbilityFields implements Service, Registerable {
 	}
 
 	/**
-	 * Delete the issues of a product that the call hid from Google, because a hidden product no longer reports them.
-	 *
-	 * @param AfterSaveContext $context The saved products and the values that the call sent for each.
-	 */
-	public function sync_hidden_product_issues( AfterSaveContext $context ): void {
-		if ( ! $this->issue_table_exists() ) {
-			return;
-		}
-		foreach ( $context->saved() as $product ) {
-			if ( ChannelVisibility::DONT_SYNC_AND_SHOW !== ( $context->sent( $product )['visibility'] ?? null ) ) {
-				continue;
-			}
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- $this->wpdb is the injected wpdb instance.
-			$this->wpdb->delete(
-				$this->issue_table->get_name(),
-				[
-					'type'       => MerchantStatuses::TYPE_PRODUCT,
-					'product_id' => $product->get_id(),
-				]
-			);
-		}
-	}
-
-	/**
-	 * The field of a Google attribute.
+	 * The field of a Google attribute. The GTIN and the MPN are read-only, as in wp-admin, because WooCommerce has its
+	 * own fields for them and a sync sends those first. The types match exactly, because the attribute manager refuses
+	 * the variation types of other extensions.
 	 *
 	 * @param string $attribute_type Attribute class name.
 	 *
@@ -417,23 +373,20 @@ class ProductAbilityFields implements Service, Registerable {
 	 */
 	protected function get_attribute_field( string $attribute_type ): array {
 		$attribute_id = call_user_func( [ $attribute_type, 'get_id' ] );
-		$is_gtin      = GTIN::get_id() === $attribute_id;
 
 		$field = [
 			'field'         => $this->get_field_name( $attribute_id ),
-			// The attribute manager accepts the listed types only, not the variation types of other extensions.
 			'object_types'  => [
 				'include' => $this->attribute_manager->get_product_types_for_attribute( $attribute_id ),
 				'exact'   => true,
 			],
 			'output_schema' => $this->get_attribute_output_schema( $attribute_type, $attribute_id ),
-			'get_callback'  => function ( WC_Product $product ) use ( $attribute_id, $is_gtin ) {
-				return $is_gtin ? $this->get_gtin( $product ) : $this->attribute_manager->get_value( $product, $attribute_id );
+			'get_callback'  => function ( WC_Product $product ) use ( $attribute_id ) {
+				return $this->get_attribute_value( $product, $attribute_id );
 			},
 		];
 
-		// Agents write the GTIN through Core's global_unique_id, so the field only reads it.
-		if ( ! $is_gtin ) {
+		if ( ! isset( self::CORE_META_KEYS[ $attribute_id ] ) ) {
 			$field['input_schema']   = $this->get_attribute_input_schema( $attribute_type, $attribute_id );
 			$field['stage_callback'] = function ( WC_Product $product, $value ) use ( $attribute_type, $attribute_id ): void {
 				$this->stage_attribute( $product, $attribute_type, $attribute_id, $value );
@@ -479,6 +432,12 @@ class ProductAbilityFields implements Service, Registerable {
 		if ( AvailabilityDate::get_id() === $attribute_id ) {
 			$schema['format'] = 'date-time';
 		}
+		if ( GTIN::get_id() === $attribute_id ) {
+			$schema['description'] = __( 'The GTIN that a sync sends to Google. Read-only: write it in `global_unique_id`.', 'google-listings-and-ads' );
+		}
+		if ( MPN::get_id() === $attribute_id ) {
+			$schema['description'] = __( 'The MPN that a sync sends to Google. Read-only: the merchant edits it in the inventory settings of the product.', 'google-listings-and-ads' );
+		}
 
 		return $schema;
 	}
@@ -509,9 +468,6 @@ class ProductAbilityFields implements Service, Registerable {
 			$schema['format']        = 'date-time';
 			$nullable['description'] = __( 'The date a product on backorder becomes available. Without an offset, the time is UTC.', 'google-listings-and-ads' );
 		}
-		if ( GTIN::get_id() === $attribute_id ) {
-			$nullable['description'] = __( 'GTIN, UPC, EAN or ISBN of 8, 12, 13 or 14 digits and nothing else. It is stored in the product\'s global unique ID.', 'google-listings-and-ads' );
-		}
 
 		return $nullable + [ 'anyOf' => [ $schema, [ 'type' => 'null' ] ] ];
 	}
@@ -540,18 +496,45 @@ class ProductAbilityFields implements Service, Registerable {
 	}
 
 	/**
-	 * The GTIN that a sync sends: the digits of the product's global unique ID, else the older GTIN attribute.
+	 * The value of a Google attribute. As in a sync, the GTIN and the MPN of WooCommerce go before the older attributes.
 	 *
 	 * @see WCProductAdapter::map_gtin
+	 * @see WCProductAdapter::map_mpn
+	 *
+	 * @param WC_Product $product      The product.
+	 * @param string     $attribute_id Attribute ID.
+	 *
+	 * @return string|int|bool|null
+	 */
+	protected function get_attribute_value( WC_Product $product, string $attribute_id ) {
+		$core_value = null;
+		if ( GTIN::get_id() === $attribute_id ) {
+			$core_value = preg_replace( '/[^0-9]/', '', (string) $product->get_global_unique_id() );
+		} elseif ( MPN::get_id() === $attribute_id ) {
+			$core_value = CoreMpnUtility::get_core_mpn( $product );
+		}
+
+		return $core_value ?: $this->attribute_manager->get_value( $product, $attribute_id );
+	}
+
+	/**
+	 * The errors of the last sync. A variable product also holds the errors of its variations, as nested lists.
 	 *
 	 * @param WC_Product $product The product.
 	 *
-	 * @return string|null
+	 * @return string[]|null Null when there are none.
 	 */
-	protected function get_gtin( WC_Product $product ): ?string {
-		$gtin = preg_replace( '/[^0-9]/', '', (string) $product->get_global_unique_id() );
+	protected function get_sync_errors( WC_Product $product ): ?array {
+		$stored = $this->meta_handler->get_errors( $product ) ?: [];
+		$errors = [];
+		array_walk_recursive(
+			$stored,
+			function ( $error ) use ( &$errors ) {
+				$errors[] = (string) $error;
+			}
+		);
 
-		return '' !== $gtin ? $gtin : $this->attribute_manager->get_value( $product, GTIN::get_id() );
+		return empty( $errors ) ? null : array_values( array_unique( $errors ) );
 	}
 
 	/**
@@ -595,35 +578,28 @@ class ProductAbilityFields implements Service, Registerable {
 	}
 
 	/**
-	 * The issues that Merchant Center reports against a product. They are stored on the parent of a variation.
+	 * Delete the issues of a product that the call hid from Google, because Google no longer reports on it.
 	 *
-	 * @param WC_Product $product The product.
-	 *
-	 * @return array[]|null Null when there are none.
+	 * @param WC_Product  $product The saved product.
+	 * @param string|null $value   The visibility that the call sent.
 	 */
-	protected function get_merchant_issues( WC_Product $product ): ?array {
-		if ( ! $this->issue_table_exists() ) {
-			return null;
+	protected function delete_hidden_product_issues( WC_Product $product, ?string $value ): void {
+		if ( ChannelVisibility::DONT_SYNC_AND_SHOW !== $value || ! $this->issue_table_exists() ) {
+			return;
 		}
 
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- $this->wpdb is the injected wpdb instance and the query is prepared inline.
-		$rows = $this->wpdb->get_results(
-			$this->wpdb->prepare(
-				'SELECT `issue`, `code`, `severity`, `action`, `action_url` FROM %i WHERE `type` = %s AND `product_id` = %d ORDER BY `issue`',
-				$this->issue_table->get_name(),
-				MerchantStatuses::TYPE_PRODUCT,
-				$product->get_parent_id() ?: $product->get_id()
-			),
-			ARRAY_A
-		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+		$ids = [ $product->get_id() ];
+		if ( $product instanceof WC_Product_Variable ) {
+			$ids = array_merge( $ids, $product->get_children() );
+		}
 
-		return empty( $rows ) ? null : $rows;
+		$this->issue_table->delete_specific_product_issues( $ids );
+		$this->issue_table->delete_specific_product_issues( $ids, 'pre-sync' );
 	}
 
 	/**
 	 * Whether the issues table exists. The plugin creates it on `admin_init`, so a new site can
-	 * call an ability before it does. The answer is kept for the request, because a list of products asks once per product.
+	 * call an ability before it does. The answer is kept for the request, because the response of a write asks once per product.
 	 *
 	 * @return bool
 	 */
@@ -631,30 +607,6 @@ class ProductAbilityFields implements Service, Registerable {
 		$this->issue_table_exists = $this->issue_table_exists ?? $this->issue_table->exists();
 
 		return $this->issue_table_exists;
-	}
-
-	/**
-	 * The IDs of the products that Merchant Center reports issues for.
-	 *
-	 * @return int[]
-	 */
-	protected function get_product_ids_with_issues(): array {
-		if ( ! $this->issue_table_exists() ) {
-			return [];
-		}
-
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- $this->wpdb is the injected wpdb instance and the query is prepared inline.
-		return array_map(
-			'intval',
-			$this->wpdb->get_col(
-				$this->wpdb->prepare(
-					'SELECT DISTINCT `product_id` FROM %i WHERE `type` = %s AND `product_id` > 0',
-					$this->issue_table->get_name(),
-					MerchantStatuses::TYPE_PRODUCT
-				)
-			)
-		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 	}
 
 	/**
@@ -690,7 +642,7 @@ class ProductAbilityFields implements Service, Registerable {
 	}
 
 	/**
-	 * A meta query for products with no value for an attribute. A GTIN also needs an empty global unique ID.
+	 * A meta query for products with no value for an attribute. A GTIN and an MPN also need an empty WooCommerce field.
 	 *
 	 * @param string $field_name The field name of the attribute.
 	 *
@@ -716,8 +668,8 @@ class ProductAbilityFields implements Service, Registerable {
 				continue;
 			}
 			$clause = $missing( $this->prefix_meta_key( $attribute_id ) );
-			if ( GTIN::get_id() === $attribute_id ) {
-				return [ $clause, $missing( '_global_unique_id' ) ];
+			if ( isset( self::CORE_META_KEYS[ $attribute_id ] ) ) {
+				return [ $clause, $missing( self::CORE_META_KEYS[ $attribute_id ] ) ];
 			}
 			return $clause;
 		}

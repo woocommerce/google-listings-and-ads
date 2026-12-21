@@ -118,8 +118,8 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Options\TransientsAwareInterface
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\TransientsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\AttributeMapping\AttributeMappingHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
-use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductAbilityFields;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\BatchProductHelper;
+use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductAbilityFields;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductFactory;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductFilter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductHelper;
@@ -386,7 +386,7 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		$this->conditionally_share_with_tags( AttributesTab::class, Admin::class, AttributeManager::class, MerchantCenterService::class );
 		$this->conditionally_share_with_tags( BackorderAvailabilityDateNotice::class, MerchantCenterService::class );
 		$this->conditionally_share_with_tags( VariationsAttributes::class, Admin::class, AttributeManager::class, MerchantCenterService::class );
-		$this->share_with_tags( ProductAbilityFields::class, AttributeManager::class, ProductHelper::class, ProductMetaHandler::class, MerchantIssueTable::class, wpdb::class );
+		$this->share_with_tags( ProductAbilityFields::class, AttributeManager::class, ProductHelper::class, ProductMetaHandler::class, MerchantIssueTable::class );
 		$this->share_with_tags( MerchantCenterStatusAbility::class, MerchantCenterService::class, MerchantStatuses::class );
 
 		$this->share_with_tags( MerchantAccountState::class );

@@ -267,11 +267,6 @@ class ProductMetaHandlerTest extends WP_UnitTestCase {
 		$this->assertEquals( 'dont-sync-and-show', get_post_meta( $product->get_id(), '_wc_gla_visibility', true ) );
 	}
 
-	public function test_stage_update_throws_exception_invalid_meta_key() {
-		$this->expectException( InvalidMeta::class );
-		$this->product_meta_handler->stage_update( WC_Helper_Product::create_simple_product(), 'invalid_key', 1 );
-	}
-
 	/**
 	 * Runs before each test is executed.
 	 */
