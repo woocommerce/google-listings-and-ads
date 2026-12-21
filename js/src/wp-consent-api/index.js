@@ -3,47 +3,55 @@ const consentMap = {
 	marketing: [ 'ad_storage', 'ad_user_data', 'ad_personalization' ],
 };
 
+// With no consent type, wp_has_consent returns true even for a denial.
+// A stored or newly reported allowance must also pass the site's consent check.
+const getGoogleConsent = ( category, choice ) => {
+	if ( choice !== 'allow' ) {
+		return 'denied';
+	}
+
+	// An explicit change event can arrive before the API script loads.
+	return typeof window.wp_has_consent !== 'function' ||
+		window.wp_has_consent( category )
+		? 'granted'
+		: 'denied';
+};
+
 const setCurrentConsentState = () => {
-	// eslint-disable-next-line camelcase -- `wp_has_consent` is defined by the WP Consent API plugin.
-	if ( typeof wp_has_consent === 'function' ) {
-		if ( window.wp_consent_type === undefined ) {
-			window.wp_consent_type = 'optin';
+	if ( typeof window.wp_has_consent !== 'function' ) {
+		return;
+	}
+
+	const consentState = {};
+
+	for ( const [ category, types ] of Object.entries( consentMap ) ) {
+		const choice = window.consent_api_get_cookie(
+			window.consent_api.cookie_prefix + '_' + category
+		);
+		if ( choice === '' ) {
+			continue;
 		}
 
-		const consentState = {};
+		const consent = getGoogleConsent( category, choice );
 
-		for ( const [ category, types ] of Object.entries( consentMap ) ) {
-			if (
-				// eslint-disable-next-line camelcase, no-undef -- `consent_api_get_cookie` is defined by the WP Consent API plugin.
-				consent_api_get_cookie(
-					window.consent_api.cookie_prefix + '_' + category
-				) !== ''
-			) {
-				// eslint-disable-next-line camelcase, no-undef -- `wp_has_consent` is defined by the WP Consent API plugin.
-				const hasConsent = wp_has_consent( category )
-					? 'granted'
-					: 'denied';
+		types.forEach( ( type ) => {
+			consentState[ type ] = consent;
+		} );
+	}
 
-				types.forEach( ( type ) => {
-					consentState[ type ] = hasConsent;
-				} );
-			}
-		}
-
-		if ( Object.keys( consentState ).length > 0 ) {
-			window.gtag( 'consent', 'update', consentState );
-		}
+	if ( Object.keys( consentState ).length > 0 ) {
+		window.gtag( 'consent', 'update', consentState );
 	}
 };
 
 document.addEventListener( 'wp_listen_for_consent_change', ( event ) => {
 	const consentUpdate = {};
 
-	const types = consentMap[ Object.keys( event.detail )[ 0 ] ];
-	const state =
-		Object.values( event.detail )[ 0 ] === 'allow' ? 'granted' : 'denied';
+	const category = Object.keys( event.detail )[ 0 ];
+	const types = consentMap[ category ];
 
 	if ( types !== undefined ) {
+		const state = getGoogleConsent( category, event.detail[ category ] );
 		types.forEach( ( type ) => {
 			consentUpdate[ type ] = state;
 		} );
