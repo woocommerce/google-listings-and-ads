@@ -30,6 +30,12 @@ const Actions = ( {
 } ) => {
 	const { data: existingGoogleMCAccounts } = useExistingGoogleMCAccounts();
 
+	// Keep the connected account visible, but wait for the account list
+	// before offering to create or switch accounts.
+	if ( ! existingGoogleMCAccounts ) {
+		return null;
+	}
+
 	if ( isConnected && existingGoogleMCAccounts.length > 0 ) {
 		const handleOnDisconnected = () => {
 			resultConnectMC.reset();

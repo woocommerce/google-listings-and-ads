@@ -19,7 +19,14 @@ const useExistingGoogleAdsAccounts = () => {
 			'getExistingGoogleAdsAccounts'
 		);
 
-		return { existingAccounts, hasFinishedResolution, isResolving };
+		const hasError = hasFinishedResolution && ! existingAccounts;
+
+		return {
+			existingAccounts,
+			hasFinishedResolution,
+			isResolving,
+			hasError,
+		};
 	}, [] );
 };
 

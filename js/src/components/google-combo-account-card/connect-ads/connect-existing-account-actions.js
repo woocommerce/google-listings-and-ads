@@ -35,14 +35,20 @@ const ConnectExistingAccountActions = ( {
 	const { existingAccounts } = useExistingGoogleAdsAccounts();
 	const { googleAdsAccount } = useGoogleAdsAccount();
 	const { hasAccess } = useGoogleAdsAccountStatus();
-	const shouldClaimGoogleAdsAccount = Boolean(
-		googleAdsAccount?.id && hasAccess === false
-	);
+
+	// Keep the connected account visible, but don't offer to create or
+	// switch accounts until we know which accounts are available.
+	if ( ! existingAccounts ) {
+		return null;
+	}
 
 	if ( isConnected && existingAccounts.length > 0 ) {
 		return <DisconnectAccountButton onDisconnected={ onDisconnected } />;
 	}
 
+	const shouldClaimGoogleAdsAccount = Boolean(
+		googleAdsAccount?.id && hasAccess === false
+	);
 	const disabledButton =
 		disabled ||
 		( shouldClaimGoogleAdsAccount && ! existingAccounts.length );

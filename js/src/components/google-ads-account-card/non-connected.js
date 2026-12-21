@@ -12,9 +12,10 @@ import useGoogleAdsAccount from '~/hooks/useGoogleAdsAccount';
 import useGoogleAdsAccountStatus from '~/hooks/useGoogleAdsAccountStatus';
 import useExistingGoogleAdsAccounts from '~/hooks/useExistingGoogleAdsAccounts';
 import ConnectAds from './connect-ads';
+import AdsAccountsError from './ads-accounts-error';
 
 const NonConnected = () => {
-	const { existingAccounts } = useExistingGoogleAdsAccounts();
+	const { existingAccounts, hasError } = useExistingGoogleAdsAccounts();
 	const [ ignoreExisting, setIgnoreExisting ] = useState( false );
 	const { googleAdsAccount } = useGoogleAdsAccount();
 	const { hasAccess, step } = useGoogleAdsAccountStatus();
@@ -22,6 +23,10 @@ const NonConnected = () => {
 	const handleShowExisting = () => {
 		setIgnoreExisting( false );
 	};
+
+	if ( hasError ) {
+		return <AdsAccountsError />;
+	}
 
 	if ( ! existingAccounts ) {
 		return <SpinnerCard />;

@@ -15,6 +15,7 @@ import ConnectedAdsAccountDetail from './connected-ads-account-detail';
 import Indicator from './indicator';
 import getAccountCreationTexts from './getAccountCreationTexts';
 import SpinnerCard from '~/components/spinner-card';
+import AdsAccountsError from '~/components/google-ads-account-card/ads-accounts-error';
 import { StoreAddressCard } from '~/components/contact-information';
 import useAutoCreateAdsMCAccounts from '~/hooks/useAutoCreateAdsMCAccounts';
 import useGoogleMCAccount from '~/hooks/useGoogleMCAccount';
@@ -37,25 +38,42 @@ import './connected-google-combo-account-card.scss';
  */
 const ConnectedGoogleComboAccountCard = () => {
 	const [ editMode, setEditMode ] = useState( false );
+	const [ hasBeenShown, setHasBeenShown ] = useState( false );
 
 	// We use a single instance of the hook to create a MC (Merchant Center) account,
 	// ensuring consistent results across both the main component (ConnectedGoogleComboAccountCard) and its child component (ConnectMC).
 	// This approach is especially useful when an MC account is automatically created, and the URL needs to be reclaimed.
 	// The URL reclaim component is rendered within the ConnectMC component.
 	const [ createMCAccount, resultCreateMCAccount ] = useCreateMCAccount();
-	const { data: existingGoogleMCAccounts } = useExistingGoogleMCAccounts();
+	const {
+		data: existingGoogleMCAccounts,
+		hasFinishedResolution: hasResolvedMCAccounts,
+	} = useExistingGoogleMCAccounts();
 	const { hasDetermined, creatingWhich } =
 		useAutoCreateAdsMCAccounts( createMCAccount );
 	const { text, subText } = getAccountCreationTexts( creatingWhich );
-	const { existingAccounts: existingGoogleAdsAccounts } =
-		useExistingGoogleAdsAccounts();
+	const {
+		existingAccounts: existingGoogleAdsAccounts,
+		hasError: hasListError,
+		hasFinishedResolution: hasResolvedList,
+	} = useExistingGoogleAdsAccounts();
 	const {
 		isReady: isGoogleMCReady,
 		hasGoogleMCConnection,
 		hasFinishedResolution,
 	} = useGoogleMCAccount();
 	const { invalidateResolution } = useAppDispatch();
-	const { googleAdsAccount, hasGoogleAdsConnection } = useGoogleAdsAccount();
+	const {
+		googleAdsAccount,
+		hasGoogleAdsConnection,
+		hasConnectionError,
+		hasFinishedResolution: hasResolvedConnection,
+	} = useGoogleAdsAccount();
+	// Wait for both requests so a single retry covers all failed lookups.
+	const hasAdsAccountsError =
+		hasResolvedList &&
+		hasResolvedConnection &&
+		( hasListError || hasConnectionError );
 	const { hasAccess, step } = useGoogleAdsAccountStatus();
 	const [ upsertAdsAccount, { action, loading } ] = useUpsertAdsAccount();
 
@@ -65,7 +83,9 @@ const ConnectedGoogleComboAccountCard = () => {
 		! loading && googleAdsAccount?.id && hasAccess === false
 	);
 	const finalizeAdsAccountCreation =
-		hasAccess === true && step === 'conversion_action';
+		hasGoogleAdsConnection &&
+		hasAccess === true &&
+		step === 'conversion_action';
 
 	// Ideally updating the account should be done in ConnectMC component but the latter is not always rendered,
 	// (for e.g when the user is creating the first account).
@@ -115,7 +135,8 @@ const ConnectedGoogleComboAccountCard = () => {
 	// immediately. In this case, we show the ConnectAds component in edit mode unless
 	// we're showing the claim notice in the upper card.
 	const canShowConnectAds =
-		hasGoogleAdsConnection || hasExistingGoogleAdsAccounts;
+		hasGoogleAdsConnection ||
+		( googleAdsAccount && hasExistingGoogleAdsAccounts );
 	const showConnectAds =
 		canShowConnectAds && ( editMode || ! hasGoogleAdsConnection );
 
@@ -126,7 +147,20 @@ const ConnectedGoogleComboAccountCard = () => {
 		}
 	}, [ editMode, hasGoogleAdsConnection, hasGoogleMCConnection ] );
 
-	if ( ! hasDetermined ) {
+	// An Ads lookup failure can leave auto-creation pending until retry.
+	// Keep waiting for the Merchant Center list before exposing its editor.
+	const canBeShown =
+		hasDetermined || ( hasAdsAccountsError && hasResolvedMCAccounts );
+
+	// Once the card has been shown, don't fall back to the spinner while retrying the Ads lookup or
+	// reloading the Merchant Center list. It would unmount ConnectMC and lose the merchant's progress.
+	useEffect( () => {
+		if ( canBeShown ) {
+			setHasBeenShown( true );
+		}
+	}, [ canBeShown ] );
+
+	if ( ! canBeShown && ! hasBeenShown ) {
 		return <SpinnerCard />;
 	}
 
@@ -211,6 +245,13 @@ const ConnectedGoogleComboAccountCard = () => {
 				errorSlots={ errorSlots }
 				expandedDetail
 			/>
+
+			{ hasAdsAccountsError && (
+				<AdsAccountsError
+					retryConnection={ hasConnectionError }
+					retryAccounts={ hasListError }
+				/>
+			) }
 
 			{ showConnectAds && (
 				<ConnectAds

@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -31,6 +31,7 @@ describe( 'useAutoCreateAdsMCAccounts hook', () => {
 
 		useGoogleAdsAccount.mockReturnValue( {
 			hasFinishedResolution: true,
+			googleAdsAccount: { status: 'disconnected' },
 			hasGoogleAdsConnection: false,
 		} );
 
@@ -60,6 +61,109 @@ describe( 'useAutoCreateAdsMCAccounts hook', () => {
 				upsertAdsAccount,
 				{ loading: true },
 			] );
+		} );
+
+		it( 'waits for a successful Ads lookup before creating accounts', async () => {
+			useExistingGoogleAdsAccounts.mockReturnValue( {
+				hasFinishedResolution: true,
+				existingAccounts: null,
+			} );
+
+			const { result, rerender } = renderHook( () =>
+				useAutoCreateAdsMCAccounts( createMCAccount )
+			);
+
+			expect( result.current.hasDetermined ).toBe( false );
+			expect( createMCAccount ).not.toHaveBeenCalled();
+			expect( upsertAdsAccount ).not.toHaveBeenCalled();
+
+			useExistingGoogleAdsAccounts.mockReturnValue( {
+				hasFinishedResolution: true,
+				existingAccounts: [],
+			} );
+			rerender();
+			await waitFor( () =>
+				expect( result.current.creatingWhich ).toBeNull()
+			);
+
+			expect( result.current.hasDetermined ).toBe( true );
+			expect( createMCAccount ).toHaveBeenCalledTimes( 1 );
+			expect( upsertAdsAccount ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'waits for the connection check even if retrying the account list found no accounts', async () => {
+			useGoogleAdsAccount.mockReturnValue( {
+				googleAdsAccount: null,
+				hasFinishedResolution: true,
+				hasGoogleAdsConnection: false,
+			} );
+
+			const { result, rerender } = renderHook( () =>
+				useAutoCreateAdsMCAccounts( createMCAccount )
+			);
+			expect( result.current.hasDetermined ).toBe( false );
+			expect( upsertAdsAccount ).not.toHaveBeenCalled();
+			expect( createMCAccount ).not.toHaveBeenCalled();
+
+			useGoogleAdsAccount.mockReturnValue( {
+				googleAdsAccount: { status: 'connected', id: 123 },
+				hasFinishedResolution: true,
+				hasGoogleAdsConnection: true,
+			} );
+			rerender();
+			await waitFor( () =>
+				expect( result.current.creatingWhich ).toBeNull()
+			);
+
+			expect( createMCAccount ).toHaveBeenCalledTimes( 1 );
+			expect( upsertAdsAccount ).not.toHaveBeenCalled();
+		} );
+
+		it( 'creates only the Merchant Center account when a retried Ads lookup finds accounts', async () => {
+			useExistingGoogleAdsAccounts.mockReturnValue( {
+				hasFinishedResolution: true,
+				existingAccounts: null,
+			} );
+
+			const { result, rerender } = renderHook( () =>
+				useAutoCreateAdsMCAccounts( createMCAccount )
+			);
+
+			useExistingGoogleAdsAccounts.mockReturnValue( {
+				hasFinishedResolution: true,
+				existingAccounts: [ { id: 123, name: 'Account one' } ],
+			} );
+			rerender();
+			await waitFor( () =>
+				expect( result.current.creatingWhich ).toBeNull()
+			);
+
+			expect( result.current.hasDetermined ).toBe( true );
+			expect( createMCAccount ).toHaveBeenCalledTimes( 1 );
+			expect( upsertAdsAccount ).not.toHaveBeenCalled();
+		} );
+
+		it( 'does not wait for the Ads lookup when an Ads account is already connected', () => {
+			useGoogleAdsAccount.mockReturnValue( {
+				hasFinishedResolution: true,
+				hasGoogleAdsConnection: true,
+			} );
+			useExistingGoogleAdsAccounts.mockReturnValue( {
+				hasFinishedResolution: true,
+				existingAccounts: null,
+			} );
+			useGoogleMCAccount.mockReturnValue( {
+				hasFinishedResolution: true,
+				hasGoogleMCConnection: true,
+			} );
+
+			const { result } = renderHook( () =>
+				useAutoCreateAdsMCAccounts( createMCAccount )
+			);
+
+			expect( result.current.hasDetermined ).toBe( true );
+			expect( createMCAccount ).not.toHaveBeenCalled();
+			expect( upsertAdsAccount ).not.toHaveBeenCalled();
 		} );
 
 		it( 'should create both accounts', async () => {

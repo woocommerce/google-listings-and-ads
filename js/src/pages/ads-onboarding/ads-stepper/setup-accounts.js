@@ -22,10 +22,15 @@ import useGoogleAdsAccountReady from '~/hooks/useGoogleAdsAccountReady';
 const SetupAccounts = ( props ) => {
 	const { onContinue = () => {} } = props;
 	const { google } = useGoogleAccount();
-	const { googleAdsAccount } = useGoogleAdsAccount();
+	const { googleAdsAccount, hasConnectionError } = useGoogleAdsAccount();
 	const { isLinkedToMerchantCenter } = useGoogleAdsAccountReady();
 
-	if ( ! google || ( google.active === 'yes' && ! googleAdsAccount ) ) {
+	if (
+		! google ||
+		( google.active === 'yes' &&
+			! googleAdsAccount &&
+			! hasConnectionError )
+	) {
 		return <AppSpinner />;
 	}
 
@@ -35,7 +40,8 @@ const SetupAccounts = ( props ) => {
 	 * When `isLinkedToMerchantCenter` is true, it already means the connection
 	 * process of Ads account is completed.
 	 */
-	const isContinueButtonDisabled = ! isLinkedToMerchantCenter;
+	const isContinueButtonDisabled =
+		hasConnectionError || ! isLinkedToMerchantCenter;
 
 	return (
 		<StepContent>
