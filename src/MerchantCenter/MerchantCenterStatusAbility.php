@@ -78,8 +78,13 @@ class MerchantCenterStatusAbility implements Service, Registerable, AbilityDefin
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get Merchant Center status', 'google-listings-and-ads' ),
-			'description'         => __( 'Get whether the store is connected to Google Merchant Center, product totals by status, and the issues Google reports against the account. Connecting an account is done by the merchant in wp-admin. Product data is on the product abilities under extensions.google.', 'google-listings-and-ads' ),
+			'description'         => __( 'Get whether the store is connected to Google Merchant Center, product totals by status, and the issues Google reports against the account. Connecting an account is done by the merchant in wp-admin.', 'google-listings-and-ads' ),
 			'category'            => 'woocommerce',
+			'input_schema'        => [
+				'type'                 => 'object',
+				'default'              => [],
+				'additionalProperties' => false,
+			],
 			'output_schema'       => [
 				'type'       => 'object',
 				'properties' => [
