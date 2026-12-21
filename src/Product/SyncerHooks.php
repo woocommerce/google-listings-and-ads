@@ -15,6 +15,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\PluginHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Exception;
 use WC_Product;
+use WC_Product_Simple;
 use WC_Product_Variable;
 
 defined( 'ABSPATH' ) || exit;
@@ -48,6 +49,26 @@ class SyncerHooks implements Service, Registerable {
 	 * @var int[]
 	 */
 	protected $queued_update_ids = [];
+
+	/**
+	 * Stock writes preceding save(), keyed by object identity (not product ID).
+	 *
+	 * @var array
+	 */
+	private $stock_writes = [];
+
+	/**
+	 * Candidates valid only for the current object save.
+	 *
+	 * @var array
+	 */
+	private $quantity_only_saves = [];
+
+	/** @var array Non-stock metadata writes in this request, keyed by site and product ID. */
+	private $changed_product_meta = [];
+
+	/** @var WC_Product|null The candidate currently passed through update_by_object(). */
+	private $quantity_only_product;
 
 	/**
 	 * @var BatchProductIDRequestEntry[][]
@@ -117,6 +138,19 @@ class SyncerHooks implements Service, Registerable {
 		add_action( 'woocommerce_update_product', [ $this, 'update_by_object' ], 90, 2 );
 		add_action( 'woocommerce_update_product_variation', [ $this, 'update_by_object' ], 90, 2 );
 
+		// Observe both CRUD saves and wc_update_product_stock(), which bypasses get_changes().
+		add_action( 'woocommerce_product_before_set_stock', [ $this, 'track_stock_write' ], 1 );
+		add_action( 'woocommerce_product_set_stock', [ $this, 'clear_pending_stock_write' ], PHP_INT_MAX );
+		add_action( 'woocommerce_before_product_object_save', [ $this, 'track_quantity_only_save' ], 1 );
+		add_action( 'woocommerce_product_object_updated_props', [ $this, 'check_quantity_only_save' ], PHP_INT_MAX, 2 );
+		add_action( 'woocommerce_after_product_object_save', [ $this, 'clear_quantity_only_save' ], PHP_INT_MAX );
+
+		// get_changes() omits custom metadata, including deleted values.
+		foreach ( [ 'added', 'updated', 'deleted' ] as $operation ) {
+			add_action( "{$operation}_product_meta", [ $this, 'invalidate_quantity_only_save' ], 10, 3 );
+			add_action( "{$operation}_post_meta", [ $this, 'invalidate_quantity_only_save' ], 10, 3 );
+		}
+
 		// if we don't attach to these we miss product gallery updates.
 		add_action( 'woocommerce_process_product_meta', [ $this, 'update_by_id' ], 90 );
 
@@ -148,7 +182,154 @@ class SyncerHooks implements Service, Registerable {
 	 * @param WC_Product $product
 	 */
 	public function update_by_object( int $product_id, WC_Product $product ) {
-		$this->handle_update_products( [ $product ] );
+		$key                         = spl_object_hash( $product );
+		$save                        = $this->quantity_only_saves[ $key ] ?? [];
+		$previous                    = $this->quantity_only_product;
+		$can_skip                    = ! empty( $save['eligible'] ) && ! empty( $save['checked'] );
+		$can_skip                    = $can_skip && $save['blog_id'] === get_current_blog_id() && $save['stock_status'] === $product->get_stock_status( 'edit' );
+		$this->quantity_only_product = $can_skip ? $product : null;
+		$this->clear_quantity_only_save( $product );
+
+		try {
+			// Preserve dispatch to the overridable handler, including on the fast path.
+			$this->handle_update_products( [ $product ] );
+		} finally {
+			$this->quantity_only_product = $previous;
+		}
+	}
+
+	/**
+	 * Record direct stock writes before WooCommerce replaces the in-memory quantity.
+	 *
+	 * @since x.x.x
+	 * @param mixed $product Product supplied by the stock hook.
+	 */
+	public function track_stock_write( $product ): void {
+		if ( ! $product instanceof WC_Product || self::class !== get_class( $this ) ) {
+			return;
+		}
+
+		$key = spl_object_hash( $product );
+		if ( ! isset( $this->quantity_only_saves[ $key ] ) ) {
+			$this->stock_writes[ $key ] = [
+				'product' => $product,
+				'blog_id' => get_current_blog_id(),
+			];
+		}
+	}
+
+	/**
+	 * Do not retain direct stock writes whose caller explicitly deferred the save.
+	 *
+	 * @since x.x.x
+	 * @param mixed $product Product supplied by the stock hook.
+	 */
+	public function clear_pending_stock_write( $product ): void {
+		if ( $product instanceof WC_Product ) {
+			$key = spl_object_hash( $product );
+			if ( ! isset( $this->quantity_only_saves[ $key ] ) ) {
+				unset( $this->stock_writes[ $key ] );
+			}
+		}
+	}
+
+	/**
+	 * Start an observation window; unknown product types keep their existing behaviour.
+	 *
+	 * @since x.x.x
+	 * @param mixed $product Product supplied by the save hook.
+	 */
+	public function track_quantity_only_save( $product ): void {
+		if ( ! $product instanceof WC_Product || self::class !== get_class( $this ) ) {
+			return;
+		}
+
+		$key         = spl_object_hash( $product );
+		$changes     = array_keys( $product->get_changes() );
+		$stock_write = $this->stock_writes[ $key ] ?? [];
+		unset( $this->stock_writes[ $key ] );
+
+		$this->quantity_only_saves[ $key ] = [
+			'product'      => $product,
+			'blog_id'      => get_current_blog_id(),
+			'stock_status' => $product->get_stock_status( 'edit' ),
+			'checked'      => false,
+			'eligible'     => WC_Product_Simple::class === get_class( $product )
+				&& $product->get_id() > 0
+				&& empty( $this->changed_product_meta[ get_current_blog_id() ][ $product->get_id() ] )
+				&& true === $product->get_manage_stock( 'edit' )
+				&& 'no' === $product->get_backorders( 'edit' )
+				&& empty( array_diff( $changes, [ 'stock_quantity' ] ) )
+				&& ( in_array( 'stock_quantity', $changes, true ) || ( $stock_write['blog_id'] ?? null ) === get_current_blog_id() ),
+		];
+	}
+
+	/**
+	 * Recheck after save callbacks have run, while WooCommerce still exposes changes.
+	 *
+	 * @since x.x.x
+	 * @param mixed $product       Product supplied by the datastore hook.
+	 * @param mixed $updated_props Persisted property names.
+	 */
+	public function check_quantity_only_save( $product, $updated_props ): void {
+		if ( ! $product instanceof WC_Product ) {
+			return;
+		}
+
+		$key = spl_object_hash( $product );
+		if ( ! isset( $this->quantity_only_saves[ $key ] ) ) {
+			return;
+		}
+
+		$this->quantity_only_saves[ $key ]['checked']  = true;
+		$this->quantity_only_saves[ $key ]['eligible'] = $this->quantity_only_saves[ $key ]['eligible']
+			&& is_array( $updated_props )
+			&& count( $updated_props ) === count( array_filter( $updated_props, 'is_string' ) )
+			&& empty( array_diff( $updated_props, [ 'stock_quantity' ] ) )
+			&& empty( array_diff( array_keys( $product->get_changes() ), [ 'stock_quantity' ] ) );
+	}
+
+	/**
+	 * A metadata change other than the stock write requires the normal update path.
+	 *
+	 * @since x.x.x
+	 * @param mixed $meta_id   Metadata ID(s), unused.
+	 * @param mixed $object_id Product/post ID.
+	 * @param mixed $meta_key  Metadata key.
+	 */
+	public function invalidate_quantity_only_save( $meta_id, $object_id, $meta_key ): void {
+		if ( ( ! is_int( $object_id ) && ! is_string( $object_id ) ) || ! ctype_digit( (string) $object_id )
+			|| ! is_string( $meta_key ) || '_stock' === $meta_key ) {
+			return;
+		}
+
+		// A separate save_meta_data() may precede the quantity save in this request.
+		$this->changed_product_meta[ get_current_blog_id() ][ (int) $object_id ] = true;
+
+		foreach ( $this->stock_writes as $key => $write ) {
+			if ( $write['blog_id'] === get_current_blog_id() && (string) $write['product']->get_id() === (string) $object_id ) {
+				unset( $this->stock_writes[ $key ] );
+			}
+		}
+
+		foreach ( $this->quantity_only_saves as &$save ) {
+			if ( $save['blog_id'] === get_current_blog_id() && (string) $save['product']->get_id() === (string) $object_id ) {
+				$save['eligible'] = false;
+			}
+		}
+	}
+
+	/**
+	 * Consume observations so a later save of the same product is evaluated afresh.
+	 *
+	 * @since x.x.x
+	 * @param mixed $product Product supplied by the save hook.
+	 */
+	public function clear_quantity_only_save( $product ): void {
+		if ( $product instanceof WC_Product ) {
+			$key = spl_object_hash( $product );
+			unset( $this->quantity_only_saves[ $key ], $this->stock_writes[ $key ] );
+		}
 	}
 
 	/**
@@ -157,8 +338,14 @@ class SyncerHooks implements Service, Registerable {
 	 * @param int $product_id
 	 */
 	public function update_by_id( int $product_id ) {
-		$product = $this->wc->maybe_get_product( $product_id );
-		$this->handle_update_products( [ $product ] );
+		$product                     = $this->wc->maybe_get_product( $product_id );
+		$previous                    = $this->quantity_only_product;
+		$this->quantity_only_product = null;
+		try {
+			$this->handle_update_products( [ $product ] );
+		} finally {
+			$this->quantity_only_product = $previous;
+		}
 	}
 
 	/**
@@ -227,6 +414,11 @@ class SyncerHooks implements Service, Registerable {
 
 			// Queue the product for an update job if product sync is enabled.
 			if ( $this->product_helper->is_sync_ready( $product ) ) {
+				if ( $this->quantity_only_product === $product && $this->batch_helper->can_skip_quantity_only_update( $product ) ) {
+					// Do not mark as scheduled: a later material edit must still queue.
+					continue;
+				}
+
 				$this->set_already_scheduled_to_update( $product_id );
 				$this->queue_product_update( $product_id );
 			} elseif ( $this->product_helper->is_product_synced( $product ) ) {

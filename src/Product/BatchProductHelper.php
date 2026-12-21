@@ -19,6 +19,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\Attributes\AttributeManager;
+use Automattic\WooCommerce\GoogleListingsAndAds\Value\SyncStatus;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Google\Service\ShoppingContent\Product as GoogleProduct;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\Validator\ValidatorInterface;
 use WC_Product;
@@ -134,6 +135,175 @@ class BatchProductHelper implements Service {
 	 */
 	public function filter_synced_products( array $products ): array {
 		return array_filter( $products, [ $this->product_helper, 'is_product_synced' ] );
+	}
+
+	/**
+	 * Whether a proven quantity-only save can avoid scheduling an update job.
+	 *
+	 * This deliberately handles only the unextended, unmapped case. It does not
+	 * generate payloads, resolve data sources or change sync state during a save.
+	 * The normal batch-level payload comparison remains the final authority.
+	 *
+	 * @since x.x.x
+	 * @param WC_Product $product Product whose save changed only stock quantity.
+	 * @return bool
+	 */
+	public function can_skip_quantity_only_update( WC_Product $product ): bool {
+		try {
+			return $this->is_quantity_only_update_eligible( $product );
+		} catch ( \Throwable $exception ) {
+			// An optimization must never turn a filter/query failure into a failed save.
+			return false;
+		}
+	}
+
+	/**
+	 * Check the cheap prerequisites without constructing a Google payload.
+	 *
+	 * @param WC_Product $product Product being saved.
+	 * @return bool
+	 */
+	private function is_quantity_only_update_eligible( WC_Product $product ): bool {
+		if ( self::class !== get_class( $this ) || ProductHelper::class !== get_class( $this->product_helper )
+			|| AttributeMappingRulesQuery::class !== get_class( $this->attribute_mapping_rules_query )
+			|| SyncStatus::SYNCED !== $this->meta_handler->get_sync_status( $product )
+			|| ! $this->product_helper->is_product_synced( $product )
+			|| $this->meta_handler->get_errors( $product )
+			|| $this->meta_handler->get_failed_sync_attempts( $product )
+			|| $this->meta_handler->get_sync_failed_at( $product )
+			|| $this->meta_handler->get_sync_queued_at( $product )
+			|| $product->get_date_on_sale_from( 'edit' ) || $product->get_date_on_sale_to( 'edit' )
+			|| false !== apply_filters( 'woocommerce_gla_force_product_resync', false, $product )
+			|| $this->has_quantity_dependent_filters() ) {
+			return false;
+		}
+
+		$hashes = $this->meta_handler->get_sync_hash( $product );
+		if ( ! is_array( $hashes ) || empty( $hashes ) ) {
+			return false;
+		}
+		foreach ( $hashes as $key => $hash ) {
+			if ( ! is_string( $key ) || 1 !== substr_count( $key, '|' ) || ! is_string( $hash ) || '' === $hash ) {
+				return false;
+			}
+		}
+		foreach ( $this->product_helper->get_synced_google_product_ids( $product ) as $google_id ) {
+			$identity = is_string( $google_id ) ? $this->parse_deletable_identity( $google_id ) : null;
+			if ( null === $identity || ! isset( $hashes[ $identity[0] . '|' . $identity[1] ] ) ) {
+				return false;
+			}
+		}
+
+		$max_freshness = ProductRepository::get_resubmit_expiry_days() * DAY_IN_SECONDS;
+		$freshness     = apply_filters( 'woocommerce_gla_sync_hash_freshness', $max_freshness );
+		if ( ! is_int( $freshness ) || $freshness <= 0
+			|| (int) $this->meta_handler->get_synced_at( $product ) <= time() - min( $freshness, $max_freshness ) ) {
+			return false;
+		}
+
+		// Even non-stock mappings can invoke custom getters. Unknown results
+		// (including a failed query) retain the normal queue path.
+		return ! $this->attribute_mapping_rules_query->has_rules();
+	}
+
+	/**
+	 * Extensions may derive prices, attributes or availability from stock quantity.
+	 *
+	 * @return bool
+	 */
+	private function has_quantity_dependent_filters(): bool {
+		global $wp_filter;
+
+		$prefixes = [
+			'woocommerce_product_get_',
+			'woocommerce_gla_product_attribute_',
+			'woocommerce_gla_attribute_applicable_product_types_',
+		];
+		$hooks    = [
+			'get_post_metadata',
+			'woocommerce_gla_product_property_value_is_virtual',
+			'woocommerce_gla_product_input_attribute_keys',
+			'woocommerce_gla_product_description_apply_shortcodes',
+			'woocommerce_gla_use_short_description',
+			'woocommerce_gla_get_google_product_offer_id',
+			'woocommerce_gla_tax_excluded',
+			'woocommerce_gla_dimension_unit',
+			'woocommerce_gla_weight_unit',
+			'woocommerce_product_is_in_stock',
+			'woocommerce_product_backorders_allowed',
+			'woocommerce_product_is_visible',
+			'woocommerce_product_is_on_sale',
+			'woocommerce_is_virtual',
+			'woocommerce_product_is_taxable',
+			'woocommerce_product_title',
+			'woocommerce_get_price_including_tax',
+			'woocommerce_get_price_excluding_tax',
+			'woocommerce_adjust_non_base_location_prices',
+		];
+
+		foreach ( array_keys( $wp_filter ?? [] ) as $hook ) {
+			if ( ! has_filter( $hook ) ) {
+				continue;
+			}
+			if ( in_array( $hook, $hooks, true ) ) {
+				return true;
+			}
+			foreach ( $prefixes as $prefix ) {
+				if ( 0 === strpos( $hook, $prefix ) && ! $this->has_only_stock_independent_core_callbacks( $hook ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Recognize WooCommerce's no-op compatibility bridges and sale reconciler.
+	 *
+	 * Unknown callbacks (including subclasses) always retain the normal queue.
+	 * Scheduled-sale products are excluded before this method is reached.
+	 *
+	 * @param string $hook Filter name.
+	 * @return bool
+	 */
+	private function has_only_stock_independent_core_callbacks( string $hook ): bool {
+		global $wp_filter;
+
+		if ( ! isset( $wp_filter[ $hook ]->callbacks ) || ! is_array( $wp_filter[ $hook ]->callbacks ) ) {
+			return false;
+		}
+
+		foreach ( $wp_filter[ $hook ]->callbacks as $callbacks ) {
+			foreach ( $callbacks as $callback ) {
+				$function = $callback['function'];
+				if ( ! is_array( $function ) || ! isset( $function[0], $function[1] ) || ! is_object( $function[0] ) ) {
+					return false;
+				}
+
+				$class = get_class( $function[0] );
+				if ( 'WC_Deprecated_Filter_Hooks' === $class && 'maybe_handle_deprecated_hook' === $function[1]
+					&& method_exists( $function[0], 'get_old_hooks' ) ) {
+					foreach ( $function[0]->get_old_hooks( $hook ) as $old_hook ) {
+						if ( has_filter( $old_hook ) ) {
+							return false;
+						}
+					}
+					continue;
+				}
+
+				// Compare the optional internal callback by name; never instantiate or
+				// type-hint it. A renamed or replaced core callback fails closed.
+				if ( 'woocommerce_product_get_price' === $hook && 'Automattic\\WooCommerce\\Internal\\ScheduledSalePriceReconciler' === $class
+					&& 'reconcile_price' === $function[1] ) {
+					continue;
+				}
+
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**

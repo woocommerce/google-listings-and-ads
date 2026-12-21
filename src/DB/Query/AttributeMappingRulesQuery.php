@@ -55,4 +55,20 @@ class AttributeMappingRulesQuery extends Query {
 	public function get_rule( int $rule_id ): array {
 		return $this->where( 'id', $rule_id )->get_row();
 	}
+
+	/**
+	 * Check for any mapping without reusing scoped or memoized query results.
+	 *
+	 * An unsuccessful read is treated as potentially having rules, so callers
+	 * cannot mistake a database failure for a proven empty mapping table.
+	 *
+	 * @since x.x.x
+	 * @return bool Whether rules exist, or their absence cannot be established.
+	 */
+	public function has_rules(): bool {
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The injected wpdb prepares the table identifier inline.
+		$result = $this->wpdb->get_var( $this->wpdb->prepare( 'SELECT EXISTS(SELECT 1 FROM %i LIMIT 1)', $this->table->get_name() ) );
+
+		return '0' !== $result;
+	}
 }
