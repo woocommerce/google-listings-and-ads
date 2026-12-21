@@ -34,7 +34,7 @@ class AccountController extends BaseController implements ContainerAwareInterfac
 	/**
 	 * Reason Google gives when it refuses to link a store to a channel that is not eligible for YouTube Shopping.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	protected const CHANNEL_NOT_ELIGIBLE = 'CHANNEL_NOT_ELIGIBLE';
 
@@ -280,7 +280,7 @@ class AccountController extends BaseController implements ContainerAwareInterfac
 	/**
 	 * Whether Google refused the link request because the channel is not eligible for YouTube Shopping.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param Exception $exception Exception thrown by the link request.
 	 *
@@ -301,7 +301,7 @@ class AccountController extends BaseController implements ContainerAwareInterfac
 	 *
 	 * The message is built here, not saved, so it follows the language of the user who reads it.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @return array|null The reason and its message, or null when no known reason is saved.
 	 */
@@ -321,7 +321,7 @@ class AccountController extends BaseController implements ContainerAwareInterfac
 	/**
 	 * Get the message that tells the merchant Google refused the channel, and what to do about it.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @return string
 	 */

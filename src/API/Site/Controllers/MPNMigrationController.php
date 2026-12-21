@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\API\Site\Controllers
  *
- * @since x.x.x
+ * @since 3.14.0
  */
 class MPNMigrationController extends BaseController {
 	use EmptySchemaPropertiesTrait;

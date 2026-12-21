@@ -86,7 +86,7 @@ class TargetAudience implements Service {
 	 * In that case get_target_countries() falls back to the store base country, which the
 	 * merchant never chose. Syncing is paused until they pick a supported country.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @return bool
 	 */

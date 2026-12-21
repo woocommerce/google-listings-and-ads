@@ -11,7 +11,7 @@ defined( 'ABSPATH' ) || exit;
  * WordPress stores both with their HTML entities encoded, so an apostrophe is saved as `&#039;`,
  * and `get_bloginfo()` returns them that way.
  *
- * @since x.x.x
+ * @since 3.14.0
  */
 class SiteInfoUtility {
 

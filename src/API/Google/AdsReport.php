@@ -304,7 +304,7 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 	 * Only the first page is used: the table has a LIMIT, and the totals and intervals
 	 * queries return far fewer rows than a page holds.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param string $type               Report type (campaigns or products).
 	 * @param array  $args               Query arguments.
@@ -337,7 +337,7 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 	 *
 	 * @link https://developers.google.com/google-ads/api/fields/v23/shopping_performance_view
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array $args Intervals query arguments.
 	 *
@@ -364,7 +364,7 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 	 * Count the intervals (days, weeks, months...) in the report's date range, which is the
 	 * number of intervals rows Google Ads returns for each product or campaign.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array $args Report arguments with interval, after and before.
 	 *
@@ -407,7 +407,7 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 	/**
 	 * Pass each row of a results page to $add_row.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param Page     $page     Results page.
 	 * @param int      $max_rows Maximum number of rows to read. 0 means no maximum.
@@ -440,7 +440,7 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 	 * read, some rows were left out. (With a LIMIT, Google returns no next page token, so that
 	 * can't be used to detect it.)
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param Page $page      Results page.
 	 * @param int  $rows_read Number of rows read from the page.
@@ -460,7 +460,7 @@ class AdsReport implements ContainerAwareInterface, OptionsAwareInterface {
 	 * Only the table row is added here. The totals and intervals come from their own
 	 * queries in get_report_data().
 	 *
-	 * @since x.x.x Only adds the table row; no longer adds to the totals or intervals.
+	 * @since 3.14.0 Only adds the table row; no longer adds to the totals or intervals.
 	 *
 	 * @param string       $type Report type (campaigns or products).
 	 * @param GoogleAdsRow $row  Report row.

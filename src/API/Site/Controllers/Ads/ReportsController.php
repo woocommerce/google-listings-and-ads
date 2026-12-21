@@ -45,7 +45,7 @@ class ReportsController extends BaseReportsController {
 	 *
 	 * 366 rather than 365 so a full year that includes a leap day is still accepted.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	protected const MAX_PROGRAM_DAY_INTERVAL_DAYS = 366;
 
@@ -56,14 +56,14 @@ class ReportsController extends BaseReportsController {
 	 * AdsReport fetches these rows in batches to bound memory use, so this limit keeps the
 	 * number of Google Ads API calls, and the time the request takes, reasonable.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	protected const MAX_INTERVAL_ROWS = 10000;
 
 	/**
 	 * ID the Programs report page sends for free listings. It is not an Ads campaign.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	protected const FREE_LISTINGS_PROGRAM_ID = '0';
 
@@ -180,7 +180,7 @@ class ReportsController extends BaseReportsController {
 	 * Only applies to the day interval. Coarser intervals (week/month/quarter/year) keep
 	 * the number of chart rows low regardless of span.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array $args Prepared query arguments (after/before as DateTime, interval).
 	 *
@@ -207,7 +207,7 @@ class ReportsController extends BaseReportsController {
 	/**
 	 * Get the span, in days, of a report segmented by day.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array $args Prepared query arguments (after/before as DateTime, interval).
 	 *
@@ -235,7 +235,7 @@ class ReportsController extends BaseReportsController {
 	 * Google Ads returns one chart row per selected product or campaign per interval, so
 	 * comparing many of them over a long range needs many Google Ads API calls.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array  $args Prepared query arguments (ids, interval, after/before as DateTime).
 	 * @param string $type Report type (campaigns or products).

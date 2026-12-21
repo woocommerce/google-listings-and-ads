@@ -102,14 +102,14 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	 * first status refresh page makes at least two requests. With one retry after a
 	 * response timeout, a request waits at most about 2 × 30 seconds plus backoff.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	protected const REQUEST_TIMEOUT = 30.0;
 
 	/**
 	 * Default time limit in seconds for connecting to the Connect Server.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	protected const CONNECT_TIMEOUT = 10.0;
 
@@ -117,7 +117,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	 * Default number of retries for a transient failure: 429, 5xx, a connection
 	 * error, or another transport failure.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	protected const RETRY_LIMIT = 3;
 
@@ -129,7 +129,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	 * wait the full request timeout, so retrying it as often as a fast failure would
 	 * spend most of a job action's 300 seconds waiting.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	protected const RESPONSE_TIMEOUT_RETRY_LIMIT = 1;
 
@@ -278,7 +278,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	 * claimed in the same batch. The retry middleware can send a single request more
 	 * than once, so keep the limit well under that window.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @return float
 	 */
@@ -288,7 +288,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		 *
 		 * Requests that set their own timeout, such as Google Ads calls, are not affected.
 		 *
-		 * @since x.x.x
+		 * @since 3.14.0
 		 *
 		 * @param float $timeout Time limit in seconds. Defaults to 30.
 		 */
@@ -300,7 +300,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	/**
 	 * The default time limit in seconds for connecting to the Connect Server.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @return float
 	 */
@@ -308,7 +308,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 		/**
 		 * Filters the time limit in seconds for connecting to the Connect Server.
 		 *
-		 * @since x.x.x
+		 * @since 3.14.0
 		 *
 		 * @param float $timeout Time limit in seconds. Defaults to 10.
 		 */
@@ -321,7 +321,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	 * Use a filtered timeout only when it's a positive number, since any callback
 	 * can return the wrong type, and zero means no limit at all in Guzzle.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param mixed $timeout  The filtered timeout in seconds.
 	 * @param float $fallback The default timeout in seconds.
@@ -446,7 +446,7 @@ class GoogleServiceProvider extends AbstractServiceProvider {
 	 * out while connecting or while waiting for the response. cURL uses error 28 for
 	 * both, so the bytes already sent tell them apart.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param ConnectException $exception
 	 *

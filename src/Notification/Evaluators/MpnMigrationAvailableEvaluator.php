@@ -37,7 +37,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * The migration belongs to the store, so the notification's state is stored per site, not per user.
  *
- * @since x.x.x
+ * @since 3.14.0
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators
  */

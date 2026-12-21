@@ -28,7 +28,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\DB\Migration
  *
- * @since x.x.x
+ * @since 3.14.0
  */
 class Migration20261217T1653383133 extends AbstractMigration {
 

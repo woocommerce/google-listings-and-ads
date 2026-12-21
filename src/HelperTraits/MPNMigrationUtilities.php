@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits
  *
- * @since x.x.x
+ * @since 3.14.0
  */
 trait MPNMigrationUtilities {
 

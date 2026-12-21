@@ -144,7 +144,7 @@ class UpdateMerchantProductStatuses extends AbstractActionSchedulerJob {
 	 * tokens, so failures with the same arguments would rarely add up to the limit
 	 * and a refresh that keeps failing would restart without end.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array $process_args The current action's arguments.
 	 *
@@ -160,7 +160,7 @@ class UpdateMerchantProductStatuses extends AbstractActionSchedulerJob {
 	 * A failed page can reset the statistics gathered from the earlier pages, so
 	 * resuming from the failed page's token would complete with partial counts.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array $items The job items that failed.
 	 *

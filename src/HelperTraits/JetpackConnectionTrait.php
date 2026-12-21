@@ -11,14 +11,14 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Keep the REST and Connection Test flows consistent when checking a shared site connection.
  *
- * @since x.x.x
+ * @since 3.14.0
  */
 trait JetpackConnectionTrait {
 
 	/**
 	 * Check the site token independently of the current user's authorization.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param Manager $manager Jetpack connection manager.
 	 * @return bool|WP_Error Token health, or an error if the check was inconclusive.
@@ -38,7 +38,7 @@ trait JetpackConnectionTrait {
 	/**
 	 * Register or repair the site before requesting user authorization.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param Manager $manager Jetpack connection manager.
 	 * @return true|WP_Error
