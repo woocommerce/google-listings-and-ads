@@ -740,18 +740,18 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 		/** @var MapiAccountIssuesService $account_issues_service */
 		$account_issues_service = $this->container->get( MapiAccountIssuesService::class );
 		foreach ( $account_issues_service->get_account_issues() as $issue ) {
-			$title = $issue['title'] ?? '';
-			$key   = md5( $title );
+			$title        = $issue['title'] ?? '';
+			$key          = md5( $title );
+			$code         = $this->account_issue_code( $issue['name'] ?? '' );
+			$region_codes = $this->account_issue_region_codes( $issue );
 
 			$feed_impact = $this->get_feed_account_issue_impact( $issue );
 			if ( null === $feed_impact ) {
 				continue;
 			}
 
-			$region_codes = $this->account_issue_region_codes( $issue );
-
 			$feed_account_issues[ $key ] = [
-				'code'               => $this->account_issue_code( $issue['name'] ?? '' ),
+				'code'               => $code,
 				'issue'              => $title,
 				'severity'           => $this->get_higher_account_issue_severity( $feed_account_issues[ $key ]['severity'] ?? '', $feed_impact['severity'] ),
 				'critical_countries' => array_merge( $feed_account_issues[ $key ]['critical_countries'] ?? [], $feed_impact['critical_countries'] ),
@@ -761,7 +761,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 				[
 					'product_id'           => 0,
 					'product'              => __( 'All products', 'google-listings-and-ads' ),
-					'code'                 => $this->account_issue_code( $issue['name'] ?? '' ),
+					'code'                 => $code,
 					'issue'                => $title,
 					'action'               => $issue['detail'] ?? '',
 					'action_url'           => $issue['documentationUri'] ?? '',

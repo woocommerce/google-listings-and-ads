@@ -1850,6 +1850,29 @@ class MerchantStatusesTest extends UnitTest {
 		);
 	}
 
+	public function test_refresh_account_issues_asks_account_issue_region_codes_about_other_programs_issues() {
+		$this->product_meta_query_helper->method( 'get_all_values' )->willReturn( [] );
+		$youtube_only = [
+			'name'                 => 'accounts/1/issues/youtube-only',
+			'title'                => 'YouTube only',
+			'severity'             => 'CRITICAL',
+			'impactedDestinations' => [
+				[
+					'reportingContext' => 'YOUTUBE_SHOPPING',
+					'impacts'          => [ [ 'regionCode' => 'US' ] ],
+				],
+			],
+		];
+		$this->mapi_account_issues_service->method( 'get_account_issues' )->willReturn( [ $youtube_only ] );
+
+		$merchant_statuses = $this->getMockBuilder( MerchantStatuses::class )->onlyMethods( [ 'account_issue_region_codes' ] )->getMock();
+		$merchant_statuses->set_container( $this->container );
+		$merchant_statuses->set_options_object( $this->options );
+		$merchant_statuses->expects( $this->once() )->method( 'account_issue_region_codes' )->with( $youtube_only )->willReturn( [] );
+
+		$merchant_statuses->refresh_account_and_presync_issues();
+	}
+
 	public function test_record_feed_issue_page_leaves_account_issues_unknown_without_a_refresh() {
 		$stored = $this->use_product_status_fakes( [] );
 
