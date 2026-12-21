@@ -1383,7 +1383,7 @@ class WCProductInputAdapter {
 	/**
 	 * Map the WooCommerce core MPN when available. Mirrors WCProductAdapter::map_mpn().
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	protected function map_mpn(): void {
 		$mpn = CoreMpnUtility::get_core_mpn( $this->wc_product );

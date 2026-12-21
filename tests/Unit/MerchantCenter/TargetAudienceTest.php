@@ -5,8 +5,10 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\MerchantCenter;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\TargetAudience;
+use Automattic\WooCommerce\GoogleListingsAndAds\Options\Options;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
+use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WP;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
 
@@ -137,5 +139,20 @@ class TargetAudienceTest extends UnitTest {
 		$this->options->method( 'get' )->willReturn( null );
 
 		$this->assertFalse( $this->target_audience->has_only_unsupported_countries() );
+	}
+
+	/**
+	 * Options keeps the first value it reads, default included, so a null read here
+	 * would reach later callers that expect an array.
+	 */
+	public function test_has_only_unsupported_countries_does_not_cache_null_for_a_missing_audience() {
+		delete_option( 'gla_' . OptionsInterface::TARGET_AUDIENCE );
+
+		$options = new Options();
+		$options->set_wp_proxy_object( new WP() );
+		$target_audience = new TargetAudience( $this->wc, $options, $this->google_helper );
+
+		$this->assertFalse( $target_audience->has_only_unsupported_countries() );
+		$this->assertSame( [], $options->get( OptionsInterface::TARGET_AUDIENCE, [] ) );
 	}
 }

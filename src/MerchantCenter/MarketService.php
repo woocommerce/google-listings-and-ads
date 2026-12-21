@@ -1456,7 +1456,7 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	/**
 	 * Returns a market's fixed exchange rate: units of market currency per unit of store currency.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array $market The market config.
 	 *
@@ -1739,7 +1739,7 @@ class MarketService implements Service, OptionsAwareInterface, Registerable {
 	 * Whether shipping must wait for the merchant to choose a supported target
 	 * country. The store country fallback is for display only during this pause.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @return bool
 	 */

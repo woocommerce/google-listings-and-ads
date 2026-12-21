@@ -86,12 +86,12 @@ class TargetAudience implements Service {
 	 * In that case get_target_countries() falls back to the store base country, which the
 	 * merchant never chose. Syncing is paused until they pick a supported country.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @return bool
 	 */
 	public function has_only_unsupported_countries(): bool {
-		$target_audience = $this->options->get( OptionsInterface::TARGET_AUDIENCE );
+		$target_audience = $this->options->get( OptionsInterface::TARGET_AUDIENCE, [] );
 
 		if ( ! is_array( $target_audience ) || 'selected' !== strtolower( (string) ( $target_audience['location'] ?? '' ) ) ) {
 			return false;

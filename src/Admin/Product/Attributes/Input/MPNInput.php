@@ -34,7 +34,7 @@ class MPNInput extends Text {
 	 * Controls the input's visibility based on whether WooCommerce has a core MPN field
 	 * and the WooCommerce version at the time Google for WooCommerce was installed.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 * @return void
 	 */
 	public function set_field_visibility(): void {

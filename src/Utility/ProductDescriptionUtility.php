@@ -15,7 +15,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * A class of utilities for dealing with product descriptions.
  *
- * @since x.x.x
+ * @since 3.14.0
  */
 class ProductDescriptionUtility {
 
@@ -31,7 +31,7 @@ class ProductDescriptionUtility {
 	 * syncing. If a block rendering filter throws, the error is logged and the filter is skipped.
 	 * If rendering fails anywhere else, the original content is used with its block comments removed.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param string $content The description content.
 	 * @param int    $post_id The ID of the product or variation the content belongs to.
@@ -94,7 +94,7 @@ class ProductDescriptionUtility {
 	 * finishes and clears its recursion guard. Without that, later renders of the same pattern in the
 	 * request would return empty content.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @return callable Restores the original render callbacks.
 	 */
@@ -137,7 +137,7 @@ class ProductDescriptionUtility {
 	 * it during rendering. A callback that throws returns the value it was given. Callbacks added
 	 * during rendering are not wrapped.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @return callable Restores the original filter callbacks.
 	 */
@@ -187,7 +187,7 @@ class ProductDescriptionUtility {
 	 * Callbacks on the exception action may expect an Exception, so any other Throwable is reported
 	 * by its message through the error action.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param Throwable $failure The failure to log.
 	 */

@@ -14,7 +14,9 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AdsAssetGroupAsset;
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\AssetFieldType;
 use Exception;
+use WP_Post;
 use WP_Query;
+use WP_Term;
 use wpdb;
 use DOMDocument;
 
@@ -63,6 +65,13 @@ class AssetSuggestionsService implements Service {
 	 * @var wpdb
 	 */
 	protected $wpdb;
+
+	/**
+	 * Number of posts read from the query by the last get_post_suggestions() call, including posts it left out.
+	 *
+	 * @var int
+	 */
+	private int $post_suggestions_consumed = 0;
 
 	/**
 	 * Image requirements.
@@ -114,6 +123,11 @@ class AssetSuggestionsService implements Service {
 	protected const LOGO_IMAGE_KEY = 'gla_logo_asset';
 
 	/**
+	 * Maximum number of queries made to fill one page of post suggestions.
+	 */
+	protected const MAX_POST_SUGGESTION_BATCHES = 5;
+
+	/**
 	 * The homepage key ID.
 	 */
 	protected const HOMEPAGE_KEY_ID = 0;
@@ -140,8 +154,15 @@ class AssetSuggestionsService implements Service {
 	 *
 	 * @param int    $id Post ID, Term ID or self::HOMEPAGE_KEY_ID if it's the homepage.
 	 * @param string $type Only possible values are post, term and homepage.
+	 *
+	 * @return array Suggested assets.
+	 * @throws Exception If the ID is invalid or can't be offered as a final URL.
 	 */
 	public function get_assets_suggestions( int $id, string $type ): array {
+		if ( ! $this->can_offer_final_url( $id, $type ) ) {
+			throw $this->get_invalid_id_exception( $id );
+		}
+
 		$asset_group_assets = $this->get_asset_group_asset_suggestions( $id, $type );
 
 		if ( ! empty( $asset_group_assets ) ) {
@@ -170,13 +191,114 @@ class AssetSuggestionsService implements Service {
 		}
 
 		if ( is_wp_error( $url ) || empty( $url ) ) {
-			throw new Exception(
-				/* translators: 1: is an integer representing an unknown Term ID */
-				sprintf( __( 'Invalid Term ID or Post ID or site url %1$d', 'google-listings-and-ads' ), $id )
-			);
+			throw $this->get_invalid_id_exception( $id );
 		}
 
 		return $url;
+	}
+
+	/**
+	 * Get the exception thrown for an ID that can't be used as a final URL.
+	 *
+	 * @param int $id Post ID, Term ID or self::HOMEPAGE_KEY_ID.
+	 *
+	 * @return Exception
+	 */
+	protected function get_invalid_id_exception( int $id ): Exception {
+		return new Exception(
+			/* translators: 1: is an integer representing an unknown Term ID */
+			sprintf( __( 'Invalid Term ID or Post ID or site url %1$d', 'google-listings-and-ads' ), $id )
+		);
+	}
+
+	/**
+	 * Whether a post or term can be offered as a final URL. Uses the same rules as the final URL suggestions.
+	 *
+	 * @param int    $id Post ID, Term ID or self::HOMEPAGE_KEY_ID.
+	 * @param string $type Only possible values are post, term and homepage.
+	 *
+	 * @return bool
+	 */
+	protected function can_offer_final_url( int $id, string $type ): bool {
+		if ( ( 'post' === $type || 'term' === $type ) && $id <= 0 ) {
+			return false;
+		}
+
+		if ( 'post' === $type ) {
+			$post = get_post( $id );
+
+			return $post instanceof WP_Post && $this->is_post_offered_as_final_url( $post );
+		}
+
+		if ( 'term' === $type ) {
+			$term = get_term( $id );
+
+			return $term instanceof WP_Term && $this->is_taxonomy_offered_as_final_url( $term->taxonomy );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether a post can be offered as a final URL: a published post without a password, in a public post type
+	 * that is included in search (attachments excluded), that the current user can read.
+	 *
+	 * @param WP_Post $post The post.
+	 *
+	 * @return bool
+	 */
+	protected function is_post_offered_as_final_url( WP_Post $post ): bool {
+		if ( 'attachment' === $post->post_type || 'publish' !== $post->post_status || '' !== $post->post_password ) {
+			return false;
+		}
+
+		$post_type = get_post_type_object( $post->post_type );
+
+		if ( ! $post_type || ! $post_type->public || $post_type->exclude_from_search ) {
+			return false;
+		}
+
+		return current_user_can( 'read_post', $post->ID );
+	}
+
+	/**
+	 * Keep only the posts that can be offered as final URLs.
+	 *
+	 * @param array $posts Posts or post IDs.
+	 *
+	 * @return WP_Post[]
+	 */
+	protected function filter_posts_offered_as_final_url( array $posts ): array {
+		$offered = [];
+
+		// Load posts passed by ID in one query instead of one query per post.
+		$ids = array_filter( $posts, 'is_numeric' );
+		if ( $ids ) {
+			_prime_post_caches( array_map( 'intval', $ids ), false, false );
+		}
+
+		foreach ( $posts as $post ) {
+			$post = get_post( $post );
+
+			if ( $post instanceof WP_Post && $this->is_post_offered_as_final_url( $post ) ) {
+				$offered[] = $post;
+			}
+		}
+
+		return $offered;
+	}
+
+	/**
+	 * Whether terms of a taxonomy can be offered as final URLs: the taxonomy is public and shown in the admin menu.
+	 *
+	 * @param string $taxonomy_name The taxonomy name.
+	 *
+	 * @return bool
+	 */
+	protected function is_taxonomy_offered_as_final_url( string $taxonomy_name ): bool {
+		$taxonomy = get_taxonomy( $taxonomy_name );
+
+		return $taxonomy && $taxonomy->public && $taxonomy->show_in_menu;
 	}
 
 
@@ -227,13 +349,13 @@ class AssetSuggestionsService implements Service {
 	protected function get_homepage_assets(): array {
 		$home_page = $this->wp->get_static_homepage();
 
-		// Static homepage.
-		if ( $home_page ) {
+		// Static homepage. WordPress keeps page_on_front after the front page is switched back to the latest posts.
+		if ( $home_page instanceof WP_Post && 'page' === get_option( 'show_on_front' ) && $this->is_post_offered_as_final_url( $home_page ) ) {
 			return $this->get_post_assets( $home_page->ID );
 		}
 
 		// Get images from the latest posts.
-		$posts               = $this->wp->get_posts( [] );
+		$posts               = $this->filter_posts_offered_as_final_url( $this->wp->get_posts( [] ) );
 		$inserted_images_ids = array_map( [ $this, 'get_html_inserted_images' ], array_column( $posts, 'post_content' ) );
 		$ids                 = array_merge( $this->get_post_image_attachments( [ 'post_parent__in' => array_column( $posts, 'ID' ) ] ), ...$inserted_images_ids );
 		$marketing_images    = $this->get_url_attachments_by_ids( $ids );
@@ -318,7 +440,7 @@ class AssetSuggestionsService implements Service {
 			);
 		}
 
-		$posts_assigned_to_term     = $this->get_posts_assigned_to_a_term( $term->term_id, $term->taxonomy );
+		$posts_assigned_to_term     = $this->filter_posts_offered_as_final_url( $this->get_posts_assigned_to_a_term( $term->term_id, $term->taxonomy ) );
 		$posts_ids_assigned_to_term = [];
 		$attachments_ids            = [];
 
@@ -436,7 +558,7 @@ class AssetSuggestionsService implements Service {
 	protected function get_shop_attachments(): array {
 		return $this->get_post_image_attachments(
 			[
-				'post_parent__in' => $this->get_shop_products(),
+				'post_parent__in' => array_column( $this->filter_posts_offered_as_final_url( $this->get_shop_products() ), 'ID' ),
 			]
 		);
 	}
@@ -548,6 +670,11 @@ class AssetSuggestionsService implements Service {
 	 * @return array List of attachments
 	 */
 	protected function get_post_image_attachments( array $args = [] ): array {
+		// WP_Query ignores an empty post_parent__in, which would return images from any parent.
+		if ( array_key_exists( 'post_parent__in', $args ) && empty( $args['post_parent__in'] ) ) {
+			return [];
+		}
+
 		$defaults = [
 			'post_type'      => 'attachment',
 			'post_mime_type' => [ 'image/jpeg', 'image/png', 'image/jpg' ],
@@ -563,13 +690,17 @@ class AssetSuggestionsService implements Service {
 	/**
 	 * Get posts that can be used to suggest assets
 	 *
-	 * @param string $search The search query.
+	 * Posts that can't be offered as final URLs are skipped, and further posts are fetched in their place.
+	 *
+	 * @param string $search   The search query.
 	 * @param int    $per_page Number of items per page.
-	 * @param int    $offset Used in the get_posts query.
+	 * @param int    $offset   Used in the get_posts query.
 	 *
 	 * @return array formatted post suggestions
 	 */
 	protected function get_post_suggestions( string $search, int $per_page, int $offset = 0 ): array {
+		$consumed = 0;
+
 		if ( $per_page <= 0 ) {
 			return [];
 		}
@@ -587,24 +718,37 @@ class AssetSuggestionsService implements Service {
 		// Exclude attachment post_type
 		$filtered_post_types = array_diff( $post_types, $excluded_post_types );
 
-		$args = [
-			'post_type'        => $filtered_post_types,
-			'posts_per_page'   => $per_page,
-			'post_status'      => 'publish',
-			'search_title'     => $search,
-			'offset'           => $offset,
-			'suppress_filters' => false,
-		];
-
 		add_filter( 'posts_where', [ $this, 'title_filter' ], 10, 2 );
 
-		$posts = $this->wp->get_posts( $args );
+		for ( $batch = 0; $batch < self::MAX_POST_SUGGESTION_BATCHES; $batch++ ) {
+			$batch_size = $per_page - count( $post_suggestions );
+
+			$posts = $this->wp->get_posts(
+				[
+					'post_type'        => $filtered_post_types,
+					'posts_per_page'   => $batch_size,
+					'post_status'      => 'publish',
+					'has_password'     => false,
+					'search_title'     => $search,
+					'offset'           => $offset + $consumed,
+					'suppress_filters' => false,
+				]
+			);
+
+			$consumed += count( $posts );
+
+			foreach ( $this->filter_posts_offered_as_final_url( $posts ) as $post ) {
+				$post_suggestions[] = $this->format_final_url_response( $post->ID, 'post', $post->post_title, get_permalink( $post->ID ) );
+			}
+
+			if ( count( $posts ) < $batch_size || count( $post_suggestions ) >= $per_page ) {
+				break;
+			}
+		}
 
 		remove_filter( 'posts_where', [ $this, 'title_filter' ] );
 
-		foreach ( $posts as $post ) {
-			$post_suggestions[] = $this->format_final_url_response( $post->ID, 'post', $post->post_title, get_permalink( $post->ID ) );
-		}
+		$this->post_suggestions_consumed = $consumed;
 
 		return $post_suggestions;
 	}
@@ -694,7 +838,11 @@ class AssetSuggestionsService implements Service {
 		// Split possible results between posts and terms.
 		$per_page_posts = (int) ceil( $per_page / 2 );
 
-		$posts = $this->get_post_suggestions( $search, $per_page_posts );
+		// An overriding get_post_suggestions() may not record what it read; assume one row per requested post.
+		$this->post_suggestions_consumed = $per_page_posts;
+
+		$posts          = $this->get_post_suggestions( $search, $per_page_posts );
+		$posts_consumed = $this->post_suggestions_consumed;
 
 		// Try to get more results using the terms
 		$per_page_terms = $per_page - count( $posts );
@@ -706,7 +854,7 @@ class AssetSuggestionsService implements Service {
 
 		// Try to get more results using posts
 		if ( $pending_results > 0 && count( $posts ) === $per_page_posts ) {
-			$more_results = $this->get_post_suggestions( $search, $pending_results, $per_page_posts );
+			$more_results = $this->get_post_suggestions( $search, $pending_results, $posts_consumed );
 		}
 
 		$result = array_merge( $homepage, $posts, $terms, $more_results );
@@ -732,7 +880,7 @@ class AssetSuggestionsService implements Service {
 		$defaults  = [ $this->get_homepage_final_url() ];
 		$shop_page = $this->wp->get_shop_page();
 
-		if ( $shop_page ) {
+		if ( $shop_page instanceof WP_Post && $this->is_post_offered_as_final_url( $shop_page ) ) {
 			$defaults[] = $this->format_final_url_response( $shop_page->ID, 'post', $shop_page->post_title, get_permalink( $shop_page->ID ) );
 		}
 

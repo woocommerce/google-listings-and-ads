@@ -176,7 +176,7 @@ class AttributesForm extends Form {
 	 * not the stored one (a read-only select is disabled, so browsers don't submit it), so
 	 * saving them could wipe the stored value.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array $data Form data keyed by attribute ID, as returned by `get_data()` after submission.
 	 *
