@@ -110,8 +110,8 @@ class ProductAbilityFields implements Service, Registerable {
 	 * Register a service.
 	 */
 	public function register(): void {
-		// compatibility-code "WC < 11.5" -- The callbacks use the 11.5 signatures. The API is experimental until 11.6.
-		if ( version_compare( WC_VERSION, '11.5.0-dev', '<' ) ) {
+		// compatibility-code "WC < 11.6" -- The extensible abilities API is stable from 11.6.
+		if ( version_compare( WC_VERSION, '11.6.0-dev', '<' ) ) {
 			return;
 		}
 
