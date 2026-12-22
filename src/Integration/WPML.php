@@ -133,7 +133,7 @@ class WPML implements IntegrationInterface {
 	 * already the current one, or when it is not one of WPML's active languages (WPML ignores
 	 * a switch to those).
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @template T
 	 *

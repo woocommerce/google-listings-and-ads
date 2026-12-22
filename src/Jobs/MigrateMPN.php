@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
  * when the core field is empty. The Google for WooCommerce value is left in place.
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Jobs
- * @since x.x.x
+ * @since 3.14.0
  */
 class MigrateMPN extends AbstractBatchedActionSchedulerJob implements OptionsAwareInterface {
 	use OptionsAwareTrait;

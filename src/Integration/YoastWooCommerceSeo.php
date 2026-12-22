@@ -23,7 +23,7 @@ class YoastWooCommerceSeo implements IntegrationInterface {
 	 * The value stored for a product attribute when the merchant picks "From Yoast WooCommerce SEO" as its source.
 	 * Attribute mapping sources from this plugin start with it as well. Same value as `VALUE_KEY`.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	public const SOURCE_VALUE = self::VALUE_KEY;
 

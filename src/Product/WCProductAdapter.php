@@ -1143,7 +1143,7 @@ class WCProductAdapter extends GoogleProduct implements Validatable {
 	 * The core value takes precedence over the attribute mapping rules and the
 	 * Google for WooCommerce MPN attribute. The override filter still runs after it.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @return $this
 	 */

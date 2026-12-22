@@ -88,6 +88,10 @@ jest.mock( '~/components/unclaimed-incentive-notice', () =>
 	jest.fn().mockName( 'UnclaimedIncentiveNotice' )
 );
 
+jest.mock( '~/components/unsupported-countries-notices', () =>
+	jest.fn().mockReturnValue( null ).mockName( 'UnsupportedCountriesNotices' )
+);
+
 beforeAll( () => {
 	// Used in the js/src/hooks/useMenuEffect.js dependency
 	window.wpNavMenuClassChange = jest.fn();

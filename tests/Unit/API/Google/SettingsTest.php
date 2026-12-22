@@ -8,6 +8,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Mapi\Services\MapiAcc
 use Automattic\WooCommerce\GoogleListingsAndAds\API\Google\Settings;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\ShippingRateQuery;
 use Automattic\WooCommerce\GoogleListingsAndAds\DB\Query\ShippingTimeQuery;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\GoogleHelper;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\TargetAudience;
@@ -101,7 +102,11 @@ class SettingsTest extends UnitTest {
 			}
 		);
 
+		$google_helper = $this->createMock( GoogleHelper::class );
+		$google_helper->method( 'get_mc_supported_countries' )->willReturn( [ 'US', 'FR' ] );
+
 		$this->container = new Container();
+		$this->container->addShared( GoogleHelper::class, $google_helper );
 		$this->container->addShared( MapiAccountRegionsService::class, $this->regions_service );
 		$this->container->addShared( MarketService::class, $this->market_service );
 		$this->container->addShared( OptionsInterface::class, $this->options );
@@ -814,6 +819,26 @@ class SettingsTest extends UnitTest {
 
 		// The France service carries the market's own currency.
 		$this->assertSame( 'EUR', $by_country['FR']['currencyCode'] );
+	}
+
+	public function test_flat_mode_excludes_unsupported_shipping_rows_without_excluded_markets(): void {
+		$this->market_service->method( 'get_excluded_market_countries' )->willReturn( [] );
+		$this->shipping_rate_query->method( 'get_results' )->willReturn(
+			[
+				[
+					'country' => 'LT',
+					'rate'    => 10,
+				],
+				[
+					'country' => 'FR',
+					'rate'    => 5,
+				],
+			]
+		);
+
+		$rates = $this->invoke( 'get_shipping_rates_from_database' );
+
+		$this->assertSame( [ 'FR' ], array_column( $rates, 'country' ) );
 	}
 
 	public function test_flat_mode_excludes_rate_rows_for_excluded_market_countries(): void {

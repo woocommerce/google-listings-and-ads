@@ -23,7 +23,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\HelperTraits
  *
- * @since x.x.x
+ * @since 3.14.0
  */
 trait MPNMigrationCopy {
 
@@ -199,7 +199,7 @@ trait MPNMigrationCopy {
 		 * Filters the value of the MPN before performing the migration.
 		 * This value will be the one that we copy inside the Product Inventory MPN.
 		 *
-		 * @since x.x.x
+		 * @since 3.14.0
 		 *
 		 * @param mixed      $mpn     The MPN stored by Google for WooCommerce, or null when there is none.
 		 * @param WC_Product $product The product or variation being migrated.

@@ -111,7 +111,7 @@ abstract class AbstractActionSchedulerJob implements ActionSchedulerJobInterface
 	 * Defaults to the current action's arguments, so only failures of these exact
 	 * items count. Return null to count failures of the job's action with any arguments.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array $process_args The current action's arguments.
 	 *
@@ -126,7 +126,7 @@ abstract class AbstractActionSchedulerJob implements ActionSchedulerJobInterface
 	 *
 	 * Defaults to the items that failed, so the retry picks up where it stopped.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @param array $items The job items that failed.
 	 *

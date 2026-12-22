@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * A class of utilities for dealing with the WooCommerce core MPN field.
  *
- * @since x.x.x
+ * @since 3.14.0
  */
 class CoreMpnUtility {
 

@@ -19,7 +19,7 @@ abstract class AdsReportQuery extends AdsQuery {
 	/**
 	 * Whether the query selects the per-product or per-campaign columns.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 *
 	 * @var bool
 	 */
@@ -29,7 +29,7 @@ abstract class AdsReportQuery extends AdsQuery {
 	 * AdsReportQuery constructor.
 	 * Uses the resource ShoppingPerformanceView.
 	 *
-	 * @since x.x.x Added the $include_dimensions parameter.
+	 * @since 3.14.0 Added the $include_dimensions parameter.
 	 *
 	 * @param array $args               Query arguments.
 	 * @param bool  $include_dimensions Whether to select the per-product or per-campaign columns.

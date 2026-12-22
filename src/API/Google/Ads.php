@@ -375,7 +375,7 @@ class Ads implements OptionsAwareInterface {
 	/**
 	 * Wait before looking for the pending approval link again.
 	 *
-	 * @since x.x.x
+	 * @since 3.14.0
 	 */
 	protected function wait_for_merchant_link(): void {
 		sleep( 1 );

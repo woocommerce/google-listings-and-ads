@@ -21,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Utility
  *
- * @since x.x.x
+ * @since 3.14.0
  */
 class WPCLIMigrationMPN implements Service, Registerable, Conditional {
 	use MPNMigrationCopy;
