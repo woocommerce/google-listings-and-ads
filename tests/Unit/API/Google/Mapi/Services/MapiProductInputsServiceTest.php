@@ -30,6 +30,8 @@ class MapiProductInputsServiceTest extends UnitTest {
 	protected const DS_FR_CA    = 'accounts/12345/dataSources/888';
 	protected const DS_NB_NO    = 'accounts/12345/dataSources/601';
 	protected const DS_NO_NO    = 'accounts/12345/dataSources/602';
+	protected const DS_HE_IL    = 'accounts/12345/dataSources/701';
+	protected const DS_IW_IL    = 'accounts/12345/dataSources/702';
 
 	/** @var MockObject|MerchantApiClient */
 	protected $client;
@@ -1471,6 +1473,37 @@ class MapiProductInputsServiceTest extends UnitTest {
 		$this->assertSame( $this->expected_delete_path( $inputs[0], self::DS_NO_NO ), $this->delete_paths[2] );
 		$this->assertEqualsCanonicalizing( [ 0, 1 ], array_keys( $result['successes'] ) );
 		$this->assertSame( [], $result['failures'] );
+	}
+
+	public function test_delete_many_deletes_an_iw_id_from_the_he_source_over_a_cached_iw_source() {
+		// The empty `iw` source an earlier delete created for the stored language.
+		$service = $this->service_with_cached_sources(
+			[
+				'he|IL' => self::DS_HE_IL,
+				'iw|IL' => self::DS_IW_IL,
+			],
+			0
+		);
+		$input   = $this->make_input( 'gla_1', 'iw', 'IL' );
+
+		$this->record_deletes( [ 200 ] );
+
+		$result = $service->delete_many( [ $input ] );
+
+		$this->assertSame( [ $this->expected_delete_path( $input, self::DS_HE_IL ) ], $this->delete_paths );
+		$this->assertSame( [ 0 ], array_keys( $result['successes'] ) );
+		$this->assertSame( [], $result['failures'] );
+	}
+
+	public function test_delete_deletes_an_iw_id_from_the_cached_he_source() {
+		$service = $this->service_with_cached_sources( [ 'he|IL' => self::DS_HE_IL ], 0 );
+		$input   = $this->make_input( 'gla_1', 'iw', 'IL' );
+
+		$this->client->expects( $this->once() )
+			->method( 'delete' )
+			->with( $this->expected_delete_path( $input, self::DS_HE_IL ) );
+
+		$service->delete( $input );
 	}
 
 	/**

@@ -30,10 +30,12 @@ class MapiProductInputsService implements OptionsAwareInterface {
 
 	/**
 	 * Stored language codes whose products a delete looks for in another language's data source
-	 * first. Google returns Norwegian Bokmal products under `no` in their resource name even
-	 * when they were inserted as `nb` (the site locale), so a `no` id is deleted from the cached
-	 * `nb` source when there is one. An empty `no` source may also be cached, created by earlier
-	 * deletes that resolved one for the stored language, so the `nb` source is preferred over it.
+	 * first. Google returns some products under a different language code in their resource name
+	 * than the one they were inserted with (the site locale's): Norwegian Bokmal inserted as `nb`
+	 * comes back as `no`, and Hebrew inserted as `he` comes back as the legacy code `iw`. So a
+	 * `no` id is deleted from the cached `nb` source when there is one, and an `iw` id from the
+	 * cached `he` source. An empty `no` or `iw` source may also be cached, created by earlier
+	 * deletes that resolved one for the stored language, so the preferred source goes first.
 	 * Stores that only insert as `no` (e.g. WPML's Bokmal code) have no `nb` source and keep
 	 * deleting from their `no` source. A store can also hold products inserted as `no` in a `no`
 	 * source while an `nb` source is cached, so when the preferred source answers 404 the delete
@@ -41,6 +43,7 @@ class MapiProductInputsService implements OptionsAwareInterface {
 	 */
 	private const DELETE_PREFERRED_LANGUAGES = [
 		'no' => 'nb',
+		'iw' => 'he',
 	];
 
 	/** @var MerchantApiClient */
