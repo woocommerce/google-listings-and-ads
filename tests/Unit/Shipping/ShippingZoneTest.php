@@ -13,7 +13,10 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ShippingZone;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ZoneLocationsParser;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ZoneMethodsParser;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
+use Exception;
 use PHPUnit\Framework\MockObject\MockObject;
+use Throwable;
+use TypeError;
 use WC_Countries;
 use WC_Shipping_Zone;
 use WC_Shipping_Zones;
@@ -590,6 +593,162 @@ class ShippingZoneTest extends UnitTest {
 		$this->assertEquals( 1, $shipping_zone->get_shipping_rates_count() );
 	}
 
+	public function test_rates_limited_to_countries_only_apply_to_those_countries() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'NL' ], [ 'country', 'DE' ], [ 'country', 'BE' ] ],
+					'rates'     => [
+						( new ShippingRate( 5 ) )->set_applicable_countries( [ 'NL' ] ),
+						( new ShippingRate( 9 ) )->set_applicable_countries( [ 'de' ] ),
+					],
+				],
+				// The zone still covers Belgium, so the "Rest of the World" zone isn't used for it.
+				0 => [ 'rates' => [ new ShippingRate( 20 ) ] ],
+			],
+			[
+				'NL' => 'Netherlands',
+				'DE' => 'Germany',
+				'BE' => 'Belgium',
+			]
+		);
+
+		$this->assertSame( [ 5.0 ], $this->get_rate_amounts( $shipping_zone, 'NL' ) );
+		$this->assertSame( [ 9.0 ], $this->get_rate_amounts( $shipping_zone, 'DE' ) );
+		$this->assertSame( [], $this->get_rate_amounts( $shipping_zone, 'BE' ) );
+		$this->assertEqualSets( [ 'NL', 'DE' ], $shipping_zone->get_shipping_countries() );
+		$this->assertEquals( 2, $shipping_zone->get_shipping_rates_count() );
+	}
+
+	public function test_rest_of_world_rates_limited_to_countries_only_apply_to_those_countries() {
+		$shipping_zone = $this->create_shipping_zone(
+			[ 0 => [ 'rates' => [ ( new ShippingRate( 15 ) )->set_applicable_countries( [ 'EG' ] ) ] ] ],
+			[
+				'MZ' => 'Mozambique',
+				'EG' => 'Egypt',
+			]
+		);
+
+		$this->assertSame( [], $this->get_rate_amounts( $shipping_zone, 'MZ' ) );
+		$this->assertSame( [ 15.0 ], $this->get_rate_amounts( $shipping_zone, 'EG' ) );
+		// The first country has no rates, but another country does.
+		$this->assertTrue( $shipping_zone->has_rest_of_world_rates() );
+	}
+
+	/**
+	 * @dataProvider return_third_party_errors
+	 *
+	 * @param Throwable $error
+	 */
+	public function test_incomplete_rates_are_not_used_after_an_error_in_third_party_code( Throwable $error ) {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'NL' ] ],
+					'rates'     => [ new ShippingRate( 5 ) ],
+				],
+				2 => [
+					'locations' => [ [ 'country', 'DE' ] ],
+					'error'     => $error,
+				],
+			],
+			[
+				'NL' => 'Netherlands',
+				'DE' => 'Germany',
+			]
+		);
+
+		// The second call must not return the rates that were read before the error.
+		for ( $attempt = 0; $attempt < 2; $attempt++ ) {
+			$message = null;
+			try {
+				$shipping_zone->get_shipping_rates_for_country( 'NL' );
+			} catch ( Exception $exception ) {
+				$message = $exception->getMessage();
+			}
+			$this->assertSame( 'Broken extension.', $message );
+		}
+	}
+
+	/**
+	 * @return array
+	 */
+	public function return_third_party_errors(): array {
+		return [
+			'exception' => [ new Exception( 'Broken extension.' ) ],
+			'PHP error' => [ new TypeError( 'Broken extension.' ) ],
+		];
+	}
+
+	public function test_get_unsupported_methods_only_includes_zones_for_the_given_countries() {
+		$dutch_method  = (object) [ 'id' => 'dutch' ];
+		$german_method = (object) [ 'id' => 'german' ];
+		$world_method  = (object) [ 'id' => 'world' ];
+
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations'           => [ [ 'country', 'NL' ] ],
+					'unsupported_methods' => [ $dutch_method ],
+				],
+				2 => [
+					'locations'           => [ [ 'country', 'DE' ] ],
+					'unsupported_methods' => [ $german_method ],
+				],
+				0 => [ 'unsupported_methods' => [ $world_method ] ],
+			],
+			[
+				'NL' => 'Netherlands',
+				'DE' => 'Germany',
+				'MZ' => 'Mozambique',
+			]
+		);
+
+		$this->assertSame( [ $dutch_method ], array_column( $shipping_zone->get_unsupported_methods( [ 'NL' ] ), 'method' ) );
+		$this->assertSame( [ $german_method, $world_method ], array_column( $shipping_zone->get_unsupported_methods( [ 'DE', 'MZ' ] ), 'method' ) );
+		$this->assertSame( [], $shipping_zone->get_unsupported_methods( [] ) );
+	}
+
+	public function test_unsupported_methods_are_checked_for_the_countries_that_use_the_zone_at_checkout() {
+		$checked_countries = [];
+		$rest_of_world     = 0;
+
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [ 'locations' => [ [ 'country', 'NL' ] ] ],
+				// These zones only cover a part of a country, so a later zone is used for the other part.
+				2 => [ 'locations' => [ [ 'country', 'DE' ], [ 'postcode', '10115' ] ] ],
+				3 => [ 'locations' => [ [ 'state', 'US:CA' ] ] ],
+				4 => [ 'locations' => [ [ 'country', 'NL' ], [ 'country', 'DE' ], [ 'country', 'US' ], [ 'country', 'FR' ] ] ],
+				5 => [ 'locations' => [ [ 'country', 'FR' ] ] ],
+				0 => [],
+			],
+			[
+				'NL' => 'Netherlands',
+				'DE' => 'Germany',
+				'US' => 'United States',
+				'FR' => 'France',
+				'MZ' => 'Mozambique',
+			],
+			$rest_of_world,
+			null,
+			$checked_countries
+		);
+
+		$shipping_zone->get_unsupported_methods( [ 'NL', 'DE', 'US', 'FR', 'MZ' ] );
+
+		$this->assertSame(
+			[
+				1 => [ 'NL' ],
+				2 => [ 'DE' ],
+				3 => [ 'US' ],
+				4 => [ 'DE', 'US', 'FR' ],
+				0 => [ 'MZ' ],
+			],
+			$checked_countries
+		);
+	}
+
 	public function test_real_rest_of_world_zone_rates_are_used_for_uncovered_country() {
 		update_option( 'woocommerce_ship_to_countries', 'specific' );
 		update_option( 'woocommerce_specific_ship_to_countries', [ 'AU' ] );
@@ -635,15 +794,17 @@ class ShippingZoneTest extends UnitTest {
 	 * Creates a ShippingZone instance backed by fake WooCommerce shipping zones.
 	 *
 	 * @param array                       $zones                     Zones keyed by zone ID, each with `locations` (a list of
-	 *                                                               `[ type, code ]` pairs) and `rates` (ShippingRate[]). Zone ID 0 is the
+	 *                                                               `[ type, code ]` pairs), `rates` (ShippingRate[]) and
+	 *                                                               `unsupported_methods` (object[]). Zone ID 0 is the
 	 *                                                               "Rest of the World" zone.
 	 * @param array                       $shipping_countries        Country names keyed by country code, as WooCommerce returns them.
 	 * @param int                         $rest_of_world_parse_count Counts how many times the "Rest of the World" zone methods are parsed.
 	 * @param LocationRatesProcessor|null $rates_processor Rates processor to use instead of the pass-through mock.
+	 * @param array                       $checked_countries Collects the countries that each zone is checked for, keyed by zone ID.
 	 *
 	 * @return ShippingZone
 	 */
-	private function create_shipping_zone( array $zones, array $shipping_countries, int &$rest_of_world_parse_count = 0, ?LocationRatesProcessor $rates_processor = null ): ShippingZone {
+	private function create_shipping_zone( array $zones, array $shipping_countries, int &$rest_of_world_parse_count = 0, ?LocationRatesProcessor $rates_processor = null, array &$checked_countries = [] ): ShippingZone {
 		$zone_mocks = [];
 		foreach ( $zones as $zone_id => $zone ) {
 			$zone_mock = $this->createMock( WC_Shipping_Zone::class );
@@ -703,11 +864,36 @@ class ShippingZoneTest extends UnitTest {
 				if ( 0 === $zone_id ) {
 					++$rest_of_world_parse_count;
 				}
+				if ( isset( $zones[ $zone_id ]['error'] ) ) {
+					throw $zones[ $zone_id ]['error'];
+				}
 				return $zones[ $zone_id ]['rates'] ?? [];
+			}
+		);
+		$methods_parser->method( 'get_unsupported_methods' )->willReturnCallback(
+			function ( WC_Shipping_Zone $zone, array $country_codes ) use ( $zones, &$checked_countries ) {
+				$checked_countries[ $zone->get_id() ] = array_values( $country_codes );
+
+				return $zones[ $zone->get_id() ]['unsupported_methods'] ?? [];
 			}
 		);
 
 		return new ShippingZone( $wc, $locations_parser, $methods_parser, $rates_processor ?? $this->rates_processor );
+	}
+
+	/**
+	 * Returns the amounts of the shipping rates for a country.
+	 *
+	 * @param ShippingZone $shipping_zone
+	 * @param string       $country_code
+	 *
+	 * @return float[]
+	 */
+	private function get_rate_amounts( ShippingZone $shipping_zone, string $country_code ): array {
+		return array_map(
+			fn( $location_rate ) => $location_rate->get_shipping_rate()->get_rate(),
+			$shipping_zone->get_shipping_rates_for_country( $country_code )
+		);
 	}
 
 	/**

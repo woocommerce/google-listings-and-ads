@@ -154,7 +154,8 @@ class WCShippingSettingsAdapter extends AbstractShippingSettingsAdapter {
 				return null;
 			}
 
-			$applicable_classes    = ! empty( $class ) ? [ $class ] : [];
+			// PHP turns numeric array keys into integers, while the Merchant API needs the labels as strings.
+			$applicable_classes    = '' !== (string) $class ? [ (string) $class ] : [];
 			$rate_groups[ $class ] = $this->create_rate_group( $converted_rates, $shipping_area, $applicable_classes, $currency );
 		}
 

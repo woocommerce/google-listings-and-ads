@@ -32,6 +32,15 @@ class ShippingRate implements JsonSerializable {
 	protected $applicable_classes = [];
 
 	/**
+	 * Codes of the countries the rate is limited to. The rate applies to every country of its shipping zone when empty.
+	 *
+	 * @var string[]
+	 *
+	 * @since x.x.x
+	 */
+	protected $applicable_countries = [];
+
+	/**
 	 * ShippingRate constructor.
 	 *
 	 * @param float $rate The shipping cost in store currency.
@@ -109,6 +118,48 @@ class ShippingRate implements JsonSerializable {
 		$this->applicable_classes = $applicable_classes;
 
 		return $this;
+	}
+
+	/**
+	 * Returns the codes of the countries the rate is limited to, or an empty array when it applies to every country
+	 * of its shipping zone.
+	 *
+	 * @return string[]
+	 *
+	 * @since x.x.x
+	 */
+	public function get_applicable_countries(): array {
+		return $this->applicable_countries;
+	}
+
+	/**
+	 * Limits the rate to some of the countries of its shipping zone.
+	 *
+	 * This can't add countries that the shipping zone doesn't cover.
+	 *
+	 * @param string[] $applicable_countries ISO 3166-1 alpha-2 country codes. An empty array removes the limit.
+	 *
+	 * @return ShippingRate
+	 *
+	 * @since x.x.x
+	 */
+	public function set_applicable_countries( array $applicable_countries ): ShippingRate {
+		$this->applicable_countries = array_map( 'strtoupper', array_map( 'strval', array_values( $applicable_countries ) ) );
+
+		return $this;
+	}
+
+	/**
+	 * Returns whether the rate applies to the given country, as far as its country limit is concerned.
+	 *
+	 * @param string $country_code
+	 *
+	 * @return bool
+	 *
+	 * @since x.x.x
+	 */
+	public function applies_to_country( string $country_code ): bool {
+		return empty( $this->applicable_countries ) || in_array( strtoupper( $country_code ), $this->applicable_countries, true );
 	}
 
 	/**

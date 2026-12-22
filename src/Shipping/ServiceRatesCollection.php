@@ -87,8 +87,8 @@ class ServiceRatesCollection extends CountryRatesCollection {
 			}
 		}
 
-		// Sort the groups so that the rate with no shipping class is placed at the end.
-		krsort( $this->class_groups );
+		// Sort the groups so that the rate with no shipping class is placed at the end, also after numeric classes.
+		krsort( $this->class_groups, SORT_STRING );
 	}
 
 	/**

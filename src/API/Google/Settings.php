@@ -344,6 +344,8 @@ class Settings implements ContainerAwareInterface {
 		$countries      = $market_service->get_shipping_sync_countries();
 		/** @var ShippingZone $shipping_zone */
 		$shipping_zone = $this->container->get( ShippingZone::class );
+		// The rates can have changed since an earlier job in the same process read them.
+		$shipping_zone->reset();
 
 		$rates = [];
 		foreach ( $countries as $country ) {
