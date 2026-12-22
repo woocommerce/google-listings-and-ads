@@ -107,6 +107,25 @@ class SyncerHooks implements Service, Registerable {
 		add_action( 'woocommerce_update_options_shipping_free_shipping', $update_settings, 90 );
 		add_action( 'woocommerce_update_options_shipping_flat_rate', $update_settings, 90 );
 
+		/**
+		 * Shipping extensions can fire this action when the rates of their shipping methods change, to sync the
+		 * shipping settings again. Only the changes to the options of the flat rate and free shipping methods are
+		 * detected automatically.
+		 *
+		 * @see docs/shipping-extensions.md
+		 *
+		 * @since x.x.x
+		 */
+		add_action(
+			'woocommerce_gla_shipping_rates_changed',
+			function () {
+				// A background process can report a change after it ran the sync of an earlier one. Let the job decide
+				// whether a sync is already waiting, instead of scheduling only once per process.
+				$this->job_repository->get( UpdateShippingSettings::class )->schedule();
+			},
+			90
+		);
+
 		// The shipping options can also be updated using other methods (e.g. by calling WC_Shipping_Method::process_admin_options).
 		// Those methods may not fire any hooks, so we need to watch the base WordPress hooks for when those options are updated.
 		$on_option_change = function ( $option ) {

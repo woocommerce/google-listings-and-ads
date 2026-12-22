@@ -195,6 +195,7 @@ Going forward, Google will always add the prefix "legacy-" for the branch suppor
 -   [Usage Tracking](./src/Tracking/README.md)
 -   [Hooks defined or used in GLA](./src/Hooks/README.md)
 -   [gtag consent mode & cookie banners](./docs/gtag-consent-mode.md)
+-   [Sync the rates of a shipping extension](./docs/shipping-extensions.md)
 -   [Mocking the API responses of this plugin via filters](./tests/mocks/mocking.md)
 -   [Mocking the API responses of Connect Server via a local proxy](./tests/proxy/README.md)
 

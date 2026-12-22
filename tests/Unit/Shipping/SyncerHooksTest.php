@@ -209,6 +209,33 @@ class SyncerHooksTest extends UnitTest {
 		wp_update_term( $this->sample_class_id, 'product_shipping_class', [ 'name' => 'heavyweight' ] );
 	}
 
+	public function test_every_shipping_rates_changed_action_reaches_the_update_job() {
+		$this->mock_sync_ready_flags_and_register_hooks( true, true );
+
+		// The job itself doesn't schedule a sync while one is waiting.
+		$this->update_shipping_job->expects( $this->exactly( 2 ) )
+			->method( 'schedule' );
+
+		do_action( 'woocommerce_gla_shipping_rates_changed' );
+		do_action( 'woocommerce_gla_shipping_rates_changed' );
+	}
+
+	/**
+	 * @testWith [false, true]
+	 *           [true, false]
+	 *
+	 * @param bool $mc_connected
+	 * @param bool $automatic_rates
+	 */
+	public function test_shipping_rates_changed_action_does_not_schedule_update_if_sync_not_ready( bool $mc_connected, bool $automatic_rates ) {
+		$this->mock_sync_ready_flags_and_register_hooks( $mc_connected, $automatic_rates );
+
+		$this->update_shipping_job->expects( $this->never() )
+			->method( 'schedule' );
+
+		do_action( 'woocommerce_gla_shipping_rates_changed' );
+	}
+
 	public function test_does_not_schedule_update_if_mc_account_not_connected() {
 		$this->mock_sync_ready_flags_and_register_hooks( false, true );
 

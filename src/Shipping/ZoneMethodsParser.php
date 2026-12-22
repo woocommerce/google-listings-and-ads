@@ -31,6 +31,18 @@ class ZoneMethodsParser implements Service {
 	private $wc;
 
 	/**
+	 * The shipping zone being parsed, passed to the filter for unsupported shipping methods.
+	 *
+	 * This is a property because an extra parameter on `shipping_method_to_rates` would break the classes that
+	 * override that method.
+	 *
+	 * @var WC_Shipping_Zone|null
+	 *
+	 * @since x.x.x
+	 */
+	private $current_zone = null;
+
+	/**
 	 * ZoneMethodsParser constructor.
 	 *
 	 * @param WC $wc
@@ -49,10 +61,67 @@ class ZoneMethodsParser implements Service {
 	public function parse( WC_Shipping_Zone $zone ): array {
 		$parsed_rates = [];
 		foreach ( $zone->get_shipping_methods( true ) as $method ) {
-			$parsed_rates = array_merge( $parsed_rates, $this->shipping_method_to_rates( $method ) );
+			$parsed_rates = array_merge( $parsed_rates, $this->get_method_rates( $method, $zone ) );
 		}
 
 		return $parsed_rates;
+	}
+
+	/**
+	 * Returns the enabled third-party shipping methods of a zone that have no shipping rate to sync for any of the
+	 * given countries.
+	 *
+	 * These are the methods that no extension handles through the `woocommerce_gla_handle_shipping_method_to_rates`
+	 * filter, or for which that filter returned no valid rate for these countries. The flat rate, free shipping and
+	 * pickup methods are never included.
+	 *
+	 * @param WC_Shipping_Zone $zone
+	 * @param string[]         $country_codes
+	 *
+	 * @return object[] Array of shipping methods.
+	 *
+	 * @since x.x.x
+	 */
+	public function get_unsupported_methods( WC_Shipping_Zone $zone, array $country_codes ): array {
+		$unsupported_methods = [];
+		foreach ( $zone->get_shipping_methods( true ) as $method ) {
+			$is_pickup = is_callable( [ $method, 'supports' ] ) && $method->supports( 'local-pickup' );
+			if ( $is_pickup || in_array( $method->id, [ self::METHOD_FLAT_RATE, self::METHOD_FREE, 'local_pickup' ], true ) ) {
+				continue;
+			}
+
+			foreach ( $this->get_method_rates( $method, $zone ) as $shipping_rate ) {
+				if ( ! empty( array_filter( $country_codes, [ $shipping_rate, 'applies_to_country' ] ) ) ) {
+					continue 2;
+				}
+			}
+
+			$unsupported_methods[] = $method;
+		}
+
+		return $unsupported_methods;
+	}
+
+	/**
+	 * Returns the shipping rates of a method, and passes its zone to the filter for unsupported shipping methods.
+	 *
+	 * @param object|WC_Shipping_Method $method
+	 * @param WC_Shipping_Zone          $zone
+	 *
+	 * @return ShippingRate[]
+	 *
+	 * @since x.x.x
+	 */
+	private function get_method_rates( object $method, WC_Shipping_Zone $zone ): array {
+		// A callback of the filter can parse another zone or throw an error, so always restore the previous zone.
+		$previous_zone      = $this->current_zone;
+		$this->current_zone = $zone;
+
+		try {
+			return $this->shipping_method_to_rates( $method );
+		} finally {
+			$this->current_zone = $previous_zone;
+		}
 	}
 
 	/**
@@ -102,17 +171,69 @@ class ZoneMethodsParser implements Service {
 				/**
 				 * Filter the shipping rates for a shipping method that is not supported.
 				 *
-				 * @param ShippingRate[] $shipping_rates The shipping rates.
-				 * @param object|WC_Shipping_Method $method The shipping method.
+				 * Shipping extensions can use this to sync the rates of their own shipping methods. Limit a rate to
+				 * some countries of the zone with `ShippingRate::set_applicable_countries()`, and to the products with
+				 * a shipping label with `ShippingRate::set_applicable_classes()`. Values that are not a `ShippingRate`,
+				 * and negative rates, are ignored and logged.
+				 *
+				 * Fire the `woocommerce_gla_shipping_rates_changed` action when the rates change, to sync them again.
+				 *
+				 * @see docs/shipping-extensions.md
+				 *
+				 * @since x.x.x Added the `$zone` parameter.
+				 *
+				 * @param ShippingRate[]            $shipping_rates The shipping rates.
+				 * @param object|WC_Shipping_Method $method         The shipping method.
+				 * @param WC_Shipping_Zone|null     $zone           The shipping zone of the method.
 				 */
-				return apply_filters(
+				$filtered_rates = apply_filters(
 					'woocommerce_gla_handle_shipping_method_to_rates',
 					$shipping_rates,
-					$method
+					$method,
+					$this->current_zone
 				);
+
+				return $this->get_valid_rates( $filtered_rates, $method );
 		}
 
 		return $shipping_rates;
+	}
+
+	/**
+	 * Returns the usable shipping rates from the value that the filter for unsupported shipping methods returned.
+	 *
+	 * An unusable rate is left out and logged. It would otherwise stop the sync of all shipping settings.
+	 *
+	 * @param mixed                     $rates
+	 * @param object|WC_Shipping_Method $method
+	 *
+	 * @return ShippingRate[]
+	 *
+	 * @since x.x.x
+	 */
+	private function get_valid_rates( $rates, object $method ): array {
+		$candidates  = is_array( $rates ) ? $rates : [ $rates ];
+		$valid_rates = array_filter(
+			$candidates,
+			function ( $rate ) {
+				return $rate instanceof ShippingRate && is_finite( $rate->get_rate() ) && $rate->get_rate() >= 0;
+			}
+		);
+
+		$ignored_count = count( $candidates ) - count( $valid_rates );
+		if ( $ignored_count > 0 ) {
+			do_action(
+				'woocommerce_gla_error',
+				sprintf(
+					'Ignored %1$d invalid shipping rate(s) for the shipping method "%2$s". The woocommerce_gla_handle_shipping_method_to_rates filter must return an array of ShippingRate objects with a rate of zero or more.',
+					$ignored_count,
+					$method->id
+				),
+				__METHOD__
+			);
+		}
+
+		return array_values( $valid_rates );
 	}
 
 	/**

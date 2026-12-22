@@ -52,4 +52,19 @@ class ServiceRatesCollectionTest extends UnitTest {
 			}
 		}
 	}
+
+	public function test_rates_without_shipping_class_are_last_after_numeric_shipping_classes() {
+		$location       = new ShippingLocation( 1, 'US' );
+		$location_rates = [ new LocationRate( $location, new ShippingRate( 5 ) ) ];
+		foreach ( [ '003', '0', 'heavy', '3', '-1' ] as $class ) {
+			$location_rates[] = new LocationRate( $location, ( new ShippingRate( 10 ) )->set_applicable_classes( [ $class ] ) );
+		}
+
+		$service_collection = new ServiceRatesCollection( 'US', ShippingLocation::COUNTRY_AREA, null, $location_rates );
+		$classes            = array_map( 'strval', array_keys( $service_collection->get_rates_grouped_by_shipping_class() ) );
+
+		$this->assertSame( '', end( $classes ) );
+		sort( $classes, SORT_STRING );
+		$this->assertSame( [ '', '-1', '0', '003', '3', 'heavy' ], $classes );
+	}
 }

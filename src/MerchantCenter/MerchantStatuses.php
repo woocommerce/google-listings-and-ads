@@ -136,6 +136,7 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 		'missing_contact_information',
 		'shipping_settings_sync_failed',
 		'incompatible_google_product_feed',
+		'unsupported_shipping_methods',
 	];
 
 	/**

@@ -48,6 +48,40 @@ class WCShippingSettingsAdapterTest extends UnitTest {
 		$this->assertArrayHasKey( '123456', $settings->get_regions() );
 	}
 
+	/**
+	 * @testWith ["0"]
+	 *           ["3"]
+	 *           ["003"]
+	 *
+	 * @param string $label
+	 */
+	public function test_sends_numeric_shipping_labels_unchanged( string $label ) {
+		$location     = new ShippingLocation( 1, 'US' );
+		$labeled_rate = new ShippingRate( 10 );
+		$labeled_rate->set_applicable_classes( [ $label ] );
+
+		$settings = new WCShippingSettingsAdapter(
+			[
+				'currency'          => 'USD',
+				'rates_collections' => [
+					new CountryRatesCollection( 'US', [ new LocationRate( $location, new ShippingRate( 5 ) ), new LocationRate( $location, $labeled_rate ) ] ),
+				],
+				'delivery_times'    => [
+					'US' => [
+						'time'     => 2,
+						'max_time' => 3,
+					],
+				],
+			]
+		);
+
+		$rate_groups = $settings->get_services()[0]['rateGroups'];
+
+		$this->assertCount( 2, $rate_groups );
+		$this->assertSame( [ $label ], $rate_groups[0]['applicableShippingLabels'] );
+		$this->assertArrayNotHasKey( 'applicableShippingLabels', $rate_groups[1] );
+	}
+
 	public function test_skips_country_without_delivery_time_and_reports_error() {
 		$reported = [];
 		add_action(
