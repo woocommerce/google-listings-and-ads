@@ -1235,6 +1235,19 @@ class GoogleHelper implements Service {
 	}
 
 	/**
+	 * Get the currency Google Merchant Center supports for promotions in a country.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $country Country code.
+	 *
+	 * @return string|null The currency code, or null if promotions are not supported in the country.
+	 */
+	public function get_mc_promotion_currency_for_country( string $country ): ?string {
+		return $this->get_mc_promotion_supported_countries_currencies()[ $country ] ?? null;
+	}
+
+	/**
 	 * Get an array of Google Merchant Center supported languages (ISO 639-1).
 	 *
 	 * WooCommerce Languages -> https://translate.wordpress.org/projects/wp-plugins/woocommerce/

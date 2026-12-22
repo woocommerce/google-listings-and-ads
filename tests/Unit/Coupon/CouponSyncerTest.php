@@ -259,6 +259,258 @@ class CouponSyncerTest extends ContainerAwareUnitTest {
 		);
 	}
 
+	public function test_update_syncs_to_every_supported_target_country() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$this->use_target_countries( [ 'US', 'GB', 'XX', 'DE' ], [ 'XX' ] );
+		$seen = $this->record_inserted_promotions();
+
+		$this->coupon_syncer->update( $coupon );
+
+		// The main target country first, then the other supported ones. XX has no promotions.
+		$this->assertSame( [ 'US', 'GB', 'DE' ], array_column( $seen->promotions, 'targetCountry' ) );
+		$this->assertSame( [ 'en|US', 'en|GB', 'en|DE' ], $seen->data_sources );
+		$this->assertEquals( 3, did_action( 'woocommerce_gla_updated_coupon' ) );
+
+		// Every country keeps its own entry, although the promotion ID is the same in all of them.
+		$google_id = sprintf( 'gla_%d', $coupon->get_id() );
+		$reloaded  = new WC_Coupon( $coupon->get_id() );
+		$this->assertSame(
+			[
+				'US' => $google_id,
+				'GB' => $google_id,
+				'DE' => $google_id,
+			],
+			$this->coupon_meta->get_google_ids( $reloaded )
+		);
+		$this->assertEquals( SyncStatus::SYNCED, $this->coupon_meta->get_sync_status( $reloaded ) );
+	}
+
+	public function test_update_does_not_sync_the_main_target_country_twice() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$this->use_target_countries( [ 'GB', 'US', 'US', 'GB' ] );
+		$seen = $this->record_inserted_promotions();
+
+		$this->coupon_syncer->update( $coupon );
+
+		$this->assertSame( [ 'US', 'GB' ], array_column( $seen->promotions, 'targetCountry' ) );
+	}
+
+	public function test_update_keeps_syncing_other_countries_when_one_fails() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$this->use_target_countries( [ 'US', 'GB', 'DE' ] );
+		$seen = $this->record_inserted_promotions( [ 'GB' ] );
+
+		$this->coupon_syncer->update( $coupon );
+
+		$this->assertSame( [ 'US', 'GB', 'DE' ], array_column( $seen->promotions, 'targetCountry' ) );
+		$this->assertEquals( 2, did_action( 'woocommerce_gla_updated_coupon' ) );
+		$this->assertEquals( 1, did_action( 'woocommerce_gla_retry_update_coupons' ) );
+
+		$reloaded = new WC_Coupon( $coupon->get_id() );
+		$this->assertSame( [ 'US', 'DE' ], array_keys( $this->coupon_meta->get_google_ids( $reloaded ) ) );
+		$this->assertEquals(
+			[ CouponSyncer::INTERNAL_ERROR_CODE => 'GB: ' . self::INTERNAL_ERROR_MSG ],
+			$this->coupon_meta->get_errors( $reloaded )
+		);
+		$this->assertEquals( SyncStatus::HAS_ERRORS, $this->coupon_meta->get_sync_status( $reloaded ) );
+	}
+
+	public function test_update_lists_the_errors_of_every_failed_country() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$this->use_target_countries( [ 'US', 'GB', 'DE', 'FR' ] );
+		$this->record_inserted_promotions( [ 'GB', 'DE' ] );
+
+		$this->coupon_syncer->update( $coupon );
+
+		$reloaded = new WC_Coupon( $coupon->get_id() );
+		$this->assertEquals(
+			[ CouponSyncer::INTERNAL_ERROR_CODE => sprintf( 'GB: %1$s; DE: %1$s', self::INTERNAL_ERROR_MSG ) ],
+			$this->coupon_meta->get_errors( $reloaded )
+		);
+		$this->assertEquals( SyncStatus::HAS_ERRORS, $this->coupon_meta->get_sync_status( $reloaded ) );
+
+		// The countries that synced keep their promotion ID, also the one after the failures.
+		$google_id = sprintf( 'gla_%d', $coupon->get_id() );
+		$this->assertSame(
+			[
+				'US' => $google_id,
+				'FR' => $google_id,
+			],
+			$this->coupon_meta->get_google_ids( $reloaded )
+		);
+		$this->assertEquals( 2, did_action( 'woocommerce_gla_updated_coupon' ) );
+	}
+
+	public function test_update_clears_the_stored_errors_once_every_country_syncs_again() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$this->use_target_countries( [ 'US', 'GB', 'DE' ] );
+		$this->record_inserted_promotions( [ 'GB', 'DE' ] );
+		$this->coupon_syncer->update( $coupon );
+		$this->assertNotEmpty( $this->coupon_meta->get_errors( new WC_Coupon( $coupon->get_id() ) ) );
+
+		// Saving the coupon marks it as pending before the update job syncs it again.
+		$coupon = new WC_Coupon( $coupon->get_id() );
+		$this->coupon_helper->mark_as_pending( $coupon );
+		$this->promotions_service = $this->createMock( MapiPromotionsService::class );
+		$this->data_sources       = $this->createMock( MapiDataSourcesService::class );
+		$this->use_target_countries( [ 'US', 'GB', 'DE' ] );
+		$this->record_inserted_promotions();
+		$this->coupon_syncer->update( $coupon );
+
+		$reloaded = new WC_Coupon( $coupon->get_id() );
+		$this->assertEmpty( $this->coupon_meta->get_errors( $reloaded ) );
+		$this->assertEquals( SyncStatus::SYNCED, $this->coupon_meta->get_sync_status( $reloaded ) );
+		$this->assertSame( [ 'US', 'GB', 'DE' ], array_keys( $this->coupon_meta->get_google_ids( $reloaded ) ) );
+	}
+
+	public function test_update_expires_other_currency_countries_when_a_percent_coupon_becomes_a_fixed_amount() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$this->use_target_countries( [ 'US', 'GB', 'DE' ] );
+		$this->record_inserted_promotions();
+		$this->coupon_syncer->update( $coupon );
+		$this->assertSame(
+			[ 'US', 'GB', 'DE' ],
+			array_keys( $this->coupon_meta->get_google_ids( new WC_Coupon( $coupon->get_id() ) ) )
+		);
+
+		$coupon = new WC_Coupon( $coupon->get_id() );
+		$coupon->set_discount_type( 'fixed_cart' );
+		$coupon->save();
+		$seen = $this->resync_with_no_other_country_using_the_store_currency();
+		$this->coupon_syncer->update( $coupon );
+
+		$this->assert_expired_in_gb_and_de_and_synced_to_us_only( $coupon, $seen );
+	}
+
+	public function test_update_expires_other_currency_countries_when_a_minimum_amount_is_added() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$this->use_target_countries( [ 'US', 'GB', 'DE' ] );
+		$this->record_inserted_promotions();
+		$this->coupon_syncer->update( $coupon );
+
+		$coupon = new WC_Coupon( $coupon->get_id() );
+		$coupon->set_minimum_amount( 50 );
+		$coupon->save();
+		$seen = $this->resync_with_no_other_country_using_the_store_currency();
+		$this->coupon_syncer->update( $coupon );
+
+		$this->assert_expired_in_gb_and_de_and_synced_to_us_only( $coupon, $seen );
+	}
+
+	public function test_update_syncs_a_money_off_coupon_only_where_the_currency_matches() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$coupon->set_discount_type( 'fixed_cart' );
+		$coupon->save();
+		$currency = get_woocommerce_currency();
+
+		// DE does not use the currency of the coupon amount, CA does.
+		$this->use_target_countries( [ 'US', 'DE', 'CA' ], [], [ $currency => [ 'CA' ] ] );
+		$seen = $this->record_inserted_promotions();
+
+		$this->coupon_syncer->update( $coupon );
+
+		$this->assertSame( [ 'US', 'CA' ], array_column( $seen->promotions, 'targetCountry' ) );
+		$this->assertSame( $currency, $seen->promotions[0]['attributes']['moneyOffAmount']['currencyCode'] );
+	}
+
+	public function test_update_checks_the_currency_of_a_minimum_purchase_amount() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$coupon->set_minimum_amount( 50 );
+		$coupon->save();
+
+		$this->use_target_countries( [ 'US', 'DE', 'CA' ], [], [ get_woocommerce_currency() => [ 'CA' ] ] );
+		$seen = $this->record_inserted_promotions();
+
+		$this->coupon_syncer->update( $coupon );
+
+		$this->assertSame( [ 'US', 'CA' ], array_column( $seen->promotions, 'targetCountry' ) );
+	}
+
+	public function test_update_syncs_a_percent_coupon_without_amounts_regardless_of_currency() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$this->use_target_countries( [ 'US', 'DE', 'JP' ], [], [] );
+		$seen = $this->record_inserted_promotions();
+
+		$this->coupon_syncer->update( $coupon );
+
+		$this->assertSame( [ 'US', 'DE', 'JP' ], array_column( $seen->promotions, 'targetCountry' ) );
+	}
+
+	public function test_update_expires_the_promotion_in_countries_that_are_no_longer_targeted() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$coupon->update_meta_data(
+			'_wc_gla_google_ids',
+			[
+				'US' => 'google_id',
+				'GB' => 'google_id',
+			]
+		);
+		$coupon->save();
+
+		$this->use_target_countries( [ 'US', 'DE' ] );
+		$seen = $this->record_inserted_promotions();
+
+		$this->coupon_syncer->update( $coupon );
+
+		// GB is expired first, then the coupon is synced to the current countries.
+		$this->assertSame( [ 'GB', 'US', 'DE' ], array_column( $seen->promotions, 'targetCountry' ) );
+
+		$expired_period = $seen->promotions[0]['attributes']['promotionEffectiveTimePeriod'];
+		$active_period  = $seen->promotions[1]['attributes']['promotionEffectiveTimePeriod'];
+		$this->assertLessThanOrEqual( time(), strtotime( $expired_period['endTime'] ) );
+		$this->assertGreaterThan( time(), strtotime( $active_period['endTime'] ) );
+
+		$this->assertSame(
+			[ 'US', 'DE' ],
+			array_keys( $this->coupon_meta->get_google_ids( new WC_Coupon( $coupon->get_id() ) ) )
+		);
+		// Expiring a removed country is not a coupon update.
+		$this->assertEquals( 2, did_action( 'woocommerce_gla_updated_coupon' ) );
+	}
+
+	public function test_update_keeps_a_removed_country_that_failed_to_expire() {
+		$coupon = $this->create_ready_to_sync_coupon();
+		$coupon->update_meta_data(
+			'_wc_gla_google_ids',
+			[
+				'US' => 'google_id',
+				'GB' => 'google_id',
+			]
+		);
+		$coupon->save();
+
+		$this->use_target_countries( [ 'US' ] );
+		$seen = $this->record_inserted_promotions( [ 'GB' ] );
+
+		$this->coupon_syncer->update( $coupon );
+
+		$this->assertSame( [ 'GB', 'US' ], array_column( $seen->promotions, 'targetCountry' ) );
+
+		// GB stays stored so the next sync tries to expire it again, and the coupon itself is fine.
+		$reloaded = new WC_Coupon( $coupon->get_id() );
+		$this->assertSame( [ 'US', 'GB' ], array_keys( $this->coupon_meta->get_google_ids( $reloaded ) ) );
+		$this->assertEquals( SyncStatus::SYNCED, $this->coupon_meta->get_sync_status( $reloaded ) );
+		$this->assertEmpty( $this->coupon_meta->get_errors( $reloaded ) );
+	}
+
+	public function test_delete_expires_the_promotion_in_every_synced_country() {
+		$coupon = $this->create_ready_to_delete_coupon();
+		$coupon->update_meta_data(
+			'_wc_gla_google_ids',
+			[
+				'US' => 'google_id',
+				'GB' => 'google_id',
+			]
+		);
+		$coupon->save();
+		$seen = $this->record_inserted_promotions();
+
+		$this->coupon_syncer->delete( $this->generate_delete_coupon_entry( $coupon ) );
+
+		$this->assertSame( [ 'US', 'GB' ], array_column( $seen->promotions, 'targetCountry' ) );
+		$this->assert_coupon_unsynced( $coupon );
+	}
+
 	public function test_delete_succeed() {
 		$coupon = $this->create_ready_to_delete_coupon();
 		$this->mock_promotions_service( $coupon );
@@ -348,6 +600,132 @@ class CouponSyncerTest extends ContainerAwareUnitTest {
 		$this->promotions_service->expects( $this->any() )
 			->method( 'insert_promotion' )
 			->willReturnCallback( $callback );
+	}
+
+	/**
+	 * Rebuild the syncer for a second sync of US, GB and DE, where GB and DE do not use the
+	 * store currency.
+	 *
+	 * @return object The promotions inserted from now on.
+	 */
+	protected function resync_with_no_other_country_using_the_store_currency() {
+		$this->promotions_service = $this->createMock( MapiPromotionsService::class );
+		$this->data_sources       = $this->createMock( MapiDataSourcesService::class );
+		$this->use_target_countries( [ 'US', 'GB', 'DE' ], [], [] );
+
+		return $this->record_inserted_promotions();
+	}
+
+	/**
+	 * @param WC_Coupon $coupon
+	 * @param object    $seen   The promotions inserted by the second sync.
+	 */
+	protected function assert_expired_in_gb_and_de_and_synced_to_us_only( WC_Coupon $coupon, $seen ): void {
+		$this->assertSame( [ 'GB', 'DE', 'US' ], array_column( $seen->promotions, 'targetCountry' ) );
+		foreach ( [ 0, 1 ] as $index ) {
+			$this->assertLessThanOrEqual(
+				time(),
+				strtotime( $seen->promotions[ $index ]['attributes']['promotionEffectiveTimePeriod']['endTime'] )
+			);
+		}
+		$this->assertGreaterThan(
+			time(),
+			strtotime( $seen->promotions[2]['attributes']['promotionEffectiveTimePeriod']['endTime'] )
+		);
+
+		$reloaded = new WC_Coupon( $coupon->get_id() );
+		$this->assertSame( [ 'US' ], array_keys( $this->coupon_meta->get_google_ids( $reloaded ) ) );
+		$this->assertEquals( SyncStatus::SYNCED, $this->coupon_meta->get_sync_status( $reloaded ) );
+	}
+
+	/**
+	 * Rebuild the syncer with the given target countries. The main target country stays the
+	 * sample target country.
+	 *
+	 * @param string[]        $target_countries
+	 * @param string[]        $unsupported           Countries where promotions are not supported.
+	 * @param array<string[]> $currency_countries    Countries that support promotions per currency.
+	 */
+	protected function use_target_countries( array $target_countries, array $unsupported = [], array $currency_countries = [] ): void {
+		$this->validator->expects( $this->any() )
+			->method( 'validate' )
+			->willReturn( [] );
+
+		$this->target_audience = $this->createMock( TargetAudience::class );
+		$this->target_audience->expects( $this->any() )
+			->method( 'get_main_target_country' )
+			->willReturn( $this->get_sample_target_country() );
+		$this->target_audience->expects( $this->any() )
+			->method( 'get_target_countries' )
+			->willReturn( $target_countries );
+
+		$this->merchant_center = $this->createMock( MerchantCenterService::class );
+		$this->merchant_center->expects( $this->any() )
+			->method( 'is_ready_for_syncing' )
+			->willReturn( true );
+		$this->merchant_center->expects( $this->any() )
+			->method( 'should_push' )
+			->willReturn( true );
+		$this->merchant_center->expects( $this->any() )
+			->method( 'is_promotion_supported_country' )
+			->willReturnCallback(
+				function ( string $country ) use ( $unsupported ) {
+					return ! in_array( $country, $unsupported, true );
+				}
+			);
+		$this->merchant_center->expects( $this->any() )
+			->method( 'is_promotion_currency_supported_in_country' )
+			->willReturnCallback(
+				function ( string $currency, string $country ) use ( $currency_countries ) {
+					return in_array( $country, $currency_countries[ $currency ] ?? [], true );
+				}
+			);
+
+		$this->coupon_syncer = $this->get_coupon_syncer();
+	}
+
+	/**
+	 * Mock the Merchant API promotion services and record what is sent to them.
+	 *
+	 * @param string[] $failing_countries Countries where inserting fails with an internal error.
+	 *
+	 * @return object With the inserted `promotions` and the requested `data_sources`, in order.
+	 */
+	protected function record_inserted_promotions( array $failing_countries = [] ) {
+		$seen = (object) [
+			'promotions'   => [],
+			'data_sources' => [],
+		];
+
+		$this->data_sources->expects( $this->any() )
+			->method( 'ensure_promotion_data_source_for' )
+			->willReturnCallback(
+				function ( string $content_language, string $target_country ) use ( $seen ) {
+					$seen->data_sources[] = "{$content_language}|{$target_country}";
+
+					return "dataSources/{$target_country}";
+				}
+			);
+
+		$this->promotions_service->expects( $this->any() )
+			->method( 'insert_promotion' )
+			->willReturnCallback(
+				function ( string $data_source, array $promotion ) use ( $seen, $failing_countries ) {
+					$seen->promotions[] = $promotion;
+
+					if ( in_array( $promotion['targetCountry'], $failing_countries, true ) ) {
+						throw new MerchantApiException(
+							CouponSyncer::INTERNAL_ERROR_CODE,
+							[ 'error' => [ 'message' => self::INTERNAL_ERROR_MSG ] ],
+							'insert_promotion'
+						);
+					}
+
+					return [ 'promotionId' => $promotion['promotionId'] ];
+				}
+			);
+
+		return $seen;
 	}
 
 	/**

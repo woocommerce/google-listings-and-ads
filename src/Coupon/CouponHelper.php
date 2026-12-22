@@ -67,13 +67,12 @@ class CouponHelper implements Service {
 		// merge and update all google ids
 		$current_google_ids = $this->meta_handler->get_google_ids( $coupon );
 		$current_google_ids = ! empty( $current_google_ids ) ? $current_google_ids : [];
-		$google_ids         = array_unique(
-			array_merge(
-				$current_google_ids,
-				[
-					$target_country => $google_id,
-				]
-			)
+		// The same promotion ID is used in every target country, so the IDs must not be de-duplicated.
+		$google_ids = array_merge(
+			$current_google_ids,
+			[
+				$target_country => $google_id,
+			]
 		);
 		$this->meta_handler->update_google_ids( $coupon, $google_ids );
 	}

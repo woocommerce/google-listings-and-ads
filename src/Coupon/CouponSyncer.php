@@ -162,69 +162,217 @@ class CouponSyncer implements Service {
 			return;
 		}
 
-		$promotion = $adapted_coupon->get_promotion();
+		$target_countries = $this->get_promotion_target_countries( $target_country, $adapted_coupon->get_promotion() );
 
-		try {
-			do_action(
-				'woocommerce_gla_debug_message',
-				sprintf(
-					'Start to upload coupon (ID: %s) as promotion structure: %s',
+		// Stop showing the coupon in countries that are no longer targeted.
+		$this->expire_removed_countries( $coupon, $target_countries );
+
+		$invalid_promotions = [];
+		foreach ( $target_countries as $country ) {
+			$country_coupon = $country === $target_country
+				? $adapted_coupon
+				: new WCCouponAdapter(
+					[
+						'wc_coupon'     => $coupon,
+						'targetCountry' => $country,
+					]
+				);
+			$promotion      = $country_coupon->get_promotion();
+
+			try {
+				do_action(
+					'woocommerce_gla_debug_message',
+					sprintf(
+						'Start to upload coupon (ID: %s) as promotion structure: %s',
+						$coupon->get_id(),
+						wp_json_encode( $promotion )
+					),
+					__METHOD__
+				);
+				$response = $this->insert_promotion( $promotion );
+				$this->coupon_helper->mark_as_synced(
+					$coupon,
+					(string) ( $response['promotionId'] ?? '' ),
+					$country
+				);
+				do_action( 'woocommerce_gla_updated_coupon', $country_coupon );
+
+				do_action(
+					'woocommerce_gla_debug_message',
+					sprintf(
+						"Submitted promotion:\n%s",
+						wp_json_encode( $promotion )
+					),
+					__METHOD__
+				);
+			} catch ( MerchantApiException $google_exception ) {
+				// A failure in one country must not stop the coupon from syncing to the others.
+				$invalid_promotions[] = new InvalidCouponEntry(
 					$coupon->get_id(),
-					wp_json_encode( $promotion )
-				),
-				__METHOD__
-			);
-			$response = $this->insert_promotion( $promotion );
-			$this->coupon_helper->mark_as_synced(
-				$coupon,
-				(string) ( $response['promotionId'] ?? '' ),
-				$target_country
-			);
-			do_action( 'woocommerce_gla_updated_coupon', $adapted_coupon );
+					[
+						$google_exception->getCode() => $google_exception->getMessage(),
+					],
+					$country
+				);
+			} catch ( Exception $exception ) {
+				do_action( 'woocommerce_gla_exception', $exception, __METHOD__ );
 
-			do_action(
-				'woocommerce_gla_debug_message',
-				sprintf(
-					"Submitted promotion:\n%s",
-					wp_json_encode( $promotion )
-				),
-				__METHOD__
-			);
-		} catch ( MerchantApiException $google_exception ) {
-			$invalid_promotion = new InvalidCouponEntry(
-				$coupon->get_id(),
-				[
-					$google_exception->getCode() => $google_exception->getMessage(),
-				],
-				$target_country
-			);
-			$this->coupon_helper->mark_as_invalid(
-				$coupon,
-				$invalid_promotion->get_errors()
-			);
-
-			$this->handle_update_errors( [ $invalid_promotion ] );
-
-			do_action(
-				'woocommerce_gla_debug_message',
-				sprintf(
-					"Promotion failed to sync with Merchant Center:\n%s",
-					wp_json_encode( $invalid_promotion )
-				),
-				__METHOD__
-			);
-		} catch ( Exception $exception ) {
-			do_action( 'woocommerce_gla_exception', $exception, __METHOD__ );
-
-			throw new CouponSyncerException(
-				sprintf(
-					'Error updating Google promotion: %s',
-					$exception->getMessage()
-				),
-				0,
-				$exception
-			);
+				throw new CouponSyncerException(
+					sprintf(
+						'Error updating Google promotion: %s',
+						$exception->getMessage()
+					),
+					0,
+					$exception
+				);
+			}
 		}
+
+		if ( empty( $invalid_promotions ) ) {
+			return;
+		}
+
+		$this->coupon_helper->mark_as_invalid(
+			$coupon,
+			$this->merge_country_errors( $invalid_promotions, count( $target_countries ) > 1 )
+		);
+
+		$this->handle_update_errors( $invalid_promotions );
+
+		do_action(
+			'woocommerce_gla_debug_message',
+			sprintf(
+				"Promotion failed to sync with Merchant Center:\n%s",
+				wp_json_encode( $invalid_promotions )
+			),
+			__METHOD__
+		);
+	}
+
+	/**
+	 * Get the countries a coupon is synced to: the main target country, followed by every other
+	 * target country where Google supports promotions.
+	 *
+	 * A promotion with a monetary amount (money off, minimum purchase or maximum product price)
+	 * is only sent to another country when that country uses the currency of the amount, because
+	 * the amount is not converted.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $main_target_country The main target country, which is always included.
+	 * @param array  $promotion           The Promotion resource of the coupon.
+	 *
+	 * @return string[]
+	 */
+	protected function get_promotion_target_countries( string $main_target_country, array $promotion ): array {
+		$currencies = [];
+		foreach ( [ 'moneyOffAmount', 'minimumPurchaseAmount', 'limitValue' ] as $price_attribute ) {
+			$currency = $promotion['attributes'][ $price_attribute ]['currencyCode'] ?? '';
+			if ( '' !== $currency ) {
+				$currencies[ $currency ] = true;
+			}
+		}
+
+		$countries = [ $main_target_country ];
+		foreach ( $this->target_audience->get_target_countries() as $country ) {
+			$country = (string) $country;
+			if ( in_array( $country, $countries, true ) || ! $this->merchant_center->is_promotion_supported_country( $country ) ) {
+				continue;
+			}
+
+			foreach ( array_keys( $currencies ) as $currency ) {
+				if ( ! $this->merchant_center->is_promotion_currency_supported_in_country( (string) $currency, $country ) ) {
+					do_action(
+						'woocommerce_gla_debug_message',
+						sprintf(
+							'Not syncing coupon %s to target country %s because its amounts are in %s.',
+							$promotion['promotionId'] ?? '',
+							$country,
+							$currency
+						),
+						__METHOD__
+					);
+					continue 2;
+				}
+			}
+
+			$countries[] = $country;
+		}
+
+		return $countries;
+	}
+
+	/**
+	 * Expire the promotion in the countries the coupon was synced to before, but that are no
+	 * longer among its target countries.
+	 *
+	 * A country that fails to expire keeps its stored Google ID, so the next sync tries again.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param WC_Coupon $coupon
+	 * @param string[]  $target_countries The countries the coupon is synced to now.
+	 */
+	protected function expire_removed_countries( WC_Coupon $coupon, array $target_countries ): void {
+		$synced_google_ids = $this->coupon_helper->get_synced_google_ids( $coupon );
+		if ( empty( $synced_google_ids ) ) {
+			return;
+		}
+
+		foreach ( array_keys( $synced_google_ids ) as $country ) {
+			$country = (string) $country;
+			if ( in_array( $country, $target_countries, true ) ) {
+				continue;
+			}
+
+			try {
+				$expired_coupon = new WCCouponAdapter(
+					[
+						'wc_coupon'     => $coupon,
+						'targetCountry' => $country,
+					]
+				);
+				$expired_coupon->disable_promotion( $coupon );
+
+				$this->insert_promotion( $expired_coupon->get_promotion() );
+				$this->coupon_helper->remove_google_id_by_country( $coupon, $country );
+			} catch ( Exception $exception ) {
+				do_action(
+					'woocommerce_gla_debug_message',
+					sprintf(
+						'Failed to expire coupon (ID: %s) in removed target country %s: %s',
+						$coupon->get_id(),
+						$country,
+						$exception->getMessage()
+					),
+					__METHOD__
+				);
+			}
+		}
+	}
+
+	/**
+	 * Merge the errors of the countries that failed to sync into one list, keyed by error code.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param InvalidCouponEntry[] $invalid_promotions
+	 * @param bool                 $with_country Whether to say which country each error is from.
+	 *
+	 * @return string[]
+	 */
+	protected function merge_country_errors( array $invalid_promotions, bool $with_country ): array {
+		$errors = [];
+		foreach ( $invalid_promotions as $invalid_promotion ) {
+			foreach ( $invalid_promotion->get_errors() as $code => $message ) {
+				if ( $with_country ) {
+					$message = sprintf( '%s: %s', $invalid_promotion->get_target_country(), $message );
+				}
+				$errors[ $code ] = isset( $errors[ $code ] ) ? $errors[ $code ] . '; ' . $message : $message;
+			}
+		}
+
+		return $errors;
 	}
 
 	/**

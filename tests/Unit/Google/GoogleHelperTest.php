@@ -55,6 +55,12 @@ class GoogleHelperTest extends UnitTest {
 		$this->assertContains( 'US', $supported );
 	}
 
+	public function test_get_mc_promotion_currency_for_country() {
+		$this->assertSame( 'EUR', $this->google_helper->get_mc_promotion_currency_for_country( 'DE' ) );
+		$this->assertSame( 'GBP', $this->google_helper->get_mc_promotion_currency_for_country( 'GB' ) );
+		$this->assertNull( $this->google_helper->get_mc_promotion_currency_for_country( 'XX' ) );
+	}
+
 	public function test_get_mc_supported_languages() {
 		$supported = $this->google_helper->get_mc_supported_languages();
 		$this->assertNotEmpty( $supported );
