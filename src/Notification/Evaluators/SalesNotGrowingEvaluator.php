@@ -8,6 +8,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Notification\CachedNotificationE
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\CachedNotificationEvaluatorTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationPriorities;
 use Automattic\WooCommerce\GoogleListingsAndAds\Notification\NotificationSnoozeDurations;
+use Automattic\WooCommerce\GoogleListingsAndAds\Notification\SuppressibleNotificationEvaluatorInterface;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use DateTime;
 use DateTimeZone;
@@ -25,7 +26,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Notification\Evaluators
  */
-class SalesNotGrowingEvaluator implements CachedNotificationEvaluatorInterface, Service {
+class SalesNotGrowingEvaluator implements CachedNotificationEvaluatorInterface, SuppressibleNotificationEvaluatorInterface, Service {
 
 	use CachedNotificationEvaluatorTrait;
 
@@ -77,6 +78,20 @@ class SalesNotGrowingEvaluator implements CachedNotificationEvaluatorInterface, 
 	 */
 	public function get_snooze_duration(): ?int {
 		return NotificationSnoozeDurations::SALES_NOT_GROWING;
+	}
+
+	/**
+	 * IDs of the notifications that hide this one while their condition is met.
+	 *
+	 * The campaign without sales notification only shows when the merchant already runs a campaign,
+	 * while this notification asks them to launch one.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return string[]
+	 */
+	public function get_suppressed_by(): array {
+		return [ 'campaign-no-sales' ];
 	}
 
 	/**

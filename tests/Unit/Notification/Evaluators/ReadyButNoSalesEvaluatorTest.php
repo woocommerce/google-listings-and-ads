@@ -50,6 +50,10 @@ class ReadyButNoSalesEvaluatorTest extends UnitTest {
 		$this->assertEquals( NotificationSnoozeDurations::READY_BUT_NO_SALES, $this->evaluator->get_snooze_duration() );
 	}
 
+	public function test_get_suppressed_by() {
+		$this->assertEquals( [ 'campaign-no-sales' ], $this->evaluator->get_suppressed_by() );
+	}
+
 	public function test_should_show_when_store_is_ready_and_has_no_revenue_orders() {
 		$evaluator = $this->create_evaluator_with_revenue_orders( false );
 
