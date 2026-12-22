@@ -1095,14 +1095,12 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 	 * @param Product[] $products One page of Merchant API products.
 	 */
 	public function process_mapi_products( array $products ): void {
-		$this->page_disapproved_product_ids = [];
-		$this->page_approved_product_ids    = [];
-		$this->page_issue_codes             = [];
-		$product_helper                     = $this->container->get( ProductHelper::class );
-		$statuses                           = [];
-		$products_by_google_id              = [];
-		$disapproved_ids                    = [];
-		$approved_ids                       = [];
+		$this->reset_page_state();
+		$product_helper        = $this->container->get( ProductHelper::class );
+		$statuses              = [];
+		$products_by_google_id = [];
+		$disapproved_ids       = [];
+		$approved_ids          = [];
 
 		foreach ( $products as $product ) {
 			$product_status = $product->get_product_status();
@@ -1157,6 +1155,23 @@ class MerchantStatuses implements Service, ContainerAwareInterface, OptionsAware
 		$this->process_product_statuses( $statuses, $products_by_google_id );
 		$this->page_disapproved_product_ids = array_keys( $disapproved_ids );
 		$this->page_approved_product_ids    = array_keys( $approved_ids );
+	}
+
+	/**
+	 * Forget the products of the previously processed status page.
+	 *
+	 * This service is shared, and the queue runner can process several status
+	 * pages in one request. If a page fails before it processes any product,
+	 * handle_failed_mc_statuses_fetching() would otherwise delete the issue rows
+	 * of the previous page. Call this at the start of every page.
+	 *
+	 * @since x.x.x
+	 */
+	public function reset_page_state(): void {
+		$this->product_data_lookup          = [];
+		$this->page_disapproved_product_ids = [];
+		$this->page_approved_product_ids    = [];
+		$this->page_issue_codes             = [];
 	}
 
 	/**
