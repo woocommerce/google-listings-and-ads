@@ -310,6 +310,23 @@ class MerchantCenterService implements ContainerAwareInterface, OptionsAwareInte
 	}
 
 	/**
+	 * Return if the given currency is the one Google supports for promotions in the given country.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $currency Currency code, for example 'EUR'.
+	 * @param string $country  Country code, for example 'DE'.
+	 *
+	 * @return bool
+	 */
+	public function is_promotion_currency_supported_in_country( string $currency, string $country ): bool {
+		/** @var GoogleHelper $google_helper */
+		$google_helper = $this->container->get( GoogleHelper::class );
+
+		return $currency === $google_helper->get_mc_promotion_currency_for_country( $country );
+	}
+
+	/**
 	 * Return the setup status to determine what step to continue at.
 	 *
 	 * @return array

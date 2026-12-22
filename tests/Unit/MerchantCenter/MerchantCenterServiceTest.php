@@ -670,6 +670,20 @@ class MerchantCenterServiceTest extends UnitTest {
 		$this->assertFalse( $this->mc_service->is_promotion_supported_country( 'XX' ) );
 	}
 
+	public function test_is_promotion_currency_supported_in_country() {
+		$this->google_helper->method( 'get_mc_promotion_currency_for_country' )
+			->willReturnMap(
+				[
+					[ 'DE', 'EUR' ],
+					[ 'XX', null ],
+				]
+			);
+
+		$this->assertTrue( $this->mc_service->is_promotion_currency_supported_in_country( 'EUR', 'DE' ) );
+		$this->assertFalse( $this->mc_service->is_promotion_currency_supported_in_country( 'USD', 'DE' ) );
+		$this->assertFalse( $this->mc_service->is_promotion_currency_supported_in_country( 'EUR', 'XX' ) );
+	}
+
 	public function test_get_setup_status_complete() {
 		$this->options->method( 'get' )
 			->with( OptionsInterface::MC_SETUP_COMPLETED_AT, false )
