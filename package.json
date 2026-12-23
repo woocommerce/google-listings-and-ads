@@ -113,7 +113,7 @@
 		"micromark-extension-math": {
 			"katex": "^0.18.2"
 		},
-		"postcss-selector-parser": "^7.1.6",
+		"postcss-selector-parser": "^7.2.1",
 		"@wordpress/i18n": "$@wordpress/i18n",
 		"js-yaml@3": {
 			"argparse": "^2.0.1"
