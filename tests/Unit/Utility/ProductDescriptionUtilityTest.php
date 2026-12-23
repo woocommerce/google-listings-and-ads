@@ -581,6 +581,10 @@ class ProductDescriptionUtilityTest extends UnitTest {
 				"[vc_row][vc_column][vc_column_text]<p>Text</p>[/vc_column_text][/vc_column][/vc_row]\n<p>&nbsp;</p>",
 				"<p>Text</p>\n<p>&nbsp;</p>",
 			],
+			'tag without attributes next to the text'   => [
+				'[vc_row][vc_column][vc_column_text]<p>Text [gla_x_spacer]</p>[/vc_column_text][/vc_column][/vc_row]',
+				'<p>Text [gla_x_spacer]</p>',
+			],
 		];
 	}
 
@@ -677,6 +681,28 @@ class ProductDescriptionUtilityTest extends UnitTest {
 			'shortcode around white space' => [ "<p></p>[gla_test_registered] \n [/gla_test_registered]", '<p></p>' ],
 			'nested shortcodes, no text'   => [ '[gla_test_wrapper][gla_test_registered]<img src="a.jpg" />[/gla_test_registered][/gla_test_wrapper]', '' ],
 			'page builder layout, no text' => [ '[vc_row][vc_column][vc_single_image image="12"][/vc_column][/vc_row]', '' ],
+		];
+	}
+
+	/**
+	 * @dataProvider provide_page_builder_shortcodes_with_only_a_tag_inside
+	 *
+	 * @param string $content Content of page builder shortcodes with no text between their tags, only a tag without attributes.
+	 */
+	public function test_page_builder_shortcodes_with_only_a_tag_inside_leave_no_text( string $content ) {
+		$this->register_shortcodes();
+		$this->register_page_builder_shortcodes();
+
+		$this->assertSame( '', ProductDescriptionUtility::process_shortcodes( $content, false ) );
+	}
+
+	public function provide_page_builder_shortcodes_with_only_a_tag_inside(): array {
+		return [
+			'unregistered tag in a layout'                => [ '[vc_row][vc_column][gla_x_spacer][/vc_column][/vc_row]' ],
+			'unregistered tag in one element'             => [ '[vc_row el_class="wide"][gla_x_spacer][/vc_row]' ],
+			'unregistered closing tag'                    => [ '[fusion_text][/gla_x_spacer][/fusion_text]' ],
+			'closing tag of another registered shortcode' => [ '[fusion_text][/gla_test_registered][/fusion_text]' ],
+			'word in square brackets'                     => [ '[av_textblock][NEW][/av_textblock]' ],
 		];
 	}
 

@@ -107,7 +107,8 @@ class ProductDescriptionUtility {
 	 * description, which fails validation. When stripping leaves no text, the shortcodes of the
 	 * known page builders lose only their tags instead, and the text between them is kept. Any
 	 * other registered shortcode is still stripped with its content, also inside a page builder
-	 * layout: it may hide that content from some visitors on purpose.
+	 * layout: it may hide that content from some visitors on purpose. A layout that holds no text,
+	 * only a tag without attributes such as "[spacer]", stays blank: that tag is no description.
 	 *
 	 * @since x.x.x
 	 *
@@ -129,7 +130,7 @@ class ProductDescriptionUtility {
 
 		$unwrapped = self::strip_shortcode_tags( self::strip_shortcodes_except_page_builders( $content ), true );
 
-		return self::has_text( $unwrapped ) ? $unwrapped : $stripped;
+		return self::has_text_besides_tags( $unwrapped ) ? $unwrapped : $stripped;
 	}
 
 	/**
@@ -145,6 +146,23 @@ class ProductDescriptionUtility {
 		$text = html_entity_decode( wp_strip_all_tags( $content ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 
 		return '' !== trim( $text, " \t\n\r\0\x0B\xC2\xA0" );
+	}
+
+	/**
+	 * Check whether content has any text for a shopper to read, not counting tags without attributes.
+	 *
+	 * Such a tag, like "[spacer]" or "[/note]", can be what is left of a shortcode.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $content The description content.
+	 *
+	 * @return bool False if the content only has such tags, markup, white space and non-breaking spaces.
+	 */
+	private static function has_text_besides_tags( string $content ): bool {
+		$without_tags = preg_replace( '@(?<!\[)\[/?\w[\w-]*\s*\](?!\])@', '', $content );
+
+		return self::has_text( $without_tags ?? $content );
 	}
 
 	/**
