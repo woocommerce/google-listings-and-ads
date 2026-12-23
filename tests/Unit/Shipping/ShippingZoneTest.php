@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Shipping;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
+use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\CountryZone;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ShippingLocation;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\LocationRatesProcessor;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\PostcodeRange;
@@ -629,6 +630,281 @@ class ShippingZoneTest extends UnitTest {
 
 		$this->assertEmpty( $shipping_zone->get_shipping_rates_for_country( 'MZ' ) );
 		$this->assertEquals( 0, $shipping_zone->get_shipping_rates_count() );
+	}
+
+	public function test_lists_the_zones_of_a_country_in_order_with_their_postcodes_and_rates() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'GB' ], [ 'postcode', 'BT*' ], [ 'postcode', 'IV1...IV28' ] ],
+					'rates'     => [ new ShippingRate( 15 ) ],
+				],
+				2 => [
+					'locations' => [ [ 'country', 'gb' ] ],
+					'rates'     => [ new ShippingRate( 5 ) ],
+				],
+				3 => [
+					'locations' => [ [ 'country', 'FR' ], [ 'postcode', '75*' ] ],
+					'rates'     => [ new ShippingRate( 7 ) ],
+				],
+			],
+			[ 'GB' => 'United Kingdom (UK)' ]
+		);
+
+		$zones = $shipping_zone->get_country_zones( 'GB' );
+
+		$this->assertSame(
+			[
+				[ CountryZone::SCOPE_COUNTRY, [ 'BT*', 'IV1...IV28' ], [ 15.0 ] ],
+				[ CountryZone::SCOPE_COUNTRY, [], [ 5.0 ] ],
+			],
+			$this->describe_country_zones( $zones )
+		);
+
+		$this->assertEquals( new PostcodeRange( 'IV1', 'IV28' ), $zones[0]->get_postcode_ranges()[1] );
+	}
+
+	public function test_lists_real_woocommerce_zones_and_keeps_the_rates_of_the_country() {
+		$postcode_zone = new WC_Shipping_Zone();
+		$postcode_zone->set_zone_name( 'Highlands and Northern Ireland' );
+		$postcode_zone->set_zone_order( 1 );
+		$postcode_zone->add_location( 'GB', 'country' );
+		$postcode_zone->add_location( 'bt*', 'postcode' );
+		$postcode_zone->add_location( 'IV*', 'postcode' );
+		$postcode_zone->save();
+		$instance_id = $postcode_zone->add_shipping_method( 'flat_rate' );
+		update_option( "woocommerce_flat_rate_{$instance_id}_settings", [ 'cost' => '15' ] );
+
+		$country_zone = new WC_Shipping_Zone();
+		$country_zone->set_zone_name( 'United Kingdom' );
+		$country_zone->set_zone_order( 2 );
+		$country_zone->add_location( 'GB', 'country' );
+		$country_zone->save();
+		$instance_id = $country_zone->add_shipping_method( 'flat_rate' );
+		update_option( "woocommerce_flat_rate_{$instance_id}_settings", [ 'cost' => '5' ] );
+
+		$wc            = new WC( new WC_Countries() );
+		$shipping_zone = new ShippingZone(
+			$wc,
+			woogle_get_container()->get( ZoneLocationsParser::class ),
+			new ZoneMethodsParser( $wc ),
+			new LocationRatesProcessor()
+		);
+
+		$this->assertSame(
+			[
+				[ CountryZone::SCOPE_COUNTRY, [ 'BT*', 'IV*' ], [ 15.0 ] ],
+				[ CountryZone::SCOPE_COUNTRY, [], [ 5.0 ] ],
+			],
+			$this->describe_country_zones( $shipping_zone->get_country_zones( 'GB' ) )
+		);
+		$this->assertSame( [], $shipping_zone->get_country_zones( 'FR' ) );
+
+		// What is sent for the country without regions stays one rate for the whole country.
+		$location_rates = $shipping_zone->get_shipping_rates_for_country( 'GB' );
+		$this->assertCount( 1, $location_rates );
+		$this->assertEquals( 5, $location_rates[0]->get_shipping_rate()->get_rate() );
+		$this->assertSame( ShippingLocation::COUNTRY_AREA, $location_rates[0]->get_location()->get_applicable_area() );
+	}
+
+	public function test_lists_a_zone_for_a_continent_under_each_of_its_countries() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'continent', 'AF' ], [ 'postcode', '1100...1199' ] ],
+					'rates'     => [ new ShippingRate( 9 ) ],
+				],
+			],
+			[ 'MZ' => 'Mozambique' ]
+		);
+
+		$expected = [ [ CountryZone::SCOPE_COUNTRY, [ '1100...1199' ], [ 9.0 ] ] ];
+
+		$this->assertSame( $expected, $this->describe_country_zones( $shipping_zone->get_country_zones( 'MZ' ) ) );
+		$this->assertSame( $expected, $this->describe_country_zones( $shipping_zone->get_country_zones( 'EG' ) ) );
+		$this->assertSame( [], $shipping_zone->get_country_zones( 'GB' ) );
+	}
+
+	public function test_lists_a_zone_for_a_state_with_the_state_scope_unless_it_also_names_the_country() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'state', 'CA:ON' ] ],
+					'rates'     => [ new ShippingRate( 10 ) ],
+				],
+				2 => [
+					'locations' => [ [ 'state', 'CA:BC' ], [ 'country', 'CA' ], [ 'postcode', 'V*' ] ],
+					'rates'     => [ new ShippingRate( 12 ) ],
+				],
+			],
+			[ 'CA' => 'Canada' ]
+		);
+
+		$this->assertSame(
+			[
+				[ CountryZone::SCOPE_STATE, [], [ 10.0 ] ],
+				[ CountryZone::SCOPE_COUNTRY, [ 'V*' ], [ 12.0 ] ],
+			],
+			$this->describe_country_zones( $shipping_zone->get_country_zones( 'CA' ) )
+		);
+	}
+
+	public function test_lists_a_zone_that_names_no_place_under_every_country() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'postcode', 'IV*' ] ],
+					'rates'     => [ new ShippingRate( 15 ) ],
+				],
+				2 => [
+					'locations' => [ [ 'country', 'GB' ] ],
+					'rates'     => [ new ShippingRate( 5 ) ],
+				],
+			],
+			[ 'GB' => 'United Kingdom (UK)' ]
+		);
+
+		$this->assertSame(
+			[
+				[ CountryZone::SCOPE_ANY, [ 'IV*' ], [ 15.0 ] ],
+				[ CountryZone::SCOPE_COUNTRY, [], [ 5.0 ] ],
+			],
+			$this->describe_country_zones( $shipping_zone->get_country_zones( 'GB' ) )
+		);
+		$this->assertSame(
+			[
+				[ CountryZone::SCOPE_ANY, [ 'IV*' ], [ 15.0 ] ],
+			],
+			$this->describe_country_zones( $shipping_zone->get_country_zones( 'DE' ) )
+		);
+	}
+
+	public function test_lists_a_zone_without_a_rate_that_can_be_synced() {
+		$conditional_free_rate = new ShippingRate( 0 );
+		$conditional_free_rate->set_min_order_amount( 50 );
+		$rest_of_world_parse_count = 0;
+
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'GB' ], [ 'postcode', 'IV27*' ] ],
+					'rates'     => [],
+				],
+				2 => [
+					'locations' => [ [ 'country', 'GB' ], [ 'postcode', 'IV*' ] ],
+					'rates'     => [ new ShippingRate( 4 ), new ShippingRate( 6 ) ],
+				],
+				3 => [
+					'locations' => [ [ 'country', 'GB' ] ],
+					'rates'     => [ $conditional_free_rate ],
+				],
+			],
+			[ 'GB' => 'United Kingdom (UK)' ],
+			$rest_of_world_parse_count,
+			new LocationRatesProcessor()
+		);
+
+		// The rates of a zone are reduced the way the rates of a location are: the highest flat rate stays, and
+		// free shipping from an order amount needs a flat rate beside it.
+		$this->assertSame(
+			[
+				[ CountryZone::SCOPE_COUNTRY, [ 'IV27*' ], [] ],
+				[ CountryZone::SCOPE_COUNTRY, [ 'IV*' ], [ 6.0 ] ],
+				[ CountryZone::SCOPE_COUNTRY, [], [] ],
+			],
+			$this->describe_country_zones( $shipping_zone->get_country_zones( 'GB' ) )
+		);
+	}
+
+	public function test_leaves_out_of_a_zone_what_a_hook_returned_instead_of_a_rate() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'postcode', 'IV*' ] ],
+					'rates'     => [ 'free', new ShippingRate( 15 ), null, [ 'rate' => 3 ] ],
+				],
+			],
+			[ 'GB' => 'United Kingdom (UK)' ]
+		);
+
+		$this->assertSame(
+			[
+				[ CountryZone::SCOPE_ANY, [ 'IV*' ], [ 15.0 ] ],
+			],
+			$this->describe_country_zones( $shipping_zone->get_country_zones( 'GB' ) )
+		);
+	}
+
+	/**
+	 * @param string $filter
+	 *
+	 * @dataProvider return_filters_that_change_zone_matching
+	 */
+	public function test_lists_no_zones_when_a_filter_can_change_how_woocommerce_matches_them( string $filter ) {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'GB' ], [ 'postcode', 'BT*' ] ],
+					'rates'     => [ new ShippingRate( 15 ) ],
+				],
+			],
+			[ 'GB' => 'United Kingdom (UK)' ]
+		);
+
+		$this->assertCount( 1, $shipping_zone->get_country_zones( 'GB' ) );
+
+		$callback = function ( $value ) {
+			return $value;
+		};
+		add_filter( $filter, $callback );
+
+		$this->assertNull( $shipping_zone->get_country_zones( 'GB' ) );
+
+		remove_filter( $filter, $callback );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function return_filters_that_change_zone_matching(): array {
+		return [
+			[ 'woocommerce_get_zone_criteria' ],
+			[ 'woocommerce_format_postcode' ],
+		];
+	}
+
+	public function test_lists_no_zones_when_a_subclass_parses_the_zones_its_own_way() {
+		$shipping_zone = $this->getMockBuilder( ShippingZone::class )
+			->setConstructorArgs( [ $this->wc, $this->locations_parser, $this->methods_parser, $this->rates_processor ] )
+			->onlyMethods( [ 'parse_shipping_zones' ] )
+			->getMock();
+
+		$this->assertNull( $shipping_zone->get_country_zones( 'GB' ) );
+	}
+
+	/**
+	 * @param CountryZone[]|null $zones
+	 *
+	 * @return array For each zone its scope, its postcode entries and the amounts of its rates.
+	 */
+	private function describe_country_zones( ?array $zones ): array {
+		$this->assertIsArray( $zones );
+
+		return array_map(
+			function ( CountryZone $zone ) {
+				return [
+					$zone->get_scope(),
+					array_map( 'strval', $zone->get_postcode_ranges() ),
+					array_map(
+						function ( ShippingRate $rate ) {
+							return $rate->get_rate();
+						},
+						$zone->get_shipping_rates()
+					),
+				];
+			},
+			$zones
+		);
 	}
 
 	/**

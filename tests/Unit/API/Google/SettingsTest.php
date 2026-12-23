@@ -14,9 +14,11 @@ use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\TargetAudience;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
+use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\CountryZone;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\GoogleAdapter\DBShippingSettingsAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\GoogleAdapter\WCShippingSettingsAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\LocationRate;
+use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\PostcodeRange;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ShippingLocation;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ShippingRate;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ShippingZone;
@@ -822,6 +824,117 @@ class SettingsTest extends UnitTest {
 		$this->assertSame( 'EUR', $by_country['FR']['currencyCode'] );
 	}
 
+	public function test_automatic_mode_sends_the_postcode_zones_of_a_country_as_regions(): void {
+		$this->set_up_automatic_shipping_for_us_fr_and_it();
+
+		// Italy and the United States are not asked for: their postcode zones are not sent this way.
+		$this->shipping_zone->expects( $this->once() )
+			->method( 'get_country_zones' )
+			->with( 'FR' )
+			->willReturn(
+				[
+					new CountryZone( CountryZone::SCOPE_COUNTRY, [ new PostcodeRange( '75*' ) ], [ new ShippingRate( 4 ) ] ),
+					new CountryZone( CountryZone::SCOPE_COUNTRY, [], [ new ShippingRate( 7 ) ] ),
+				]
+			);
+
+		$adapter = $this->invoke( 'generate_shipping_settings' );
+
+		$this->assertInstanceOf( WCShippingSettingsAdapter::class, $adapter );
+
+		$by_country = [];
+		foreach ( $adapter->get_services() as $service ) {
+			$by_country[ $service['deliveryCountries'][0] ] = $service;
+		}
+
+		$regions = $adapter->get_regions();
+		$this->assertCount( 1, $regions );
+		$region_id = (string) array_key_first( $regions );
+		$this->assertSame(
+			[
+				'regionCode'  => 'FR',
+				'postalCodes' => [ [ 'begin' => '75*' ] ],
+			],
+			$regions[ $region_id ]['postalCodeArea']
+		);
+
+		$table = $by_country['FR']['rateGroups'][0]['mainTable'];
+		$this->assertSame( [ $region_id, 'all other locations' ], $table['rowHeaders']['postalCodeGroupNames'] );
+		$this->assertSame( '4000000', $table['rows'][0]['cells'][0]['flatRate']['amountMicros'] );
+		$this->assertSame( '7000000', $table['rows'][1]['cells'][0]['flatRate']['amountMicros'] );
+
+		$this->assertSame( '7000000', $by_country['US']['rateGroups'][0]['singleValue']['flatRate']['amountMicros'] );
+	}
+
+	public function test_automatic_mode_sends_a_country_as_before_when_its_zones_cannot_be_listed(): void {
+		$this->set_up_automatic_shipping_for_us_fr_and_it();
+
+		$this->shipping_zone->expects( $this->once() )
+			->method( 'get_country_zones' )
+			->with( 'FR' )
+			->willReturn( null );
+
+		$adapter = $this->invoke( 'generate_shipping_settings' );
+
+		$by_country = [];
+		foreach ( $adapter->get_services() as $service ) {
+			$by_country[ $service['deliveryCountries'][0] ] = $service;
+		}
+
+		$this->assertSame( [], $adapter->get_regions() );
+		$this->assertSame( '7000000', $by_country['FR']['rateGroups'][0]['singleValue']['flatRate']['amountMicros'] );
+		$this->assertSame( '7000000', $by_country['US']['rateGroups'][0]['singleValue']['flatRate']['amountMicros'] );
+	}
+
+	public function test_flat_mode_does_not_read_the_shipping_zones(): void {
+		$primary_market = [
+			'countries'     => [ 'US', 'FR' ],
+			'currency'      => [ 'USD' ],
+			'shipping_rate' => 'flat',
+			'shipping_time' => 'flat',
+		];
+		$this->market_service->method( 'get_participating_markets' )->willReturn( [ 'primary' => $primary_market ] );
+		$this->market_service->method( 'get_shipping_sync_countries' )->willReturn( [ 'US', 'FR' ] );
+		$this->options->method( 'get' )->willReturnCallback(
+			function ( $key, $fallback = null ) {
+				switch ( $key ) {
+					case OptionsInterface::MERCHANT_CENTER:
+						return [ 'shipping_rate' => 'flat' ];
+					case OptionsInterface::MERCHANT_ID:
+						return 1234567890;
+					default:
+						return $fallback;
+				}
+			}
+		);
+		$this->wc_proxy->method( 'get_woocommerce_currency' )->willReturn( 'USD' );
+		$this->shipping_time_query->method( 'get_all_shipping_times' )->willReturn(
+			[
+				'US' => [
+					'time'     => 1,
+					'max_time' => 2,
+				],
+				'FR' => [
+					'time'     => 2,
+					'max_time' => 4,
+				],
+			]
+		);
+		$this->shipping_rate_query->method( 'get_results' )->willReturn(
+			[
+				[
+					'country' => 'FR',
+					'rate'    => 5,
+					'options' => [],
+				],
+			]
+		);
+
+		$this->shipping_zone->expects( $this->never() )->method( 'get_country_zones' );
+
+		$this->assertInstanceOf( DBShippingSettingsAdapter::class, $this->invoke( 'generate_shipping_settings' ) );
+	}
+
 	public function test_flat_mode_excludes_rate_rows_for_excluded_market_countries(): void {
 		$this->market_service->method( 'get_participating_markets' )->willReturn(
 			[
@@ -1064,6 +1177,59 @@ class SettingsTest extends UnitTest {
 				'US' => [
 					'time'     => 1,
 					'max_time' => 3,
+				],
+			]
+		);
+	}
+
+	/**
+	 * Sets up a store that takes its shipping rates from WooCommerce and syncs the United States, France and
+	 * Italy, each with one rate of 7 for the whole country.
+	 *
+	 * France has postcode rules and a shipping time in the earlier tests of this class (see
+	 * set_up_automatic_shipping_for_us() for why that matters); the United States and Italy have no postcode rules.
+	 */
+	private function set_up_automatic_shipping_for_us_fr_and_it(): void {
+		$primary_market = [
+			'countries'     => [ 'US', 'FR', 'IT' ],
+			'currency'      => [ 'USD' ],
+			'shipping_rate' => 'automatic',
+			'shipping_time' => 'flat',
+		];
+
+		$this->market_service->method( 'get_participating_markets' )->willReturn( [ 'primary' => $primary_market ] );
+		$this->market_service->method( 'get_shipping_sync_countries' )->willReturn( [ 'US', 'FR', 'IT' ] );
+
+		$this->options->method( 'get' )->willReturnCallback(
+			function ( $key, $fallback = null ) {
+				switch ( $key ) {
+					case OptionsInterface::MERCHANT_CENTER:
+						return [ 'shipping_rate' => 'automatic' ];
+					case OptionsInterface::MERCHANT_ID:
+						return 1234567890;
+					default:
+						return $fallback;
+				}
+			}
+		);
+
+		$this->wc_proxy->method( 'get_woocommerce_currency' )->willReturn( 'USD' );
+		$this->shipping_zone->method( 'get_shipping_rates_for_country' )->willReturnCallback(
+			static function ( string $country ) {
+				return [
+					new LocationRate( new ShippingLocation( 1, $country ), new ShippingRate( 7 ) ),
+				];
+			}
+		);
+		$this->shipping_time_query->method( 'get_all_shipping_times' )->willReturn(
+			[
+				'US' => [
+					'time'     => 1,
+					'max_time' => 3,
+				],
+				'FR' => [
+					'time'     => 0,
+					'max_time' => 2,
 				],
 			]
 		);

@@ -15,8 +15,10 @@ use Automattic\WooCommerce\GoogleListingsAndAds\MerchantCenter\MarketService;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Proxies\WC;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\CountryRatesCollection;
+use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\CountryZone;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\GoogleAdapter\AbstractShippingSettingsAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\GoogleAdapter\DBShippingSettingsAdapter;
+use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\GoogleAdapter\PostcodeRangeConverter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\GoogleAdapter\WCShippingSettingsAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ShippingZone;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Google\Service\ShoppingContent\AccountAddress;
@@ -190,6 +192,7 @@ class Settings implements ContainerAwareInterface {
 					'country_exchange_rates' => $country_exchange_rates,
 					'wpml'                   => $wpml,
 					'rates_collections'      => $this->get_shipping_rates_collections_from_woocommerce(),
+					'country_zones'          => $this->get_country_zones_from_woocommerce(),
 					'delivery_times'         => $times,
 					'accountId'              => $this->get_account_id(),
 				]
@@ -375,6 +378,37 @@ class Settings implements ContainerAwareInterface {
 		}
 
 		return $rates;
+	}
+
+	/**
+	 * Get the WooCommerce shipping zones of the countries whose zones with postcodes can be sent to Merchant Center
+	 * as postal code regions.
+	 *
+	 * A country is left out when its postcodes cannot be converted for Google, or when its zones cannot be listed.
+	 *
+	 * @return array<string, CountryZone[]> The zones that can match an address in a country, keyed by country code.
+	 *
+	 * @since x.x.x
+	 */
+	protected function get_country_zones_from_woocommerce(): array {
+		/** @var MarketService $market_service */
+		$market_service = $this->container->get( MarketService::class );
+		/** @var ShippingZone $shipping_zone */
+		$shipping_zone = $this->container->get( ShippingZone::class );
+
+		$country_zones = [];
+		foreach ( $market_service->get_shipping_sync_countries() as $country ) {
+			if ( ! PostcodeRangeConverter::has_rules( $country ) ) {
+				continue;
+			}
+
+			$zones = $shipping_zone->get_country_zones( $country );
+			if ( ! empty( $zones ) ) {
+				$country_zones[ $country ] = $zones;
+			}
+		}
+
+		return $country_zones;
 	}
 
 	/**

@@ -73,6 +73,18 @@ class ShippingZone implements Service {
 	protected $rest_of_world_rates = null;
 
 	/**
+	 * What each WooCommerce shipping zone names, with its postcode entries and its shipping rates, in the order
+	 * WooCommerce matches the zones to an address.
+	 *
+	 * Null means the shipping zones have not been parsed for it, in which case no zones are listed for a country.
+	 *
+	 * @var array[]|null
+	 *
+	 * @since x.x.x
+	 */
+	protected $zone_summaries = null;
+
+	/**
 	 * ShippingZone constructor.
 	 *
 	 * @param WC                     $wc
@@ -195,6 +207,63 @@ class ShippingZone implements Service {
 	}
 
 	/**
+	 * Returns the WooCommerce shipping zones that can match an address in a country, in the order WooCommerce
+	 * matches them: the zones that name the country, its continent or one of its states, and the zones that name
+	 * no country, continent or state at all.
+	 *
+	 * The rates of each zone are processed the way the rates of a location are.
+	 *
+	 * @param string $country_code
+	 *
+	 * @return CountryZone[]|null Null when the zones that WooCommerce matches cannot be worked out: the zones have
+	 *                            not been parsed for it, or a callback is hooked on the `woocommerce_get_zone_criteria`
+	 *                            or `woocommerce_format_postcode` filter, which can change the zone or the postcode
+	 *                            that WooCommerce matches.
+	 *
+	 * @since x.x.x
+	 */
+	public function get_country_zones( string $country_code ): ?array {
+		if ( has_filter( 'woocommerce_get_zone_criteria' ) || has_filter( 'woocommerce_format_postcode' ) ) {
+			return null;
+		}
+
+		$this->parse_shipping_zones();
+		if ( null === $this->zone_summaries ) {
+			return null;
+		}
+
+		// The rates processor only reads the rates, so the location is a stand-in.
+		$location = new ShippingLocation( 0, $country_code );
+
+		$country_zones = [];
+		foreach ( $this->zone_summaries as $summary ) {
+			if ( isset( $summary['countries'][ $country_code ] ) ) {
+				$scope = CountryZone::SCOPE_COUNTRY;
+			} elseif ( isset( $summary['state_countries'][ $country_code ] ) ) {
+				$scope = CountryZone::SCOPE_STATE;
+			} elseif ( ! $summary['names_area'] ) {
+				$scope = CountryZone::SCOPE_ANY;
+			} else {
+				continue;
+			}
+
+			$location_rates = [];
+			foreach ( $summary['rates'] as $shipping_rate ) {
+				$location_rates[] = new LocationRate( $location, $shipping_rate );
+			}
+
+			$shipping_rates = [];
+			foreach ( $this->rates_processor->process( $location_rates ) as $location_rate ) {
+				$shipping_rates[] = $location_rate->get_shipping_rate();
+			}
+
+			$country_zones[] = new CountryZone( $scope, $summary['postcodes'], $shipping_rates );
+		}
+
+		return $country_zones;
+	}
+
+	/**
 	 * Parses the WooCommerce shipping zones.
 	 */
 	protected function parse_shipping_zones(): void {
@@ -206,6 +275,7 @@ class ShippingZone implements Service {
 
 		$covered_countries  = [];
 		$has_catch_all_zone = false;
+		$zone_summaries     = [];
 
 		foreach ( $this->wc->get_shipping_zones() as $zone ) {
 			$zone           = $this->wc->get_shipping_zone( $zone['zone_id'] );
@@ -219,10 +289,78 @@ class ShippingZone implements Service {
 			} else {
 				$covered_countries += array_fill_keys( $zone_countries, true );
 			}
+
+			$zone_summaries[] = $this->get_zone_summary( $zone, $shipping_rates );
 		}
 
 		$this->covered_countries  = $covered_countries;
 		$this->has_catch_all_zone = $has_catch_all_zone;
+		$this->zone_summaries     = $zone_summaries;
+	}
+
+	/**
+	 * Returns what a WooCommerce shipping zone names, with its postcode entries and its shipping rates.
+	 *
+	 * Like get_zone_countries(), this reads the stored (unfiltered) zone locations and compares codes
+	 * case-insensitively, as WooCommerce does when it matches a zone to an address.
+	 *
+	 * @param WC_Shipping_Zone $zone
+	 * @param array            $shipping_rates The shipping rates parsed from the zone's methods.
+	 *
+	 * @return array {
+	 *     @type bool[]          $countries       The countries the zone names by country or continent, as keys.
+	 *     @type bool[]          $state_countries The countries of the states the zone names, as keys.
+	 *     @type bool            $names_area      Whether the zone names a country, a continent or a state.
+	 *     @type PostcodeRange[] $postcodes       The postcode entries of the zone.
+	 *     @type ShippingRate[]  $rates           The shipping rates of the zone.
+	 * }
+	 *
+	 * @since x.x.x
+	 */
+	protected function get_zone_summary( WC_Shipping_Zone $zone, array $shipping_rates ): array {
+		$summary = [
+			'countries'       => [],
+			'state_countries' => [],
+			'names_area'      => false,
+			'postcodes'       => [],
+			// A callback on the shipping method filter can return anything as a rate.
+			'rates'           => array_values(
+				array_filter(
+					$shipping_rates,
+					function ( $shipping_rate ) {
+						return $shipping_rate instanceof ShippingRate;
+					}
+				)
+			),
+		];
+
+		foreach ( (array) $zone->get_zone_locations( 'edit' ) as $location ) {
+			$type = $location->type ?? '';
+			$code = (string) ( $location->code ?? '' );
+
+			switch ( $type ) {
+				case 'country':
+					$summary['names_area']                       = true;
+					$summary['countries'][ strtoupper( $code ) ] = true;
+					break;
+				case 'continent':
+					$summary['names_area'] = true;
+					$continents            = $this->wc->get_continents();
+					$summary['countries'] += array_fill_keys( $continents[ strtoupper( $code ) ]['countries'] ?? [], true );
+					break;
+				case 'state':
+					$summary['names_area'] = true;
+					$summary['state_countries'][ strtoupper( explode( ':', $code )[0] ) ] = true;
+					break;
+				case 'postcode':
+					$summary['postcodes'][] = PostcodeRange::from_string( $code );
+					break;
+				default:
+					break;
+			}
+		}
+
+		return $summary;
 	}
 
 	/**
