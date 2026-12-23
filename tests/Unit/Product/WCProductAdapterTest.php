@@ -13,6 +13,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Product\WCProductAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\UnitTest;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\DataTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductDescriptionBlocksTrait;
+use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductDescriptionShortcodesTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Tools\HelperTrait\ProductTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Google\Service\ShoppingContent\ProductShipping;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Symfony\Component\Validator\Mapping\ClassMetadata;
@@ -33,6 +34,7 @@ class WCProductAdapterTest extends UnitTest {
 	use PluginHelper;
 	use DataTrait;
 	use ProductDescriptionBlocksTrait;
+	use ProductDescriptionShortcodesTrait;
 
 	public function test_throws_exception_if_wc_product_not_provided() {
 		$this->expectException( InvalidValue::class );
@@ -503,6 +505,25 @@ class WCProductAdapterTest extends UnitTest {
 								'along with an unregistered short code [some-test-short-code id=1] that will also remain intact.';
 
 		$this->assertEquals( $expected_description, $adapted_product->getDescription() );
+	}
+
+	public function test_description_of_registered_page_builder_shortcodes_is_not_blank() {
+		$this->register_page_builder_shortcodes();
+
+		$product         = WC_Helper_Product::create_simple_product(
+			false,
+			[
+				'description' => $this->get_page_builder_description( 'Page builder text' ),
+			]
+		);
+		$adapted_product = new WCProductAdapter(
+			[
+				'wc_product'    => $product,
+				'targetCountry' => 'US',
+			]
+		);
+
+		$this->assertNull( $this->validate_product_property( $adapted_product, 'description' ) );
 	}
 
 	public function test_short_description_is_set_if_description_empty() {
@@ -2501,6 +2522,7 @@ class WCProductAdapterTest extends UnitTest {
 
 		// remove added shortcodes
 		remove_shortcode( 'wc_gla_sample_test_shortcode' );
+		$this->remove_description_shortcodes();
 
 		$this->unregister_context_block();
 	}
