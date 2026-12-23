@@ -77,14 +77,25 @@ trait ProductDescriptionShortcodesTrait {
 		$this->assertSame( '<p>Page builder text</p>', $this->get_adapted_description( $product ) );
 	}
 
-	public function test_description_keeps_text_wrapped_in_registered_and_unregistered_shortcodes() {
+	public function test_description_strips_registered_shortcode_inside_registered_page_builder_shortcodes() {
+		$this->register_page_builder_shortcodes();
 		$this->register_description_shortcode();
 
 		$product = $this->create_product_with_description(
-			'[gla_test_container type="flex"][gla_test_registered]<p>Wrapped text</p>[/gla_test_registered][/gla_test_container]'
+			$this->get_page_builder_description( 'Page builder text[gla_test_registered] for members[/gla_test_registered]' )
 		);
 
-		$this->assertSame( '<p>Wrapped text</p>', $this->get_adapted_description( $product ) );
+		$this->assertSame( '<p>Page builder text</p>', $this->get_adapted_description( $product ) );
+	}
+
+	public function test_description_strips_text_in_registered_shortcode_that_has_a_shortcode_inside() {
+		$this->register_description_shortcode();
+
+		$product = $this->create_product_with_description(
+			'[gla_test_registered level="gold"]Wholesale price: 5 EUR [gla_test_inline]bold[/gla_test_inline][/gla_test_registered]'
+		);
+
+		$this->assertSame( '', $this->get_adapted_description( $product ) );
 	}
 
 	public function test_variation_description_drops_tags_of_unregistered_shortcodes() {
@@ -100,7 +111,7 @@ trait ProductDescriptionShortcodesTrait {
 	}
 
 	/**
-	 * Gets a description as a page builder saves it: the text sits inside nested shortcodes.
+	 * Gets a description as the page builder of Avada saves it: the text sits inside nested shortcodes.
 	 *
 	 * These shortcodes are not registered, as in a background sync that runs without the page builder,
 	 * unless the test calls register_page_builder_shortcodes().
@@ -110,10 +121,10 @@ trait ProductDescriptionShortcodesTrait {
 	 * @return string
 	 */
 	protected function get_page_builder_description( string $text ): string {
-		return '[gla_test_container type="flex" hide_on_mobile="small-visibility,large-visibility"][gla_test_row][gla_test_column type="1_1"]'
-			. sprintf( '[gla_test_text columns=""]<p>%s</p>[/gla_test_text]', $text )
-			. '[gla_test_separator style_type="none" /]'
-			. '[/gla_test_column][/gla_test_row][/gla_test_container]';
+		return '[fusion_builder_container type="flex" hide_on_mobile="small-visibility,large-visibility"][fusion_builder_row][fusion_builder_column type="1_1"]'
+			. sprintf( '[fusion_text columns=""]<p>%s</p>[/fusion_text]', $text )
+			. '[fusion_separator style_type="none" /]'
+			. '[/fusion_builder_column][/fusion_builder_row][/fusion_builder_container]';
 	}
 
 	/**
@@ -158,7 +169,7 @@ trait ProductDescriptionShortcodesTrait {
 	 * @return string[]
 	 */
 	protected function get_page_builder_shortcodes(): array {
-		return [ 'gla_test_container', 'gla_test_row', 'gla_test_column', 'gla_test_text', 'gla_test_separator' ];
+		return [ 'fusion_builder_container', 'fusion_builder_row', 'fusion_builder_column', 'fusion_text', 'fusion_separator' ];
 	}
 
 	/**

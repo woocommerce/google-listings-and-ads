@@ -20,6 +20,14 @@ defined( 'ABSPATH' ) || exit;
 class ProductDescriptionUtility {
 
 	/**
+	 * How the names of the shortcodes of the known page builders start: WPBakery Page Builder,
+	 * Avada, Divi and Enfold.
+	 *
+	 * @since x.x.x
+	 */
+	private const PAGE_BUILDER_SHORTCODE_PREFIXES = [ 'vc_', 'fusion_', 'et_pb_', 'av_' ];
+
+	/**
 	 * Render the blocks in a product description.
 	 *
 	 * Descriptions can hold block markup, such as synced patterns or dynamic blocks. Merchant Center
@@ -96,10 +104,10 @@ class ProductDescriptionUtility {
 	 *
 	 * WordPress strips a registered shortcode together with the content it encloses. A page builder
 	 * puts the whole description inside its shortcodes, so stripping them would leave a blank
-	 * description, which fails validation. When stripping leaves no text and the shortcodes are
-	 * nested, as in a page builder layout, only the shortcode tags are removed instead, and the text
-	 * between them is kept. A single shortcode around the text is still stripped with it: it may
-	 * hide that text from some visitors on purpose.
+	 * description, which fails validation. When stripping leaves no text, the shortcodes of the
+	 * known page builders lose only their tags instead, and the text between them is kept. Any
+	 * other registered shortcode is still stripped with its content, also inside a page builder
+	 * layout: it may hide that content from some visitors on purpose.
 	 *
 	 * @since x.x.x
 	 *
@@ -115,11 +123,11 @@ class ProductDescriptionUtility {
 
 		$stripped = self::strip_shortcode_tags( strip_shortcodes( $content ) );
 
-		if ( self::has_text( $stripped ) || ! self::has_nested_shortcodes( $content ) ) {
+		if ( self::has_text( $stripped ) ) {
 			return $stripped;
 		}
 
-		$unwrapped = self::strip_shortcode_tags( $content, true );
+		$unwrapped = self::strip_shortcode_tags( self::strip_shortcodes_except_page_builders( $content ), true );
 
 		return self::has_text( $unwrapped ) ? $unwrapped : $stripped;
 	}
@@ -140,38 +148,50 @@ class ProductDescriptionUtility {
 	}
 
 	/**
-	 * Check whether the content is laid out with shortcodes, as a page builder saves it: a shortcode
-	 * with a closing tag opens inside another one, like a column inside a row.
+	 * Strip the registered shortcodes with their content, as WordPress does, except those of the
+	 * known page builders. Those stay in the content, with their tags.
 	 *
 	 * @since x.x.x
 	 *
 	 * @param string $content The description content.
 	 *
+	 * @return string The content without the other registered shortcodes.
+	 */
+	private static function strip_shortcodes_except_page_builders( string $content ): string {
+		$keep_page_builders = static function ( $names ) {
+			if ( ! is_array( $names ) ) {
+				return $names;
+			}
+
+			return array_filter(
+				$names,
+				static function ( $name ): bool {
+					return ! is_string( $name ) || ! self::is_page_builder_shortcode( $name );
+				}
+			);
+		};
+
+		add_filter( 'strip_shortcodes_tagnames', $keep_page_builders, PHP_INT_MAX );
+
+		try {
+			return strip_shortcodes( $content );
+		} finally {
+			remove_filter( 'strip_shortcodes_tagnames', $keep_page_builders, PHP_INT_MAX );
+		}
+	}
+
+	/**
+	 * Check whether a shortcode belongs to one of the known page builders, by its name.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $name The name of the shortcode.
+	 *
 	 * @return bool
 	 */
-	private static function has_nested_shortcodes( string $content ): bool {
-		if ( ! preg_match_all( '@' . self::get_shortcode_tag_regex( '\w[\w-]*' ) . '@', $content, $tags, PREG_SET_ORDER ) ) {
-			return false;
-		}
-
-		$enclosing = [];
-
-		foreach ( $tags as [ 'closing' => $closing, 'name' => $name ] ) {
-			if ( '/' === $closing ) {
-				$enclosing[ $name ] = true;
-			}
-		}
-
-		$depth = 0;
-
-		foreach ( $tags as [ 'closing' => $closing, 'name' => $name, 'attributes' => $attributes ] ) {
-			if ( ! isset( $enclosing[ $name ] ) || '/' === substr( $attributes, -1 ) ) {
-				continue;
-			}
-
-			$depth = '/' === $closing ? max( 0, $depth - 1 ) : $depth + 1;
-
-			if ( $depth > 1 ) {
+	private static function is_page_builder_shortcode( string $name ): bool {
+		foreach ( self::PAGE_BUILDER_SHORTCODE_PREFIXES as $prefix ) {
+			if ( 0 === strpos( $name, $prefix ) ) {
 				return true;
 			}
 		}
@@ -196,12 +216,12 @@ class ProductDescriptionUtility {
 	 *
 	 * @since x.x.x
 	 *
-	 * @param string $content    The description content.
-	 * @param bool   $registered Whether to remove the tags of registered shortcodes as well.
+	 * @param string $content       The description content.
+	 * @param bool   $page_builders Whether to remove the tags of the registered shortcodes of the known page builders as well.
 	 *
 	 * @return string The content without the shortcode tags.
 	 */
-	private static function strip_shortcode_tags( string $content, bool $registered = false ): string {
+	private static function strip_shortcode_tags( string $content, bool $page_builders = false ): string {
 		if ( false === strpos( $content, '[' ) ) {
 			return $content;
 		}
@@ -219,7 +239,7 @@ class ProductDescriptionUtility {
 			}
 
 			if ( shortcode_exists( $name ) ) {
-				$is_shortcode = $registered;
+				$is_shortcode = $page_builders && self::is_page_builder_shortcode( $name );
 			} elseif ( '/' === $closing ) {
 				$is_shortcode = '' === $attributes && isset( $opened[ $name ] );
 			} else {

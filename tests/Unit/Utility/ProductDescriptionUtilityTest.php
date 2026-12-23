@@ -28,6 +28,22 @@ class ProductDescriptionUtilityTest extends UnitTest {
 
 	protected const REGISTERED_WRAPPER_SHORTCODE = 'gla_test_wrapper';
 
+	protected const PAGE_BUILDER_SHORTCODES = [
+		'fusion_builder_container',
+		'fusion_builder_row',
+		'fusion_builder_column',
+		'fusion_text',
+		'vc_row',
+		'vc_column',
+		'vc_column_text',
+		'vc_single_image',
+		'et_pb_section',
+		'et_pb_row',
+		'et_pb_column',
+		'et_pb_text',
+		'av_textblock',
+	];
+
 	/** @var array $logged_exceptions Exceptions sent to the exception action. */
 	protected $logged_exceptions = [];
 
@@ -103,6 +119,7 @@ class ProductDescriptionUtilityTest extends UnitTest {
 
 		remove_shortcode( self::REGISTERED_SHORTCODE );
 		remove_shortcode( self::REGISTERED_WRAPPER_SHORTCODE );
+		array_map( 'remove_shortcode', self::PAGE_BUILDER_SHORTCODES );
 
 		parent::tearDown();
 	}
@@ -506,67 +523,124 @@ class ProductDescriptionUtilityTest extends UnitTest {
 	}
 
 	/**
-	 * @dataProvider provide_text_in_nested_registered_shortcodes
+	 * @dataProvider provide_text_in_registered_page_builder_shortcodes
 	 *
-	 * @param string $content  Content whose text all sits inside nested shortcodes.
+	 * @param string $content  Content whose text all sits inside the shortcodes of a page builder.
 	 * @param string $expected The content with that text kept.
 	 */
-	public function test_text_is_kept_when_stripping_nested_shortcodes_would_leave_none( string $content, string $expected ) {
+	public function test_text_is_kept_when_stripping_page_builder_shortcodes_would_leave_none( string $content, string $expected ) {
 		$this->register_shortcodes();
+		$this->register_page_builder_shortcodes();
 
 		$this->assertSame( $expected, ProductDescriptionUtility::process_shortcodes( $content, false ) );
 	}
 
-	public function provide_text_in_nested_registered_shortcodes(): array {
+	public function provide_text_in_registered_page_builder_shortcodes(): array {
 		return [
-			'registered wrapper and element'            => [
-				'[gla_test_wrapper type="flex"][gla_test_registered]<p>Text</p>[/gla_test_registered][/gla_test_wrapper]',
+			'Avada layout'                              => [
+				'[fusion_builder_container type="flex"][fusion_builder_row][fusion_builder_column type="1_1"]'
+				. '[fusion_text columns=""]<p>Text</p>[/fusion_text][/fusion_builder_column][/fusion_builder_row][/fusion_builder_container]',
 				'<p>Text</p>',
 			],
-			'registered wrapper, unregistered element'  => [
-				'[gla_test_wrapper][gla_x_text columns=""]<p>Text</p>[/gla_x_text][/gla_test_wrapper]',
+			'WPBakery layout'                           => [
+				'[vc_row][vc_column width="1/1"][vc_column_text]<p>Text</p>[/vc_column_text][/vc_column][/vc_row]',
 				'<p>Text</p>',
 			],
-			'unregistered wrapper, registered element'  => [
-				'[gla_x_container type="flex"][gla_test_registered]<p>Text</p>[/gla_test_registered][/gla_x_container]',
+			'Divi layout'                               => [
+				'[et_pb_section fb_built="1"][et_pb_row][et_pb_column type="4_4"][et_pb_text]<p>Text</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]',
+				'<p>Text</p>',
+			],
+			'Enfold element that is not nested'         => [ "[av_textblock size='']<p>Text</p>[/av_textblock]", '<p>Text</p>' ],
+			'unregistered element in the layout'        => [
+				'[vc_row][vc_column][gla_x_text columns=""]<p>Text</p>[/gla_x_text][/vc_column][/vc_row]',
+				'<p>Text</p>',
+			],
+			'unregistered wrapper around the element'   => [
+				'[gla_x_container type="flex"][fusion_text]<p>Text</p>[/fusion_text][/gla_x_container]',
 				'<p>Text</p>',
 			],
 			'only an image is left outside'             => [
-				'<img src="a.jpg" />[gla_test_wrapper][gla_test_registered]<p>Text</p>[/gla_test_registered][/gla_test_wrapper]',
+				'<img src="a.jpg" />[vc_row][vc_column][vc_column_text]<p>Text</p>[/vc_column_text][/vc_column][/vc_row]',
 				'<img src="a.jpg" /> <p>Text</p>',
 			],
 			'only a non-breaking space is left outside' => [
-				"[gla_test_wrapper][gla_test_registered]<p>Text</p>[/gla_test_registered][/gla_test_wrapper]\n<p>&nbsp;</p>",
+				"[vc_row][vc_column][vc_column_text]<p>Text</p>[/vc_column_text][/vc_column][/vc_row]\n<p>&nbsp;</p>",
 				"<p>Text</p>\n<p>&nbsp;</p>",
 			],
 		];
 	}
 
 	/**
-	 * @dataProvider provide_text_in_registered_shortcodes_that_are_not_nested
+	 * @dataProvider provide_text_in_other_registered_shortcodes
 	 *
-	 * @param string $content  Content whose text all sits inside registered shortcodes, none inside another.
-	 * @param string $expected The content without the shortcodes and their text.
+	 * @param string $content  Content whose text all sits inside registered shortcodes, and some of it inside one that is not of a page builder.
+	 * @param string $expected The content without those shortcodes and their text.
 	 */
-	public function test_text_in_registered_shortcodes_that_are_not_nested_is_stripped_with_them( string $content, string $expected ) {
+	public function test_text_in_other_registered_shortcodes_is_stripped_with_them( string $content, string $expected ) {
 		$this->register_shortcodes();
+		$this->register_page_builder_shortcodes();
 
 		$this->assertSame( $expected, ProductDescriptionUtility::process_shortcodes( $content, false ) );
 	}
 
-	public function provide_text_in_registered_shortcodes_that_are_not_nested(): array {
+	public function provide_text_in_other_registered_shortcodes(): array {
 		return [
-			'one shortcode around all text' => [ '[gla_test_registered role="member"]<p>Text</p>[/gla_test_registered]', '' ],
-			'two shortcodes side by side'   => [
+			'one shortcode around all text'        => [ '[gla_test_registered role="member"]<p>Text</p>[/gla_test_registered]', '' ],
+			'unregistered inline shortcode inside' => [
+				'[gla_test_registered level="gold"]Wholesale price: 5 EUR [gla_x_b]bold[/gla_x_b][/gla_test_registered]',
+				'',
+			],
+			'registered inline shortcode inside'   => [
+				'[gla_test_wrapper level="gold"]Wholesale price: 5 EUR [gla_test_registered]bold[/gla_test_registered][/gla_test_wrapper]',
+				'',
+			],
+			'only another shortcode inside'        => [
+				'[gla_test_wrapper type="flex"][gla_test_registered]<p>Text</p>[/gla_test_registered][/gla_test_wrapper]',
+				'',
+			],
+			'unregistered wrapper around it'       => [
+				'[gla_x_container type="flex"][gla_test_registered]<p>Text</p>[/gla_test_registered][/gla_x_container]',
+				'',
+			],
+			'next to an element of a page builder' => [
+				'[fusion_builder_container][fusion_builder_row][fusion_text]Public[/fusion_text][gla_test_registered]Secret[/gla_test_registered][/fusion_builder_row][/fusion_builder_container]',
+				'Public',
+			],
+			'inside an element of a page builder'  => [
+				'[vc_row][vc_column][vc_column_text]<p>Public[gla_test_registered] secret[/gla_test_registered]</p>[/vc_column_text][/vc_column][/vc_row]',
+				'<p>Public</p>',
+			],
+			'around a page builder layout'         => [
+				'[gla_test_registered][vc_row][vc_column][vc_column_text]<p>Secret</p>[/vc_column_text][/vc_column][/vc_row][/gla_test_registered]',
+				'',
+			],
+			'two shortcodes side by side'          => [
 				'[gla_test_registered]<p>One</p>[/gla_test_registered][gla_test_wrapper]<p>Two</p>[/gla_test_wrapper]',
 				'',
 			],
-			'self-closing shortcode inside' => [ '[gla_test_wrapper]Use [gla_test_registered id="1" /] here[/gla_test_wrapper]', '' ],
-			'shortcode next to an image'    => [
+			'self-closing shortcode inside'        => [ '[gla_test_wrapper]Use [gla_test_registered id="1" /] here[/gla_test_wrapper]', '' ],
+			'shortcode next to an image'           => [
 				'<img src="a.jpg" />[gla_test_registered]<p>Text</p>[/gla_test_registered]',
 				'<img src="a.jpg" />',
 			],
 		];
+	}
+
+	public function test_page_builder_shortcodes_next_to_other_text_are_stripped_with_their_content() {
+		$this->register_page_builder_shortcodes();
+
+		$this->assertSame(
+			'<p>Intro</p>',
+			ProductDescriptionUtility::process_shortcodes( '<p>Intro</p>[vc_row][vc_column][vc_column_text]<p>More</p>[/vc_column_text][/vc_column][/vc_row]', false )
+		);
+	}
+
+	public function test_filter_on_the_shortcodes_to_strip_is_removed_afterwards() {
+		$this->register_page_builder_shortcodes();
+
+		ProductDescriptionUtility::process_shortcodes( '[vc_row][vc_column][vc_column_text]<p>Text</p>[/vc_column_text][/vc_column][/vc_row]', false );
+
+		$this->assertFalse( has_filter( 'strip_shortcodes_tagnames' ) );
 	}
 
 	/**
@@ -577,6 +651,7 @@ class ProductDescriptionUtilityTest extends UnitTest {
 	 */
 	public function test_registered_shortcodes_without_text_are_stripped( string $content, string $expected ) {
 		$this->register_shortcodes();
+		$this->register_page_builder_shortcodes();
 
 		$this->assertSame( $expected, ProductDescriptionUtility::process_shortcodes( $content, false ) );
 	}
@@ -587,6 +662,7 @@ class ProductDescriptionUtilityTest extends UnitTest {
 			'shortcode around an image'    => [ '[gla_test_registered]<img src="a.jpg" />[/gla_test_registered]', '' ],
 			'shortcode around white space' => [ "<p></p>[gla_test_registered] \n [/gla_test_registered]", '<p></p>' ],
 			'nested shortcodes, no text'   => [ '[gla_test_wrapper][gla_test_registered]<img src="a.jpg" />[/gla_test_registered][/gla_test_wrapper]', '' ],
+			'page builder layout, no text' => [ '[vc_row][vc_column][vc_single_image image="12"][/vc_column][/vc_row]', '' ],
 		];
 	}
 
@@ -646,5 +722,14 @@ class ProductDescriptionUtilityTest extends UnitTest {
 	protected function register_shortcodes(): void {
 		$this->register_shortcode();
 		$this->register_shortcode( self::REGISTERED_WRAPPER_SHORTCODE );
+	}
+
+	/**
+	 * Register shortcodes of the known page builders, as in a request that runs with the page builder.
+	 */
+	protected function register_page_builder_shortcodes(): void {
+		foreach ( self::PAGE_BUILDER_SHORTCODES as $name ) {
+			add_shortcode( $name, '__return_empty_string' );
+		}
 	}
 }
