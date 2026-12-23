@@ -6,6 +6,8 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Tests\Unit\Shipping\Google
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
 use Automattic\WooCommerce\GoogleListingsAndAds\Integration\WPML;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\CountryRatesCollection;
+use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\CountryZone;
+use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\GoogleAdapter\PostcodeZonesResolver;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\GoogleAdapter\WCShippingSettingsAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ShippingLocation;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\LocationRate;
@@ -689,6 +691,421 @@ class WCShippingSettingsAdapterTest extends UnitTest {
 		$this->assertCount( 1, $reported );
 		$this->assertStringContainsString( 'AED', $reported[0] );
 		$this->assertStringContainsString( 'AE', $reported[0] );
+	}
+
+	public function test_sends_postcode_zones_as_a_region_with_the_country_rate_for_all_other_locations() {
+		$reported = $this->capture_reported_errors();
+
+		$settings = $this->create_gb_adapter(
+			[ $this->create_rate( 5 ) ],
+			[
+				$this->create_zone( [ 'BT*', 'IV*' ], [ $this->create_rate( 15 ) ] ),
+				$this->create_zone( [], [ $this->create_rate( 5 ) ] ),
+			]
+		);
+
+		$services = $settings->get_services();
+		$regions  = $settings->get_regions();
+
+		$this->assertCount( 1, $services );
+		$this->assertSame( [ 'GB' ], $services[0]['deliveryCountries'] );
+		$this->assertArrayNotHasKey( 'minimumOrderValue', $services[0] );
+		$this->assertCount( 1, $services[0]['rateGroups'] );
+
+		$this->assertCount( 1, $regions );
+		$region_id = (string) array_key_first( $regions );
+
+		$table = $services[0]['rateGroups'][0]['mainTable'];
+		$this->assertSame( [ $region_id, 'all other locations' ], $table['rowHeaders']['postalCodeGroupNames'] );
+		$this->assertSame( [ '15000000', '5000000' ], $this->get_table_amounts( $table ) );
+
+		$this->assertSame(
+			[
+				'displayName'    => $region_id,
+				'postalCodeArea' => [
+					'regionCode'  => 'GB',
+					'postalCodes' => [
+						[ 'begin' => 'BT*' ],
+						[ 'begin' => 'IV*' ],
+					],
+				],
+			],
+			$regions[ $region_id ]
+		);
+
+		$this->assertCount( 0, $reported );
+	}
+
+	public function test_sends_a_postcode_range_with_its_begin_and_end() {
+		$settings = $this->create_gb_adapter(
+			[ $this->create_rate( 10 ) ],
+			[
+				$this->create_zone( [ '01000-000...05999-999' ], [ $this->create_rate( 20 ) ] ),
+				$this->create_zone( [], [ $this->create_rate( 10 ) ] ),
+			],
+			'BR'
+		);
+
+		$regions = $settings->get_regions();
+
+		$this->assertCount( 1, $regions );
+		$this->assertSame(
+			[
+				'regionCode'  => 'BR',
+				'postalCodes' => [
+					[
+						'begin' => '01000',
+						'end'   => '05999',
+					],
+				],
+			],
+			reset( $regions )['postalCodeArea']
+		);
+	}
+
+	public function test_sends_one_postcode_table_for_each_minimum_order_amount() {
+		$country_rates = [ $this->create_rate( 5 ), $this->create_rate( 0, 50 ) ];
+
+		$settings = $this->create_gb_adapter(
+			$country_rates,
+			[
+				$this->create_zone( [ 'BT*', 'IV*' ], [ $this->create_rate( 15 ) ] ),
+				$this->create_zone( [], $country_rates ),
+			]
+		);
+
+		$services = $settings->get_services();
+
+		$this->assertCount( 2, $services );
+		$this->assertCount( 1, $settings->get_regions() );
+		$region_id = (string) array_key_first( $settings->get_regions() );
+
+		$this->assertArrayNotHasKey( 'minimumOrderValue', $services[0] );
+		$this->assertSame( [ $region_id, 'all other locations' ], $services[0]['rateGroups'][0]['mainTable']['rowHeaders']['postalCodeGroupNames'] );
+		$this->assertSame( [ '15000000', '5000000' ], $this->get_table_amounts( $services[0]['rateGroups'][0]['mainTable'] ) );
+
+		$this->assertSame( '50000000', $services[1]['minimumOrderValue']['amountMicros'] );
+		$this->assertSame( [ $region_id, 'all other locations' ], $services[1]['rateGroups'][0]['mainTable']['rowHeaders']['postalCodeGroupNames'] );
+		$this->assertSame( [ '15000000', '0' ], $this->get_table_amounts( $services[1]['rateGroups'][0]['mainTable'] ) );
+	}
+
+	public function test_sends_a_country_as_before_and_reports_why_its_postcode_zones_are_not_regions() {
+		$reported = $this->capture_reported_errors();
+
+		// No zone serves the rest of the country.
+		$settings = $this->create_gb_adapter(
+			[ $this->create_rate( 15 ) ],
+			[
+				$this->create_zone( [ 'BT*' ], [ $this->create_rate( 15 ) ] ),
+			]
+		);
+
+		$this->assertSame(
+			$this->without_service_names( $this->create_gb_adapter( [ $this->create_rate( 15 ) ], null )->get_services() ),
+			$this->without_service_names( $settings->get_services() )
+		);
+		$this->assertSame( [], $settings->get_regions() );
+
+		$this->assertCount( 1, $reported );
+		$this->assertStringContainsString( 'Skipping the postcode regions for country GB', $reported[0] );
+		$this->assertStringContainsString( PostcodeZonesResolver::REASON_NO_COUNTRY_ZONE, $reported[0] );
+	}
+
+	public function test_reports_the_postcode_entries_that_are_not_sent() {
+		$reported = $this->capture_reported_errors();
+
+		$settings = $this->create_gb_adapter(
+			[ $this->create_rate( 5 ) ],
+			[
+				$this->create_zone( [ 'IV*', 'CB23 6GH', 'IV1...IV28', 'AB3*' ], [ $this->create_rate( 15 ) ] ),
+				$this->create_zone( [], [ $this->create_rate( 5 ) ] ),
+			]
+		);
+
+		$this->assertCount( 1, $settings->get_regions() );
+		$this->assertCount( 1, $reported );
+		$this->assertStringContainsString( 'Skipping 3 postcode entries of the shipping zones for country GB', $reported[0] );
+		$this->assertStringContainsString( 'CB23 6GH, IV1...IV28, AB3*.', $reported[0] );
+	}
+
+	public function test_reports_at_most_ten_of_the_postcode_entries_that_are_not_sent() {
+		$reported = $this->capture_reported_errors();
+
+		$entries = [ 'IV*' ];
+		for ( $i = 1; $i <= 12; $i++ ) {
+			$entries[] = sprintf( 'CB23 %dAA', $i );
+		}
+
+		$this->create_gb_adapter(
+			[ $this->create_rate( 5 ) ],
+			[
+				$this->create_zone( $entries, [ $this->create_rate( 15 ) ] ),
+				$this->create_zone( [], [ $this->create_rate( 5 ) ] ),
+			]
+		);
+
+		$this->assertCount( 1, $reported );
+		$this->assertStringContainsString( 'Skipping 12 postcode entries of the shipping zones for country GB', $reported[0] );
+		$this->assertStringContainsString( 'CB23 1AA, CB23 2AA, CB23 3AA, CB23 4AA, CB23 5AA, CB23 6AA, CB23 7AA, CB23 8AA, CB23 9AA, CB23 10AA and 2 more.', $reported[0] );
+		$this->assertStringNotContainsString( 'CB23 11AA', $reported[0] );
+	}
+
+	/**
+	 * @param mixed $country_zones The value of the "country_zones" option, or null to leave the option out.
+	 *
+	 * @dataProvider return_country_zones_without_zones_for_the_country
+	 */
+	public function test_sends_a_country_as_before_without_zones_for_it( $country_zones ) {
+		$reported = $this->capture_reported_errors();
+
+		$create_adapter = function ( $country_zones ) {
+			$us_region  = new ShippingRegion( '123456', 'US', [ new PostcodeRange( '902*' ) ] );
+			$properties = [
+				'currency'          => 'USD',
+				'rates_collections' => [
+					new CountryRatesCollection( 'GB', [ new LocationRate( new ShippingLocation( 2826, 'GB' ), $this->create_rate( 5 ) ) ] ),
+					new CountryRatesCollection(
+						'US',
+						[
+							new LocationRate( new ShippingLocation( 2840, 'US', null, $us_region ), $this->create_rate( 20 ) ),
+							new LocationRate( new ShippingLocation( 2840, 'US' ), $this->create_rate( 5 ) ),
+						]
+					),
+				],
+				'delivery_times'    => [
+					'GB' => [
+						'time'     => 2,
+						'max_time' => 3,
+					],
+					'US' => [
+						'time'     => 2,
+						'max_time' => 3,
+					],
+				],
+			];
+			if ( null !== $country_zones ) {
+				$properties['country_zones'] = $country_zones;
+			}
+
+			return new WCShippingSettingsAdapter( $properties );
+		};
+
+		$settings = $create_adapter( $country_zones );
+		$expected = $create_adapter( null );
+
+		$this->assertSame( $this->without_service_names( $expected->get_services() ), $this->without_service_names( $settings->get_services() ) );
+		$this->assertSame( $expected->get_regions(), $settings->get_regions() );
+		$this->assertCount( 0, $reported );
+
+		// Great Britain as one rate, the United States as a table of its own region and one rate.
+		$services = $settings->get_services();
+		$this->assertCount( 3, $services );
+		$this->assertSame( '5000000', $services[0]['rateGroups'][0]['singleValue']['flatRate']['amountMicros'] );
+		$this->assertSame( [ '123456' ], $services[1]['rateGroups'][0]['mainTable']['rowHeaders']['postalCodeGroupNames'] );
+		$this->assertSame( '5000000', $services[2]['rateGroups'][0]['singleValue']['flatRate']['amountMicros'] );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function return_country_zones_without_zones_for_the_country(): array {
+		$french_zones = [
+			$this->create_zone( [ '75*' ], [ $this->create_rate( 15 ) ] ),
+			$this->create_zone( [], [ $this->create_rate( 5 ) ] ),
+		];
+
+		return [
+			'no option'                     => [ null ],
+			'an empty list'                 => [ [] ],
+			'not a list'                    => [ 'GB' ],
+			'zones of another country'      => [ [ 'FR' => $french_zones ] ],
+			'not a list for the country'    => [ [ 'GB' => 'zones' ] ],
+			'an empty list for the country' => [ [ 'GB' => [] ] ],
+		];
+	}
+
+	public function test_sends_no_postcode_region_for_a_country_without_a_shipping_time() {
+		$reported = $this->capture_reported_errors();
+
+		$settings = new WCShippingSettingsAdapter(
+			[
+				'currency'          => 'USD',
+				'rates_collections' => [
+					new CountryRatesCollection( 'GB', [ new LocationRate( new ShippingLocation( 2826, 'GB' ), $this->create_rate( 5 ) ) ] ),
+				],
+				'delivery_times'    => [
+					'US' => [
+						'time'     => 2,
+						'max_time' => 3,
+					],
+				],
+				'country_zones'     => [
+					'GB' => [
+						$this->create_zone( [ 'IV*', 'CB23 6GH' ], [ $this->create_rate( 15 ) ] ),
+						$this->create_zone( [], [ $this->create_rate( 5 ) ] ),
+					],
+				],
+			]
+		);
+
+		$this->assertSame( [], $settings->get_services() );
+		$this->assertSame( [], $settings->get_regions() );
+		$this->assertCount( 1, $reported );
+		$this->assertStringContainsString( 'no shipping time', $reported[0] );
+	}
+
+	public function test_sends_the_postcode_table_in_each_currency_of_the_country_and_reports_once() {
+		$reported = $this->capture_reported_errors();
+
+		$settings = new WCShippingSettingsAdapter(
+			[
+				'currency'             => 'USD',
+				'country_currency_map' => [
+					'GB' => [ 'USD', 'GBP' ],
+				],
+				'wpml'                 => $this->create_wpml_doubling_converter(),
+				'rates_collections'    => [
+					new CountryRatesCollection( 'GB', [ new LocationRate( new ShippingLocation( 2826, 'GB' ), $this->create_rate( 5 ) ) ] ),
+				],
+				'delivery_times'       => [
+					'GB' => [
+						'time'     => 2,
+						'max_time' => 3,
+					],
+				],
+				'country_zones'        => [
+					'GB' => [
+						$this->create_zone( [ 'IV*', 'CB23 6GH' ], [ $this->create_rate( 15 ) ] ),
+						$this->create_zone( [], [ $this->create_rate( 5 ) ] ),
+					],
+				],
+			]
+		);
+
+		$services = $settings->get_services();
+
+		$this->assertCount( 2, $services );
+		$this->assertCount( 1, $settings->get_regions() );
+		$region_id = (string) array_key_first( $settings->get_regions() );
+
+		$this->assertSame( 'USD', $services[0]['currencyCode'] );
+		$this->assertSame( [ $region_id, 'all other locations' ], $services[0]['rateGroups'][0]['mainTable']['rowHeaders']['postalCodeGroupNames'] );
+		$this->assertSame( [ '15000000', '5000000' ], $this->get_table_amounts( $services[0]['rateGroups'][0]['mainTable'] ) );
+
+		$this->assertSame( 'GBP', $services[1]['currencyCode'] );
+		$this->assertSame( [ $region_id, 'all other locations' ], $services[1]['rateGroups'][0]['mainTable']['rowHeaders']['postalCodeGroupNames'] );
+		$this->assertSame( [ '30000000', '10000000' ], $this->get_table_amounts( $services[1]['rateGroups'][0]['mainTable'] ) );
+
+		$this->assertCount( 1, $reported );
+		$this->assertStringContainsString( 'CB23 6GH', $reported[0] );
+	}
+
+	/**
+	 * Collects the messages reported through the "woocommerce_gla_error" action.
+	 *
+	 * @return \ArrayObject
+	 */
+	private function capture_reported_errors(): \ArrayObject {
+		$reported = new \ArrayObject();
+		add_action(
+			'woocommerce_gla_error',
+			function ( $message ) use ( $reported ) {
+				$reported[] = $message;
+			}
+		);
+
+		return $reported;
+	}
+
+	/**
+	 * Returns an adapter for one country (Great Britain unless given) whose rates sit on the whole country.
+	 *
+	 * @param ShippingRate[]     $country_rates The rates that are sent for the country without regions.
+	 * @param CountryZone[]|null $zones         The zones of the country, or null to give the adapter no zones.
+	 * @param string             $country
+	 *
+	 * @return WCShippingSettingsAdapter
+	 */
+	private function create_gb_adapter( array $country_rates, ?array $zones, string $country = 'GB' ): WCShippingSettingsAdapter {
+		$location   = new ShippingLocation( 2826, $country );
+		$properties = [
+			'currency'          => 'GBP',
+			'rates_collections' => [
+				new CountryRatesCollection(
+					$country,
+					array_map(
+						function ( ShippingRate $rate ) use ( $location ) {
+							return new LocationRate( $location, $rate );
+						},
+						$country_rates
+					)
+				),
+			],
+			'delivery_times'    => [
+				$country => [
+					'time'     => 2,
+					'max_time' => 3,
+				],
+			],
+		];
+		if ( null !== $zones ) {
+			$properties['country_zones'] = [ $country => $zones ];
+		}
+
+		return new WCShippingSettingsAdapter( $properties );
+	}
+
+	/**
+	 * @param string[]       $entries Postcode entries as WooCommerce stores them.
+	 * @param ShippingRate[] $rates
+	 *
+	 * @return CountryZone A zone that names the country.
+	 */
+	private function create_zone( array $entries, array $rates ): CountryZone {
+		return new CountryZone( CountryZone::SCOPE_COUNTRY, array_map( [ PostcodeRange::class, 'from_string' ], $entries ), $rates );
+	}
+
+	/**
+	 * @param float      $amount
+	 * @param float|null $min_order_amount
+	 *
+	 * @return ShippingRate
+	 */
+	private function create_rate( float $amount, ?float $min_order_amount = null ): ShippingRate {
+		$rate = new ShippingRate( $amount );
+		$rate->set_min_order_amount( $min_order_amount );
+
+		return $rate;
+	}
+
+	/**
+	 * @param array $table The main table of a rate group.
+	 *
+	 * @return string[] The amount of each row, in row order.
+	 */
+	private function get_table_amounts( array $table ): array {
+		return array_map(
+			function ( array $row ) {
+				return $row['cells'][0]['flatRate']['amountMicros'];
+			},
+			$table['rows']
+		);
+	}
+
+	/**
+	 * @param array $services
+	 *
+	 * @return array The services without their names, which hold a random part.
+	 */
+	private function without_service_names( array $services ): array {
+		return array_map(
+			function ( array $service ) {
+				unset( $service['serviceName'] );
+
+				return $service;
+			},
+			$services
+		);
 	}
 
 	/**

@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Shipping\GoogleAdapter;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidArgument;
 use Automattic\WooCommerce\GoogleListingsAndAds\Exception\InvalidValue;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\CountryRatesCollection;
+use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\CountryZone;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\LocationRate;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ServiceRatesCollection;
 use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ShippingLocation;
@@ -20,12 +21,32 @@ defined( 'ABSPATH' ) || exit;
  * @since   2.1.0
  */
 class WCShippingSettingsAdapter extends AbstractShippingSettingsAdapter {
+
+	/**
+	 * The most postcode entries that one error message names.
+	 */
+	private const MAX_REPORTED_POSTCODE_ENTRIES = 10;
+
+	/**
+	 * Optional map of country code => the WooCommerce shipping zones that can match an address in the country, in
+	 * the order WooCommerce matches them. A country in this map can be sent with postal code regions.
+	 *
+	 * @var array<string, CountryZone[]>
+	 *
+	 * @since x.x.x
+	 */
+	protected $country_zones = [];
+
 	/**
 	 * Parses the already validated input data and maps the provided shipping rates into services.
 	 *
 	 * @param array $data Validated data.
 	 */
 	protected function map_gla_data( array $data ): void {
+		$this->country_zones = isset( $data['country_zones'] ) && is_array( $data['country_zones'] )
+			? $data['country_zones']
+			: [];
+
 		$this->map_rates_collections( $data['rates_collections'] );
 	}
 
@@ -64,6 +85,8 @@ class WCShippingSettingsAdapter extends AbstractShippingSettingsAdapter {
 				continue;
 			}
 
+			$rates_collection = $this->resolve_postcode_zones( $rates_collection );
+
 			// array_replace, not array_merge: region ids are numeric strings and
 			// array_merge would renumber them, breaking the table -> region reference.
 			$this->regions = array_replace( $this->regions, $this->get_location_rates_regions( $rates_collection->get_location_rates() ) );
@@ -81,6 +104,84 @@ class WCShippingSettingsAdapter extends AbstractShippingSettingsAdapter {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Returns the rates to send for a country: with postal code regions when its shipping zones were given to this
+	 * adapter and can be sent that way, the given rates otherwise.
+	 *
+	 * Reports, at most once for the country, why its zones with postcodes are not sent as regions, or which of
+	 * their postcode entries are not sent.
+	 *
+	 * @param CountryRatesCollection $rates_collection The rates of the country without regions.
+	 *
+	 * @return CountryRatesCollection
+	 *
+	 * @since x.x.x
+	 */
+	protected function resolve_postcode_zones( CountryRatesCollection $rates_collection ): CountryRatesCollection {
+		$country = $rates_collection->get_country();
+		$zones   = $this->country_zones[ $country ] ?? null;
+		if ( empty( $zones ) || ! is_array( $zones ) ) {
+			return $rates_collection;
+		}
+
+		$resolved = ( new PostcodeZonesResolver() )->resolve( $rates_collection, $zones );
+
+		if ( null !== $resolved['reason'] ) {
+			$this->report_country_without_postcode_regions( $country, $resolved['reason'] );
+		} elseif ( ! empty( $resolved['entries_not_sent'] ) ) {
+			$this->report_postcode_entries_not_sent( $country, $resolved['entries_not_sent'] );
+		}
+
+		return $resolved['collection'];
+	}
+
+	/**
+	 * Fire an error-level log for a country whose shipping zones with postcodes are sent as one rate.
+	 *
+	 * @param string $country
+	 * @param string $reason  One of the PostcodeZonesResolver::REASON_ constants.
+	 *
+	 * @since x.x.x
+	 */
+	protected function report_country_without_postcode_regions( string $country, string $reason ): void {
+		do_action(
+			'woocommerce_gla_error',
+			sprintf(
+				'Skipping the postcode regions for country %1$s: %2$s. Its shipping rate is sent for the whole country, and the postcodes of its shipping zones are left out of the sync.',
+				$country,
+				$reason
+			),
+			__METHOD__
+		);
+	}
+
+	/**
+	 * Fire an error-level log for the postcode entries of a country's shipping zones that are in no region.
+	 *
+	 * @param string   $country
+	 * @param string[] $entries The entries as WooCommerce stores them.
+	 *
+	 * @since x.x.x
+	 */
+	protected function report_postcode_entries_not_sent( string $country, array $entries ): void {
+		$named = implode( ', ', array_slice( $entries, 0, self::MAX_REPORTED_POSTCODE_ENTRIES ) );
+		$more  = count( $entries ) - self::MAX_REPORTED_POSTCODE_ENTRIES;
+		if ( $more > 0 ) {
+			$named .= sprintf( ' and %d more', $more );
+		}
+
+		do_action(
+			'woocommerce_gla_error',
+			sprintf(
+				'Skipping %1$d postcode entries of the shipping zones for country %2$s: each has no form that Google accepts for the same area, or an earlier zone can take the same addresses. Their addresses get the shipping rate for the rest of the country in Merchant Center. Entries: %3$s.',
+				count( $entries ),
+				$country,
+				$named
+			),
+			__METHOD__
+		);
 	}
 
 	/**
