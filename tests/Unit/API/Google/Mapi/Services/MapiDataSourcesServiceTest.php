@@ -723,6 +723,138 @@ class MapiDataSourcesServiceTest extends UnitTest {
 		);
 	}
 
+	/**
+	 * GOOWOO-1349: Google lists a source created with `he` as `iw`, and one created with `nb` as `no`.
+	 *
+	 * @dataProvider relabelled_languages
+	 *
+	 * @param string $language   Language the plugin creates the source with.
+	 * @param string $relabelled Language Google lists it with.
+	 */
+	public function test_reuses_its_own_source_when_google_relabelled_the_language( string $language, string $relabelled ) {
+		$this->options->method( 'get' )->willReturn( [] );
+		$this->client->method( 'get' )->willReturn(
+			[
+				'dataSources' => [
+					[
+						'name'                     => 'accounts/12345/dataSources/100',
+						'displayName'              => 'Catch-all',
+						'primaryProductDataSource' => [],
+					],
+					$this->product_source( '200', "Google for WooCommerce ($language/US)", $relabelled, 'US' ),
+					$this->product_source( '300', "Google for WooCommerce ($language/IL)", $relabelled, 'IL' ),
+				],
+			]
+		);
+		$this->client->expects( $this->never() )->method( 'post' );
+		$this->client->expects( $this->never() )->method( 'patch' );
+		$this->options->expects( $this->once() )
+			->method( 'update' )
+			->with(
+				OptionsInterface::MAPI_DATA_SOURCES,
+				[ "product|$language|IL" => 'accounts/12345/dataSources/300' ]
+			);
+
+		$this->assertSame(
+			'accounts/12345/dataSources/300',
+			$this->service->ensure_data_source_for( $language, 'IL' )
+		);
+	}
+
+	public function relabelled_languages(): array {
+		return [
+			'Hebrew'           => [ 'he', 'iw' ],
+			'Norwegian Bokmal' => [ 'nb', 'no' ],
+		];
+	}
+
+	/**
+	 * @dataProvider duplicate_hebrew_sources
+	 *
+	 * @param array $sources Source IDs and display names, in the order Google lists them.
+	 */
+	public function test_prefers_the_relabelled_source_with_the_plugins_he_name( array $sources ) {
+		$this->options->method( 'get' )->willReturn( [] );
+		$this->client->method( 'get' )->willReturn(
+			[
+				'dataSources' => array_map(
+					function ( $id, $display_name ) {
+						return $this->product_source( (string) $id, $display_name, 'iw', 'IL' );
+					},
+					array_keys( $sources ),
+					$sources
+				),
+			]
+		);
+		$this->client->expects( $this->never() )->method( 'post' );
+		$this->client->expects( $this->never() )->method( 'patch' );
+
+		$this->assertSame(
+			'accounts/12345/dataSources/200',
+			$this->service->ensure_data_source_for( 'he', 'IL' )
+		);
+	}
+
+	public function duplicate_hebrew_sources(): array {
+		$iw = 'Google for WooCommerce (iw/IL)';
+		$he = 'Google for WooCommerce (he/IL)';
+
+		return [
+			'he name listed last'  => [
+				[
+					100 => $iw,
+					200 => $he,
+				],
+			],
+			'he name listed first' => [
+				[
+					200 => $he,
+					100 => $iw,
+				],
+			],
+		];
+	}
+
+	public function test_skips_an_unusable_relabelled_source() {
+		$this->options->method( 'get' )->willReturn( [] );
+		$this->client->method( 'get' )->willReturn(
+			[
+				'dataSources' => [
+					array_merge( $this->product_source( '100', 'File feed', 'iw', 'IL' ), [ 'fileInput' => [ 'fileInputType' => 'UPLOAD' ] ] ),
+				],
+			]
+		);
+		$this->client->expects( $this->once() )
+			->method( 'post' )
+			->willReturn( [ 'name' => 'accounts/12345/dataSources/777' ] );
+
+		$this->assertSame(
+			'accounts/12345/dataSources/777',
+			$this->service->ensure_data_source_for( 'he', 'IL' )
+		);
+	}
+
+	/**
+	 * A product data source, as Google lists it.
+	 *
+	 * @param string $id
+	 * @param string $display_name
+	 * @param string $content_language
+	 * @param string $feed_label
+	 *
+	 * @return array
+	 */
+	private function product_source( string $id, string $display_name, string $content_language, string $feed_label ): array {
+		return [
+			'name'                     => 'accounts/12345/dataSources/' . $id,
+			'displayName'              => $display_name,
+			'primaryProductDataSource' => [
+				'contentLanguage' => $content_language,
+				'feedLabel'       => $feed_label,
+			],
+		];
+	}
+
 	public function test_adopts_a_catch_all_source_without_renaming_it_when_no_exact_match() {
 		$this->options->method( 'get' )->willReturn( [] );
 		$this->client->method( 'get' )->willReturn(

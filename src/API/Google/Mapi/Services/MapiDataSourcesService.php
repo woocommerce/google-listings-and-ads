@@ -62,6 +62,17 @@ class MapiDataSourcesService implements OptionsAwareInterface, TransientsAwareIn
 	];
 
 	/**
+	 * Language codes Google stores under a different code in a data source's contentLanguage: a
+	 * source created with `he` (Hebrew) is listed as `iw`, and one created with `nb` (Norwegian
+	 * Bokmal) as `no`. Without this, the plugin's own source never matches once its cached name
+	 * is gone (e.g. after a Merchant Center reconnect), and another one is created.
+	 */
+	private const RELABELLED_LANGUAGES = [
+		'he' => 'iw',
+		'nb' => 'no',
+	];
+
+	/**
 	 * Destinations requested on a newly created product data source. Without an explicit
 	 * `destinations` list, Google inherits the account's local-inventory participation at
 	 * creation time, which can produce a local-only source (see is_local_only_product_source()).
@@ -808,7 +819,11 @@ class MapiDataSourcesService implements OptionsAwareInterface, TransientsAwareIn
 	 * skipped rather than adopted: a new API source is created instead, and the unusable one is
 	 * left in place (cleaning it up is out of scope for this resolver).
 	 *
-	 * When no source matches exactly and the type allows it (product sources only), the first
+	 * When no source matches exactly, one listed under the code Google relabels the language to
+	 * (see RELABELLED_LANGUAGES) is returned. An account can hold several of those, so the one
+	 * with the plugin's display name for the pair goes first: inserts went there.
+	 *
+	 * When there is none either and the type allows it (product sources only), the first
 	 * usable catch-all source (see is_catch_all_source()) is returned instead, so a pair whose
 	 * own source can't be created still syncs into the account's existing primary source.
 	 *
@@ -820,8 +835,11 @@ class MapiDataSourcesService implements OptionsAwareInterface, TransientsAwareIn
 	 * @throws MerchantApiException On a non-2xx MAPI response.
 	 */
 	private function find_existing_data_source( array $type, string $content_language, string $match_value ): ?array {
-		$page_token = '';
-		$catch_all  = null;
+		$page_token          = '';
+		$catch_all           = null;
+		$relabelled          = null;
+		$relabelled_language = self::RELABELLED_LANGUAGES[ $content_language ] ?? null;
+		$display_name        = $this->build_display_name( $content_language, $match_value );
 
 		do {
 			$response = $this->client->get( $this->build_list_path( $page_token ) );
@@ -844,6 +862,21 @@ class MapiDataSourcesService implements OptionsAwareInterface, TransientsAwareIn
 				}
 
 				if (
+					null !== $relabelled_language
+					&& $relabelled_language === ( $descriptor['contentLanguage'] ?? '' )
+					&& $match_value === ( $descriptor[ $type['match_field'] ] ?? '' )
+					&& ! $this->is_unusable_data_source( $type, $source )
+				) {
+					if (
+						null === $relabelled
+						|| ( $display_name === ( $source['displayName'] ?? '' ) && $display_name !== ( $relabelled['displayName'] ?? '' ) )
+					) {
+						$relabelled = $source;
+					}
+					continue;
+				}
+
+				if (
 					null === $catch_all
 					&& $this->is_catch_all_source( $type, $source )
 					&& ! $this->is_unusable_data_source( $type, $source )
@@ -855,7 +888,7 @@ class MapiDataSourcesService implements OptionsAwareInterface, TransientsAwareIn
 			$page_token = $response['nextPageToken'] ?? '';
 		} while ( '' !== $page_token );
 
-		return $catch_all;
+		return $relabelled ?? $catch_all;
 	}
 
 	/**
