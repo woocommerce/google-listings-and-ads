@@ -473,6 +473,20 @@ class ProductDescriptionUtilityTest extends UnitTest {
 			'self-closing tag after a quote'        => [ 'Before [gla_x_icon name="star"/] after', 'Before  after' ],
 			'HTML in an attribute value'            => [ 'Before [gla_x_heading text="A <br> B"] after', 'Before  after' ],
 			'tags next to bracket text'             => [ '[gla_x_text columns=""]Mug [Limited edition][/gla_x_text]', 'Mug [Limited edition]' ],
+			'tags without attributes in a layout'   => [
+				'[vc_row][vc_column][vc_column_text]Text A[/vc_column_text][vc_separator][vc_empty_space][vc_row_inner][vc_column_inner]'
+				. '[vc_column_text]Text B[/vc_column_text][/vc_column_inner][/vc_row_inner][/vc_column][/vc_row]',
+				'Text A Text B',
+			],
+			'tag without attributes in a column'    => [
+				'[gla_x_row][gla_x_column][gla_x_divider][/gla_x_column][gla_x_column]Text[/gla_x_column][/gla_x_row]',
+				'Text',
+			],
+			'tag without attributes, with a hyphen' => [ '[gla-x-item title="Care"]Wash cold.[/gla-x-item][gla-x-gap]', 'Wash cold.' ],
+			'other tags without attributes stay'    => [
+				'[gla_x_box]Mug[/gla_x_box] in [NEW] colours, with [your_name] and a [spacer]',
+				'Mug in [NEW] colours, with [your_name] and a [spacer]',
+			],
 		];
 	}
 

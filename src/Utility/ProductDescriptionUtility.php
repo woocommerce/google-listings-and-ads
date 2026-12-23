@@ -210,6 +210,10 @@ class ProductDescriptionUtility {
 	 * holds an HTML element, such as "[See <a href="/sizes">the size guide</a>]", or one that ends
 	 * with the slash of a path, such as "[S/M/L/]".
 	 *
+	 * A page builder writes an element with default settings as a tag without attributes and
+	 * without a closing tag, such as "[vc_separator]". Such a tag is removed too when its name
+	 * starts like the name of a shortcode found in the content, as "vc_" in "[vc_row]".
+	 *
 	 * By default, tags of registered shortcodes are left alone too. WordPress has already applied
 	 * or stripped those, and what it leaves is text, such as an escaped shortcode: "[[tag]]"
 	 * becomes "[tag]". An escaped tag always keeps its brackets.
@@ -258,6 +262,24 @@ class ProductDescriptionUtility {
 			return $content;
 		}
 
+		$prefixes = [];
+
+		foreach ( array_keys( $names ) as $name ) {
+			$prefixes[] = self::get_shortcode_name_prefix( (string) $name );
+		}
+
+		$prefixes = array_filter( $prefixes );
+
+		foreach ( $tags as [ 'closing' => $closing, 'name' => $name, 'attributes' => $attributes ] ) {
+			if ( '' !== $closing || '' !== $attributes || isset( $names[ $name ] ) || shortcode_exists( $name ) ) {
+				continue;
+			}
+
+			if ( in_array( self::get_shortcode_name_prefix( $name ), $prefixes, true ) ) {
+				$names[ $name ] = preg_quote( $name, '@' );
+			}
+		}
+
 		$tag      = self::get_shortcode_tag_regex( implode( '|', $names ) );
 		$stripped = preg_replace_callback(
 			"@(?:$tag)++@",
@@ -276,6 +298,19 @@ class ProductDescriptionUtility {
 		);
 
 		return null === $stripped ? $content : trim( $stripped );
+	}
+
+	/**
+	 * Get the start of a shortcode name, up to its first underscore or hyphen: "vc_" for "vc_row".
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $name The name of the shortcode.
+	 *
+	 * @return string|null Null if the name has no underscore or hyphen after its first character.
+	 */
+	private static function get_shortcode_name_prefix( string $name ): ?string {
+		return 1 === preg_match( '@^[^_-]+[_-]@', $name, $prefix ) ? $prefix[0] : null;
 	}
 
 	/**
