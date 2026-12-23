@@ -614,6 +614,272 @@ class ShippingZoneTest extends UnitTest {
 		$this->assertEquals( 1, $shipping_zone->get_shipping_rates_count() );
 	}
 
+	public function test_syncs_the_rate_of_the_zone_the_checkout_uses_when_zones_overlap() {
+		$this->create_real_zones(
+			[
+				[
+					'locations' => [ [ 'NL', 'country' ] ],
+					'cost'      => '5',
+				],
+				[
+					'locations' => [ [ 'NL', 'country' ] ],
+					'cost'      => '9',
+				],
+			]
+		);
+
+		$checkout_zone    = WC_Shipping_Zones::get_zone_matching_package(
+			[
+				'destination' => [
+					'country'  => 'NL',
+					'state'    => '',
+					'postcode' => '1012 AB',
+				],
+			]
+		);
+		$checkout_methods = array_values( $checkout_zone->get_shipping_methods( true ) );
+		$this->assertCount( 1, $checkout_methods );
+		$this->assertEquals( 5, $checkout_methods[0]->get_option( 'cost' ) );
+
+		$shipping_zone = $this->create_shipping_zone_with_real_zones();
+		foreach ( [ 'get_shipping_rates_for_country', 'get_shipping_rates_grouped_by_country' ] as $method ) {
+			$location_rates = $shipping_zone->$method( 'NL' );
+			$this->assertCount( 1, $location_rates, $method );
+			$this->assertEquals( 5, $location_rates[0]->get_shipping_rate()->get_rate(), $method );
+		}
+	}
+
+	/**
+	 * @dataProvider provide_overlapping_zones
+	 *
+	 * @param array   $zones          Zones in the order WooCommerce matches them, see `create_real_zones()`.
+	 * @param string  $country_code   The country to get the rates for.
+	 * @param float[] $expected_rates The expected rates, keyed by location.
+	 */
+	public function test_overlapping_zones( array $zones, string $country_code, array $expected_rates ) {
+		$this->create_real_zones( $zones );
+
+		$rates = [];
+		foreach ( $this->create_shipping_zone_with_real_zones()->get_shipping_rates_for_country( $country_code ) as $location_rate ) {
+			$rates[ (string) $location_rate->get_location() ] = $location_rate->get_shipping_rate()->get_rate();
+		}
+
+		$this->assertEquals( $expected_rates, $rates );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public function provide_overlapping_zones(): array {
+		$netherlands           = [ [ 'NL', 'country' ] ];
+		$netherlands_postcodes = [ [ 'NL', 'country' ], [ '1000...1099', 'postcode' ] ];
+		$california            = [ [ 'US:CA', 'state' ] ];
+		$united_states         = [ [ 'US', 'country' ] ];
+
+		return [
+			'country before its continent'                => [
+				[
+					[
+						'locations' => $netherlands,
+						'cost'      => '5',
+					],
+					[
+						'locations' => [ [ 'EU', 'continent' ] ],
+						'cost'      => '9',
+					],
+				],
+				'NL',
+				[ 'NL' => 5 ],
+			],
+			'continent before one of its countries'       => [
+				[
+					[
+						'locations' => [ [ 'EU', 'continent' ] ],
+						'cost'      => '5',
+					],
+					[
+						'locations' => $netherlands,
+						'cost'      => '9',
+					],
+				],
+				'NL',
+				[ 'NL' => 5 ],
+			],
+			'same state twice'                            => [
+				[
+					[
+						'locations' => $california,
+						'cost'      => '5',
+					],
+					[
+						'locations' => $california,
+						'cost'      => '9',
+					],
+				],
+				'US',
+				[ 'US_CA' => 5 ],
+			],
+			'country before one of its states'            => [
+				[
+					[
+						'locations' => $united_states,
+						'cost'      => '5',
+					],
+					[
+						'locations' => $california,
+						'cost'      => '9',
+					],
+				],
+				'US',
+				[ 'US' => 5 ],
+			],
+			'state before its country'                    => [
+				[
+					[
+						'locations' => $california,
+						'cost'      => '5',
+					],
+					[
+						'locations' => $united_states,
+						'cost'      => '9',
+					],
+				],
+				'US',
+				[
+					'US_CA' => 5,
+					'US'    => 9,
+				],
+			],
+			'postcodes before their country, with regional shipping' => [
+				[
+					[
+						'locations' => [ [ 'US', 'country' ], [ '90210', 'postcode' ] ],
+						'cost'      => '5',
+					],
+					[
+						'locations' => $united_states,
+						'cost'      => '9',
+					],
+				],
+				'US',
+				[
+					'US::US90210' => 5,
+					'US'          => 9,
+				],
+			],
+			'postcodes before their country, without regional shipping' => [
+				[
+					[
+						'locations' => $netherlands_postcodes,
+						'cost'      => '5',
+					],
+					[
+						'locations' => $netherlands,
+						'cost'      => '9',
+					],
+				],
+				'NL',
+				[ 'NL' => 9 ],
+			],
+			'state before its country, without regional shipping' => [
+				[
+					[
+						'locations' => [ [ 'ES:B', 'state' ] ],
+						'cost'      => '5',
+					],
+					[
+						'locations' => [ [ 'ES', 'country' ] ],
+						'cost'      => '9',
+					],
+				],
+				'ES',
+				[ 'ES' => 9 ],
+			],
+			'country between two zones with some of its postcodes' => [
+				[
+					[
+						'locations' => $netherlands_postcodes,
+						'cost'      => '5',
+					],
+					[
+						'locations' => $netherlands,
+						'cost'      => '9',
+					],
+					[
+						'locations' => $netherlands_postcodes,
+						'cost'      => '7',
+					],
+				],
+				'NL',
+				[ 'NL' => 9 ],
+			],
+			'first zone has no supported shipping method' => [
+				[
+					[ 'locations' => $netherlands ],
+					[
+						'locations' => $netherlands,
+						'cost'      => '9',
+					],
+				],
+				'NL',
+				[ 'NL' => 9 ],
+			],
+			'zone without supported shipping method after some postcodes' => [
+				[
+					[
+						'locations' => $netherlands_postcodes,
+						'cost'      => '5',
+					],
+					[ 'locations' => $netherlands ],
+					[
+						'locations' => $netherlands,
+						'cost'      => '9',
+					],
+				],
+				'NL',
+				[ 'NL' => 9 ],
+			],
+			'first zone only has free shipping from a minimum amount' => [
+				[
+					[
+						'locations'  => $netherlands,
+						'min_amount' => '50',
+					],
+					[
+						'locations' => $netherlands,
+						'cost'      => '9',
+					],
+				],
+				'NL',
+				[ 'NL' => 9 ],
+			],
+		];
+	}
+
+	public function test_overlapping_zones_do_not_change_the_use_of_rest_of_world() {
+		$shipping_zone = $this->create_shipping_zone(
+			[
+				1 => [
+					'locations' => [ [ 'country', 'MU' ] ],
+					'rates'     => [ new ShippingRate( 5 ) ],
+				],
+				2 => [
+					'locations' => [ [ 'country', 'MU' ] ],
+					'rates'     => [ new ShippingRate( 9 ) ],
+				],
+				0 => [ 'rates' => [ new ShippingRate( 10 ) ] ],
+			],
+			[
+				'MU' => 'Mauritius',
+				'MZ' => 'Mozambique',
+			]
+		);
+
+		$this->assertEquals( 5, $shipping_zone->get_shipping_rates_for_country( 'MU' )[0]->get_shipping_rate()->get_rate() );
+		$this->assertEquals( 10, $shipping_zone->get_shipping_rates_for_country( 'MZ' )[0]->get_shipping_rate()->get_rate() );
+		$this->assertEquals( 2, $shipping_zone->get_shipping_rates_count() );
+	}
+
 	public function test_subclass_parsing_zones_without_coverage_does_not_use_rest_of_world() {
 		$wc = $this->createMock( WC::class );
 		$wc->method( 'get_shipping_countries' )->willReturn( [ 'MZ' => 'Mozambique' ] );
@@ -629,6 +895,58 @@ class ShippingZoneTest extends UnitTest {
 
 		$this->assertEmpty( $shipping_zone->get_shipping_rates_for_country( 'MZ' ) );
 		$this->assertEquals( 0, $shipping_zone->get_shipping_rates_count() );
+	}
+
+	/**
+	 * Saves WooCommerce shipping zones. The zones are saved last to first, so that only their order, and not their ID,
+	 * puts them in the given sequence.
+	 *
+	 * @param array[] $zones Zones in the order WooCommerce matches them, each with `locations` (a list of `[ code, type ]`
+	 *                       pairs) and either `cost` (flat rate), `min_amount` (free shipping from that amount), or
+	 *                       neither (local pickup, which has no rate to sync).
+	 */
+	private function create_real_zones( array $zones ): void {
+		foreach ( array_reverse( $zones, true ) as $order => $zone_data ) {
+			$zone = new WC_Shipping_Zone();
+			$zone->set_zone_name( "Zone {$order}" );
+			$zone->set_zone_order( $order );
+			foreach ( $zone_data['locations'] as [ $code, $type ] ) {
+				$zone->add_location( $code, $type );
+			}
+			$zone->save();
+
+			if ( isset( $zone_data['cost'] ) ) {
+				$instance_id = $zone->add_shipping_method( 'flat_rate' );
+				update_option( "woocommerce_flat_rate_{$instance_id}_settings", [ 'cost' => $zone_data['cost'] ] );
+			} elseif ( isset( $zone_data['min_amount'] ) ) {
+				$instance_id = $zone->add_shipping_method( 'free_shipping' );
+				update_option(
+					"woocommerce_free_shipping_{$instance_id}_settings",
+					[
+						'requires'   => 'min_amount',
+						'min_amount' => $zone_data['min_amount'],
+					]
+				);
+			} else {
+				$zone->add_shipping_method( 'local_pickup' );
+			}
+		}
+	}
+
+	/**
+	 * Creates a ShippingZone instance that reads the saved WooCommerce shipping zones.
+	 *
+	 * @return ShippingZone
+	 */
+	private function create_shipping_zone_with_real_zones(): ShippingZone {
+		$wc = new WC( new WC_Countries() );
+
+		return new ShippingZone(
+			$wc,
+			woogle_get_container()->get( ZoneLocationsParser::class ),
+			new ZoneMethodsParser( $wc ),
+			new LocationRatesProcessor()
+		);
 	}
 
 	/**

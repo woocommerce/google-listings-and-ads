@@ -205,13 +205,26 @@ class ShippingZone implements Service {
 		$this->location_rates = [];
 
 		$covered_countries  = [];
+		$covered_locations  = [];
 		$has_catch_all_zone = false;
 
 		foreach ( $this->wc->get_shipping_zones() as $zone ) {
 			$zone           = $this->wc->get_shipping_zone( $zone['zone_id'] );
 			$zone_locations = $this->locations_parser->parse( $zone );
 			$shipping_rates = $this->methods_parser->parse( $zone );
+
+			// The checkout uses the first zone that matches, so a later zone never applies to the locations covered so far.
+			$zone_locations = array_filter(
+				$zone_locations,
+				function ( ShippingLocation $location ) use ( $covered_locations ) {
+					return ! isset( $covered_locations[ $location->get_country() ] ) && ! isset( $covered_locations[ (string) $location ] );
+				}
+			);
 			$this->map_rates_to_locations( $shipping_rates, $zone_locations );
+
+			if ( ! empty( $shipping_rates ) ) {
+				$covered_locations += $this->get_covered_locations( $zone, $zone_locations );
+			}
 
 			$zone_countries = $this->get_zone_countries( $zone );
 			if ( null === $zone_countries ) {
@@ -223,6 +236,72 @@ class ShippingZone implements Service {
 
 		$this->covered_countries  = $covered_countries;
 		$this->has_catch_all_zone = $has_catch_all_zone;
+	}
+
+	/**
+	 * Returns the locations that a WooCommerce shipping zone covers entirely, and has shipping rates for.
+	 *
+	 * @param WC_Shipping_Zone   $zone
+	 * @param ShippingLocation[] $locations The locations of the zone that its rates are mapped to.
+	 *
+	 * @return bool[] Array keys are location keys. The location key of a whole country is its country code.
+	 *
+	 * @since x.x.x
+	 */
+	private function get_covered_locations( WC_Shipping_Zone $zone, array $locations ): array {
+		$covered_locations = [];
+		$covered_countries = $this->get_entirely_covered_countries( $zone );
+
+		foreach ( $locations as $location ) {
+			$country_code = $location->get_country();
+			$location_key = (string) $location;
+
+			// Without regional shipping, some states or postcodes of a country are also mapped to the whole country.
+			if ( $location_key === $country_code && ! in_array( $country_code, $covered_countries, true ) ) {
+				continue;
+			}
+
+			// Processing can discard all rates, such as free shipping from a minimum amount without a flat rate.
+			if ( empty( $this->rates_processor->process( $this->location_rates[ $country_code ][ $location_key ] ?? [] ) ) ) {
+				continue;
+			}
+
+			$covered_locations[ $location_key ] = true;
+		}
+
+		return $covered_locations;
+	}
+
+	/**
+	 * Returns the countries that a WooCommerce shipping zone covers entirely, and not only some states or postcodes.
+	 *
+	 * @param WC_Shipping_Zone $zone
+	 *
+	 * @return string[]
+	 *
+	 * @since x.x.x
+	 */
+	private function get_entirely_covered_countries( WC_Shipping_Zone $zone ): array {
+		$countries = [];
+
+		foreach ( (array) $zone->get_zone_locations( 'edit' ) as $location ) {
+			$code = strtoupper( (string) ( $location->code ?? '' ) );
+
+			switch ( $location->type ?? '' ) {
+				case 'postcode':
+					return [];
+				case 'country':
+					$countries[] = $code;
+					break;
+				case 'continent':
+					$countries = array_merge( $countries, $this->wc->get_continents()[ $code ]['countries'] ?? [] );
+					break;
+				default:
+					break;
+			}
+		}
+
+		return $countries;
 	}
 
 	/**
