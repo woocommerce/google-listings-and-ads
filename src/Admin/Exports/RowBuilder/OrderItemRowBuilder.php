@@ -61,6 +61,11 @@ class OrderItemRowBuilder implements ExportableRowBuilderInterface {
 
 		// Refunds use negative quantity.
 		$quantity = absint( $item->get_quantity() );
+		$subtotal = abs( (float) $item->get_subtotal() );
+		$total    = abs( (float) $item->get_total() );
+
+		// A refund by amount has no quantity, so its unit prices are the refunded amounts.
+		$units = max( 1, $quantity );
 
 		return [
 			/**
@@ -148,7 +153,7 @@ class OrderItemRowBuilder implements ExportableRowBuilderInterface {
 			 *
 			 * @param float
 			 */
-			'item_unit_price'            => absint( $item->get_subtotal() ) / $quantity,
+			'item_unit_price'            => $subtotal / $units,
 
 			/**
 			 * Item unit discounted price.
@@ -167,7 +172,7 @@ class OrderItemRowBuilder implements ExportableRowBuilderInterface {
 			 *
 			 * @param float
 			 */
-			'item_unit_discounted_price' => absint( $item->get_total() ) / $quantity,
+			'item_unit_discounted_price' => $total / $units,
 
 			/**
 			 * Item Price.
@@ -186,7 +191,7 @@ class OrderItemRowBuilder implements ExportableRowBuilderInterface {
 			 *
 			 * @param float
 			 */
-			'item_price'                 => absint( $item->get_subtotal() ),
+			'item_price'                 => $subtotal,
 
 			/**
 			 * Item discounted price.
@@ -204,7 +209,7 @@ class OrderItemRowBuilder implements ExportableRowBuilderInterface {
 			 *
 			 * @param float
 			 */
-			'item_discounted_price'      => absint( $item->get_total() ),
+			'item_discounted_price'      => $total,
 
 			/**
 			 * Coupons.
