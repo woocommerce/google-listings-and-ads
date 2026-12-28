@@ -193,6 +193,73 @@ class OrderItemRowBuilderTest extends UnitTest {
 		$this->assertEquals( $row['reversal_reason'], 'Test refund' );
 	}
 
+	public function test_keeps_the_decimals_of_prices() {
+		$item = $this->create_order_item( 3, 59.97, 0.99 );
+
+		$row = $this->builder->build_row( $item );
+
+		$this->assertEqualsWithDelta( 59.97, $row['item_price'], 0.0001 );
+		$this->assertEqualsWithDelta( 0.99, $row['item_discounted_price'], 0.0001 );
+		$this->assertEqualsWithDelta( 19.99, $row['item_unit_price'], 0.0001 );
+		$this->assertEqualsWithDelta( 0.33, $row['item_unit_discounted_price'], 0.0001 );
+	}
+
+	public function test_builds_row_for_refund_without_quantity() {
+		$item = $this->create_order_item( 1, 50, 50 );
+
+		$refund = wc_create_refund(
+			[
+				'order_id'   => $item->get_order_id(),
+				'amount'     => 12.5,
+				'line_items' => [
+					$item->get_id() => [
+						'qty'          => 0,
+						'refund_total' => 12.5,
+						'refund_tax'   => [],
+					],
+				],
+			]
+		);
+
+		$row = $this->builder->build_row( array_values( $refund->get_items() )[0] );
+
+		$this->assertSame( 'refund', $row['transaction_type'] );
+		$this->assertSame( 0, $row['quantity'] );
+		$this->assertSame( 12.5, $row['item_price'] );
+		$this->assertSame( 12.5, $row['item_discounted_price'] );
+		$this->assertSame( 12.5, $row['item_unit_price'] );
+		$this->assertSame( 12.5, $row['item_unit_discounted_price'] );
+	}
+
+	/**
+	 * Create an order with a single item.
+	 *
+	 * @param int   $quantity
+	 * @param float $subtotal
+	 * @param float $total
+	 *
+	 * @return WC_Order_Item_Product
+	 */
+	protected function create_order_item( int $quantity, float $subtotal, float $total ): WC_Order_Item_Product {
+		$this->middleware->method( 'get_wcs_mca_id' )->willReturn( self::TEST_WCS_MCA_ID );
+
+		$order = WC_Helper_Order::create_order();
+		foreach ( $order->get_items() as $existing_item ) {
+			$order->remove_item( $existing_item->get_id() );
+		}
+
+		$item = new WC_Order_Item_Product();
+		$item->set_product( WC_Helper_Product::create_simple_product() );
+		$item->set_quantity( $quantity );
+		$item->set_subtotal( $subtotal );
+		$item->set_total( $total );
+		$order->add_item( $item );
+		$order->calculate_totals();
+		$order->save();
+
+		return $item;
+	}
+
 	public function test_exception_thrown_if_mca_id_cannot_be_retrieved() {
 		$this->middleware->method( 'get_wcs_mca_id' )
 			->willThrowException( new Exception( 'Invalid response when retrieving MCA ID from WooCommerce Connect Server.' ) );
