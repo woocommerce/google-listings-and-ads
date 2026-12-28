@@ -39,8 +39,8 @@ class ShippingRate implements JsonSerializable {
 	public function __construct( float $rate ) {
 		// Google only accepts rates with two decimal places.
 		// We avoid using wc_format_decimal or number_format_i18n because these functions format numbers according to locale settings, which may include thousands separators and different decimal separators.
-		// At this stage, we want to ensure the number is formatted strictly as a float, with no thousands separators and a dot as the decimal separator.
-		$this->rate = (float) number_format( $rate, 2 );
+		// number_format() is not safe either: its thousands separator cuts the value off when it is cast back to a float.
+		$this->rate = round( $rate, 2 );
 	}
 
 	/**
