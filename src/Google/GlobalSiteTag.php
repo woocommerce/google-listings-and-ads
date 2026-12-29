@@ -1079,11 +1079,19 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			return '';
 		}
 
+		// Numbers like "+44 1629 582299" already contain a calling code, so it must not be prepended again.
+		// "00" is not the international prefix everywhere (Australia uses "0011"), so it only counts when
+		// the calling code of the customer's country follows, e.g. "0044 1629 582299" for GB.
+		$is_international = 1 === preg_match(
+			'/^[\s(]*(\+[\s().-]*[1-9]|00[\s().-]*' . ltrim( $calling_code, '+' ) . ')/',
+			$phone
+		);
+
 		// Remove any non-digit characters and the leading 0 from the phone number.
 		$phone = ltrim( preg_replace( '/[^0-9]/', '', $phone ), '0' );
 
-		// Prepend the calling code.
-		$phone = $calling_code . $phone;
+		// Prepend the calling code, or only the "+" when the number already contains one.
+		$phone = ( $is_international ? '+' : $calling_code ) . $phone;
 
 		// Validate the number is the correct length.
 		if ( strlen( $phone ) < 11 || strlen( $phone ) > 15 ) {

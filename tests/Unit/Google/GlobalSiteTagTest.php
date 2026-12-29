@@ -1594,6 +1594,70 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->assertStringContainsString( $phone_hash, $gtag );
 	}
 
+	/**
+	 * @dataProvider phone_provider
+	 *
+	 * @param string $phone    The phone number as the customer entered it.
+	 * @param string $country  The customer's billing country.
+	 * @param string $expected The expected E.164 phone number.
+	 */
+	public function test_enhanced_conversion_phone_formats( string $phone, string $country, string $expected ) {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		$this->wc->expects( $this->once() )
+			->method( 'get_customer_details' )
+			->willReturn(
+				[
+					'email'   => 'test@mail.test',
+					'phone'   => $phone,
+					'country' => $country,
+				]
+			);
+
+		$this->options->expects( $this->once() )->method( 'get' )->willReturn( true );
+
+		$gtag = $this->tag->get_enhanced_conversion_tag();
+
+		// The calling code the customer entered must not be prepended a second time.
+		$this->assertStringContainsString( 'sha256_phone_number', $gtag );
+		$this->assertStringContainsString( hash( 'sha256', $expected ), $gtag );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function phone_provider(): array {
+		return [
+			'GB with plus'               => [ '+44 1629 582299', 'GB', '+441629582299' ],
+			'GB with 00'                 => [ '0044 1629 582299', 'GB', '+441629582299' ],
+			'GB national'                => [ '01629 582299', 'GB', '+441629582299' ],
+			'GB with (+44)'              => [ '(+44) 1629 582299', 'GB', '+441629582299' ],
+			'US with plus'               => [ '+1 (415) 555-2671', 'US', '+14155552671' ],
+			'CZ with plus'               => [ '+420 777 123 456', 'CZ', '+420777123456' ],
+			'DE with plus'               => [ '+49 1512 3456789', 'DE', '+4915123456789' ],
+			'Other country than billing' => [ '+44 1629 582299', 'DE', '+441629582299' ],
+		];
+	}
+
+	public function test_enhanced_conversion_phone_with_other_international_prefix_is_not_sent() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		// "0011" is the international prefix in Australia, not "00" followed by the calling code 11.
+		$this->wc->expects( $this->once() )
+			->method( 'get_customer_details' )
+			->willReturn(
+				[
+					'email'   => 'test@mail.test',
+					'phone'   => '0011 44 1629 582299',
+					'country' => 'AU',
+				]
+			);
+
+		$this->options->expects( $this->once() )->method( 'get' )->willReturn( true );
+
+		$this->assertStringNotContainsString( 'sha256_phone_number', $this->tag->get_enhanced_conversion_tag() );
+	}
+
 	public function test_enhanced_conversion_data_is_empty_when_only_customer_phone_available() {
 		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
 
