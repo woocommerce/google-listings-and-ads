@@ -66,6 +66,7 @@ class SettingsController extends BaseOptionsController {
 					'methods'             => TransportMethods::EDITABLE,
 					'callback'            => $this->get_settings_endpoint_edit_callback(),
 					'permission_callback' => $this->get_permission_callback(),
+					'args'                => $this->get_endpoint_params(),
 				],
 				'schema' => $this->get_api_response_schema_callback(),
 			]
@@ -163,6 +164,36 @@ class SettingsController extends BaseOptionsController {
 				'data'    => array_merge( $mc_options, $gcr_options ),
 			];
 		};
+	}
+
+	/**
+	 * Get the request parameters for editing the settings, built from the schema.
+	 *
+	 * Schema defaults are left out on purpose: WordPress would add them to a request which omits
+	 * the field, and the stored setting would be overwritten. A null value is passed through
+	 * unchanged, which keeps the stored setting.
+	 *
+	 * @return array
+	 */
+	protected function get_endpoint_params(): array {
+		$params = [];
+
+		foreach ( $this->get_schema_properties() as $key => $property ) {
+			if ( ! in_array( 'edit', $property['context'] ?? [], true ) ) {
+				continue;
+			}
+
+			unset( $property['default'] );
+
+			// WordPress only skips null for validation, not for its default sanitization.
+			$property['sanitize_callback'] = static function ( $value, $request, $param ) {
+				return null === $value ? null : rest_parse_request_arg( $value, $request, $param );
+			};
+
+			$params[ $key ] = $property;
+		}
+
+		return $params;
 	}
 
 	/**

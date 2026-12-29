@@ -8,6 +8,7 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Shipping\ShippingZone;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Tests\Framework\RESTControllerUnitTest;
 use PHPUnit\Framework\MockObject\MockObject;
+use WP_REST_Request;
 
 /**
  * Class SettingsControllerTest
@@ -317,5 +318,90 @@ class SettingsControllerTest extends RESTControllerUnitTest {
 
 		$this->assertEquals( 200, $response->get_status() );
 		$this->assertEquals( 'bottom-left', $response->get_data()['data']['gcr_badge_widget_position'] );
+	}
+
+	public function test_edit_settings_converts_a_form_encoded_false_to_a_boolean() {
+		$this->mock_options( [], self::DEFAULT_GCR_OPTIONS );
+
+		$request = new WP_REST_Request( 'POST', self::ROUTE );
+		$request->set_header( 'Content-Type', 'application/x-www-form-urlencoded' );
+		$request->set_body_params( [ 'gcr_badge_widget_enabled' => 'false' ] );
+		$response = $this->server->dispatch_request( $request );
+
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertFalse( $response->get_data()['data']['gcr_badge_widget_enabled'] );
+	}
+
+	/**
+	 * @dataProvider invalid_settings_provider
+	 *
+	 * @param string $key
+	 * @param mixed  $value
+	 */
+	public function test_edit_settings_refuses_an_invalid_value( string $key, $value ) {
+		$this->options->expects( $this->never() )->method( 'update' );
+
+		$response = $this->do_request( self::ROUTE, 'POST', [ $key => $value ] );
+
+		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 'rest_invalid_param', $response->get_data()['code'] );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function invalid_settings_provider(): array {
+		return [
+			'unknown shipping rate'  => [ 'shipping_rate', 'free' ],
+			'unknown shipping time'  => [ 'shipping_time', 'automatic' ],
+			'unknown badge position' => [ 'gcr_badge_widget_position', 'top-left' ],
+			'text for a switch'      => [ 'gcr_badge_widget_enabled', 'no' ],
+		];
+	}
+
+	public function test_edit_settings_partial_update_keeps_the_other_stored_settings() {
+		$mc_options  = [
+			'shipping_rate' => 'manual',
+			'shipping_time' => 'manual',
+		];
+		$gcr_options = [
+			'gcr_collect_reviews_after_purchase' => true,
+			'gcr_badge_widget_enabled'           => true,
+			'gcr_badge_widget_position'          => 'bottom-left',
+		];
+		$this->mock_options( $mc_options, $gcr_options );
+
+		$this->options->expects( $this->exactly( 2 ) )->method( 'update' )->withConsecutive(
+			[ OptionsInterface::MERCHANT_CENTER, $this->identicalTo( $mc_options ) ],
+			[
+				OptionsInterface::GOOGLE_CUSTOMER_REVIEWS,
+				$this->identicalTo( array_merge( $gcr_options, [ 'gcr_badge_widget_enabled' => false ] ) ),
+			]
+		);
+
+		$response = $this->do_request( self::ROUTE, 'POST', [ 'gcr_badge_widget_enabled' => false ] );
+
+		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	public function test_edit_settings_null_keeps_the_stored_value() {
+		$mc_options = [
+			'shipping_rate' => 'flat',
+			'shipping_time' => 'manual',
+		];
+		$this->mock_options( $mc_options, self::DEFAULT_GCR_OPTIONS );
+
+		$response = $this->do_request(
+			self::ROUTE,
+			'POST',
+			[
+				'shipping_time'            => null,
+				'gcr_badge_widget_enabled' => null,
+			]
+		);
+
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertSame( 'manual', $response->get_data()['data']['shipping_time'] );
+		$this->assertFalse( $response->get_data()['data']['gcr_badge_widget_enabled'] );
 	}
 }
