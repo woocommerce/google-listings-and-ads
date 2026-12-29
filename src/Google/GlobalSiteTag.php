@@ -620,6 +620,12 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			return;
 		}
 
+		// WooCommerce shows this page for a declined payment too. Leave the order unmarked,
+		// so the purchase is still tracked if the customer pays for it later.
+		if ( $order->has_status( [ 'failed', 'cancelled' ] ) ) {
+			return;
+		}
+
 		if ( $this->defer_events ) {
 			// Queue each order once, and leave its tracked marker untouched until output completes.
 			$this->pending_events[ 'purchase_' . $order_id ] = function () use ( $ads_conversion_id, $ads_conversion_label, $order_id ) {

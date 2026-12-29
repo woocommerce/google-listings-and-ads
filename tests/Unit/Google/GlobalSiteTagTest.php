@@ -671,6 +671,47 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->assertSame( 1, (int) $order->get_meta( '_gla_tracked', true ) );
 	}
 
+	/**
+	 * @dataProvider provide_unpaid_order_statuses
+	 *
+	 * @param string $status
+	 */
+	public function test_purchase_event_waits_until_an_unpaid_order_is_paid( string $status ) {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( $status );
+		$order->save();
+
+		$scripts = [];
+		$this->wp->method( 'wp_print_inline_script_tag' )
+			->willReturnCallback(
+				function ( string $script ) use ( &$scripts ) {
+					$scripts[] = $script;
+				}
+			);
+
+		$this->tag->maybe_display_purchase_event_snippet( self::TEST_CONVERSION_ID, self::TEST_CONVERSION_LABEL, $order->get_id() );
+
+		$this->assertSame( [], $scripts );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( '_gla_tracked', true ) );
+
+		// The customer pays for the same order later.
+		$order->set_status( 'processing' );
+		$order->save();
+
+		$this->tag->maybe_display_purchase_event_snippet( self::TEST_CONVERSION_ID, self::TEST_CONVERSION_LABEL, $order->get_id() );
+
+		$this->assertStringStartsWith( 'gtag("event", "purchase"', $scripts[0] ?? '' );
+		$this->assertEquals( 1, wc_get_order( $order->get_id() )->get_meta( '_gla_tracked', true ) );
+	}
+
+	public function provide_unpaid_order_statuses(): array {
+		return [
+			'failed'    => [ 'failed' ],
+			'cancelled' => [ 'cancelled' ],
+		];
+	}
+
 	public function test_purchase_event_uses_period_decimal_separator_with_comma_locale() {
 		$original_locale = setlocale( LC_NUMERIC, 0 );
 		if ( false === setlocale( LC_NUMERIC, 'ro_RO.UTF-8', 'ro_RO', 'de_DE.UTF-8', 'de_DE', 'fr_FR.UTF-8', 'fr_FR' ) ) {
