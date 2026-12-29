@@ -17,6 +17,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class CleanupProductsJob extends AbstractProductSyncerBatchedJob {
 
+	use SyncedProductsCursorJobTrait;
+
 	/**
 	 * Get the name of the job.
 	 *
@@ -24,19 +26,6 @@ class CleanupProductsJob extends AbstractProductSyncerBatchedJob {
 	 */
 	public function get_name(): string {
 		return 'cleanup_products_job';
-	}
-
-	/**
-	 * Get a single batch of items.
-	 *
-	 * If no items are returned the job will stop.
-	 *
-	 * @param int $batch_number The batch number increments for each new batch in the job cycle.
-	 *
-	 * @return array
-	 */
-	public function get_batch( int $batch_number ): array {
-		return $this->product_repository->find_synced_product_ids( [], $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
 	}
 
 	/**

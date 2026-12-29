@@ -16,6 +16,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class DeleteAllProducts extends AbstractProductSyncerBatchedJob {
 
+	use SyncedProductsCursorJobTrait;
+
 	/**
 	 * Get the name of the job.
 	 *
@@ -23,19 +25,6 @@ class DeleteAllProducts extends AbstractProductSyncerBatchedJob {
 	 */
 	public function get_name(): string {
 		return 'delete_all_products';
-	}
-
-	/**
-	 * Get a single batch of items.
-	 *
-	 * If no items are returned the job will stop.
-	 *
-	 * @param int $batch_number The batch number increments for each new batch in the job cycle.
-	 *
-	 * @return int[]
-	 */
-	protected function get_batch( int $batch_number ): array {
-		return $this->product_repository->find_synced_product_ids( [], $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
 	}
 
 	/**
@@ -56,8 +45,8 @@ class DeleteAllProducts extends AbstractProductSyncerBatchedJob {
 	 *
 	 * @since 2.6.4
 	 *
-	 * @param int $final_batch_number The final batch number when the job was completed.
-	 *                                If equal to 1 then no items were processed by the job.
+	 * @param int $final_batch_number The last product ID the job reached. If equal to 0 then no items
+	 *                                were processed by the job.
 	 */
 	protected function handle_complete( int $final_batch_number ) {
 		$this->merchant_statuses->maybe_refresh_status_data( true );

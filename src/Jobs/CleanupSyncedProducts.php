@@ -19,6 +19,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class CleanupSyncedProducts extends AbstractProductSyncerBatchedJob {
 
+	use SyncedProductsCursorJobTrait;
+
 	/**
 	 * Get whether Merchant Center is connected.
 	 *
@@ -47,19 +49,6 @@ class CleanupSyncedProducts extends AbstractProductSyncerBatchedJob {
 	 */
 	public function can_schedule( $args = [] ): bool {
 		return ! $this->is_running( $args ) && ! $this->is_mc_connected();
-	}
-
-	/**
-	 * Get a single batch of items.
-	 *
-	 * If no items are returned the job will stop.
-	 *
-	 * @param int $batch_number The batch number increments for each new batch in the job cycle.
-	 *
-	 * @return int[]
-	 */
-	public function get_batch( int $batch_number ): array {
-		return $this->product_repository->find_synced_product_ids( [], $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
 	}
 
 	/**

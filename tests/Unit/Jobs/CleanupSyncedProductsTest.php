@@ -89,20 +89,20 @@ class CleanupSyncedProductsTest extends UnitTest {
 		$ids = [ 1, 2 ];
 
 		$this->product_repository->expects( $this->once() )
-			->method( 'find_synced_product_ids' )
+			->method( 'find_synced_product_ids_after_id' )
 			->willReturn( $ids );
 
 		$this->action_scheduler->expects( $this->exactly( 3 ) )
 			->method( 'schedule_immediate' )
 			->withConsecutive(
-				[ self::CREATE_BATCH_HOOK, [ 1 ] ],
+				[ self::CREATE_BATCH_HOOK, [ 0 ] ],
 				[ self::PROCESS_ITEM_HOOK, [ $ids ] ]
 			);
 
 		$this->job->schedule();
 
 		// Trigger first batch
-		do_action( self::CREATE_BATCH_HOOK, 1 );
+		do_action( self::CREATE_BATCH_HOOK, 0 );
 	}
 
 	public function test_schedule_multiple_batches() {
@@ -112,7 +112,7 @@ class CleanupSyncedProductsTest extends UnitTest {
 		$second_batch = array_slice( $ids, self::BATCH_SIZE, self::BATCH_SIZE );
 
 		$this->product_repository->expects( $this->exactly( 2 ) )
-			->method( 'find_synced_product_ids' )
+			->method( 'find_synced_product_ids_after_id' )
 			->will(
 				$this->onConsecutiveCalls(
 					$first_batch,
@@ -123,18 +123,18 @@ class CleanupSyncedProductsTest extends UnitTest {
 		$this->action_scheduler->expects( $this->exactly( 5 ) )
 			->method( 'schedule_immediate' )
 			->withConsecutive(
-				[ self::CREATE_BATCH_HOOK, [ 1 ] ],
+				[ self::CREATE_BATCH_HOOK, [ 0 ] ],
 				[ self::PROCESS_ITEM_HOOK, [ $first_batch ] ],
-				[ self::CREATE_BATCH_HOOK, [ 2 ] ],
+				[ self::CREATE_BATCH_HOOK, [ max( $first_batch ) ] ],
 				[ self::PROCESS_ITEM_HOOK, [ $second_batch ] ],
-				[ self::CREATE_BATCH_HOOK, [ 3 ] ]
+				[ self::CREATE_BATCH_HOOK, [ max( $second_batch ) ] ]
 			);
 
 		$this->job->schedule();
 
 		// Trigger first two batches
-		do_action( self::CREATE_BATCH_HOOK, 1 );
-		do_action( self::CREATE_BATCH_HOOK, 2 );
+		do_action( self::CREATE_BATCH_HOOK, 0 );
+		do_action( self::CREATE_BATCH_HOOK, max( $first_batch ) );
 	}
 
 	public function test_process_items() {
