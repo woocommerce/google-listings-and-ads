@@ -113,7 +113,7 @@ class DeleteAllProductsTest extends UnitTest {
 	 */
 	public function test_single_empty_batch() {
 		$this->product_repository->expects( $this->once() )
-			->method( 'find_synced_product_ids' )
+			->method( 'find_synced_product_ids_after_id' )
 			->willReturn( [] );
 
 		$this->action_scheduler
@@ -124,7 +124,7 @@ class DeleteAllProductsTest extends UnitTest {
 			->method( 'maybe_refresh_status_data' )
 			->with( true );
 
-		do_action( self::CREATE_BATCH_HOOK, 1 );
+		do_action( self::CREATE_BATCH_HOOK, 0 );
 	}
 
 	public function test_process_item() {

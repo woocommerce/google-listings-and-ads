@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\GoogleListingsAndAds\Jobs\Update;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\AbstractProductSyncerBatchedJob;
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\NonRetryableJobException;
+use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\SyncedProductsCursorJobTrait;
 use Automattic\WooCommerce\GoogleListingsAndAds\Product\ProductSyncerException;
 
 defined( 'ABSPATH' ) || exit;
@@ -20,6 +21,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class CleanupProductTargetCountriesJob extends AbstractProductSyncerBatchedJob {
 
+	use SyncedProductsCursorJobTrait;
+
 	/**
 	 * Get the name of the job.
 	 *
@@ -27,19 +30,6 @@ class CleanupProductTargetCountriesJob extends AbstractProductSyncerBatchedJob {
 	 */
 	public function get_name(): string {
 		return 'cleanup_product_target_countries';
-	}
-
-	/**
-	 * Get a single batch of items.
-	 *
-	 * If no items are returned the job will stop.
-	 *
-	 * @param int $batch_number The batch number increments for each new batch in the job cycle.
-	 *
-	 * @return array
-	 */
-	public function get_batch( int $batch_number ): array {
-		return $this->product_repository->find_synced_product_ids( [], $this->get_batch_size(), $this->get_query_offset( $batch_number ) );
 	}
 
 	/**
