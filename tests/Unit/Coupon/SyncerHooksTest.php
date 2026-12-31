@@ -80,6 +80,31 @@ class SyncerHooksTest extends ContainerAwareUnitTest {
 		$coupon->save();
 	}
 
+	public function test_default_published_coupon_is_sync_ready_after_save() {
+		$coupon = new WC_Coupon();
+		$coupon->set_code( 'default-publication' );
+		$coupon->save();
+		$this->coupon_helper->mark_as_synced( $coupon, 'fake_google_id', 'US' );
+
+		$this->assertSame( 'publish', get_post_status( $coupon->get_id() ) );
+		$this->assertTrue( $this->coupon_helper->is_sync_ready( $coupon ) );
+	}
+
+	public function test_only_published_coupons_are_sync_ready() {
+		$coupon = new WC_Coupon();
+		$coupon->set_code( 'publication-status' );
+		$coupon->set_status( 'publish' );
+		$coupon->save();
+		$this->coupon_helper->mark_as_synced( $coupon, 'fake_google_id', 'US' );
+		$this->assertTrue( $this->coupon_helper->is_sync_ready( $coupon ) );
+
+		$coupon->set_status( 'draft' );
+		$this->assertFalse( $this->coupon_helper->is_sync_ready( $coupon ) );
+
+		$coupon->set_status( 'publish' );
+		$this->assertTrue( $this->coupon_helper->is_sync_ready( $coupon ) );
+	}
+
 	public function test_update_invisible_coupon_does_not_schedule_update_job() {
 		$this->set_mc_and_notifications();
 		$string_code = 'test_coupon_codes';

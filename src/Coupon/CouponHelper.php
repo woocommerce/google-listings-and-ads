@@ -206,6 +206,15 @@ class CouponHelper implements Service {
 	 * @return bool
 	 */
 	public function is_sync_ready( WC_Coupon $coupon ): bool {
+		$status = $coupon->get_status();
+		// WooCommerce can publish a new coupon without setting its in-memory status.
+		if ( ( null === $status || '' === $status ) && $coupon->get_id() ) {
+			$status = get_post_status( $coupon->get_id() );
+		}
+		if ( 'publish' !== $status ) {
+			return false;
+		}
+
 		return ( ChannelVisibility::SYNC_AND_SHOW ===
 			$this->get_channel_visibility( $coupon ) ) &&
 			( CouponSyncer::is_coupon_supported( $coupon ) ) &&
