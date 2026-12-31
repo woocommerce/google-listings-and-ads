@@ -206,6 +206,10 @@ class CouponHelper implements Service {
 	 * @return bool
 	 */
 	public function is_sync_ready( WC_Coupon $coupon ): bool {
+		if ( 'publish' !== $coupon->get_status() ) {
+			return false;
+		}
+
 		return ( ChannelVisibility::SYNC_AND_SHOW ===
 			$this->get_channel_visibility( $coupon ) ) &&
 			( CouponSyncer::is_coupon_supported( $coupon ) ) &&
