@@ -250,6 +250,9 @@ class ZoneMethodsParserTest extends UnitTest {
 
 	/**
 	 * @dataProvider class_rate_base_costs
+	 *
+	 * @param string $cost          Configured base cost.
+	 * @param bool   $has_base_rate Whether a base rate should be emitted.
 	 */
 	public function test_class_rate_does_not_imply_free_shipping( string $cost, bool $has_base_rate ) {
 		$class          = new \stdClass();
