@@ -36,11 +36,43 @@ class UpdateCoupon extends AbstractCouponSyncerJob implements
 	 * @throws CouponSyncerException If an error occurs. The exception will be logged by ActionScheduler.
 	 */
 	public function process_items( $coupon_ids ) {
+		$is_retry = ! empty( $coupon_ids['gla_retry'] );
+		unset( $coupon_ids['gla_retry'] );
+
 		foreach ( $coupon_ids as $coupon_id ) {
 			$coupon = $this->wc->maybe_get_coupon( $coupon_id );
 			if ( $coupon instanceof WC_Coupon &&
 				$this->coupon_helper->is_sync_ready( $coupon ) ) {
-				$this->coupon_syncer->update( $coupon );
+				if ( $is_retry ) {
+					$this->coupon_syncer->update( $coupon );
+					continue;
+				}
+
+				$retry   = false;
+				$collect = static function ( $failed ) use ( $coupon_id, &$retry ) {
+					if ( is_array( $failed ) && isset( $failed[ $coupon_id ] ) ) {
+						$retry = true;
+					}
+				};
+				add_action( 'woocommerce_gla_retry_update_coupons', $collect );
+				try {
+					$this->coupon_syncer->update( $coupon );
+				} finally {
+					remove_action( 'woocommerce_gla_retry_update_coupons', $collect );
+				}
+
+				if ( $retry ) {
+					$this->action_scheduler->schedule_single(
+						time() + 60,
+						$this->get_process_item_hook(),
+						[
+							[
+								$coupon_id,
+								'gla_retry' => true,
+							],
+						]
+					);
+				}
 			}
 		}
 	}
