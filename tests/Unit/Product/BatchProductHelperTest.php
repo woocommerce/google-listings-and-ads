@@ -2215,6 +2215,56 @@ class BatchProductHelperTest extends ContainerAwareUnitTest {
 		$this->assertSame( 'US', $results[0]['input']->get_feed_label() );
 	}
 
+	/**
+	 * @param string   $language        Product language.
+	 * @param string[] $expected_labels Expected feed labels.
+	 *
+	 * @dataProvider primary_language_currencies
+	 */
+	public function test_primary_market_only_emits_currencies_enabled_for_the_product_language( string $language, array $expected_labels ) {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->market_service->method( 'has_multilingual_support' )->willReturn( true );
+		$this->wpml->method( 'get_post_language' )->willReturn( $language );
+
+		$this->set_up_market_service_stubs(
+			[ 'US' ],
+			[
+				'primary' => [
+					'country'    => 'US',
+					'feed_label' => 'US',
+					'language'   => [ 'en', 'fr', 'de' ],
+					'currency'   => [ 'USD', 'EUR' ],
+				],
+			],
+			static function ( array $market, string $language ): array {
+				$enabled = [
+					'en' => [ 'USD' ],
+					'fr' => [ 'EUR' ],
+				];
+
+				return array_intersect( $market['currency'], $enabled[ $language ] ?? [] );
+			}
+		);
+
+		$this->validator->method( 'validate' )->willReturn( [] );
+		$this->rules_query->method( 'get_results' )->willReturn( [] );
+
+		$results = $this->batch_product_helper->generate_mapi_update_entries( [ $product ] );
+		$this->assertCount( count( $expected_labels ), $results );
+		foreach ( $results as $index => $entry ) {
+			$this->assertSame( $expected_labels[ $index ], $entry['input']->get_feed_label() );
+			$this->assertSame( $expected_labels, $entry['applicable_labels'] );
+		}
+	}
+
+	public static function primary_language_currencies(): array {
+		return [
+			'store currency only' => [ 'en', [ 'US' ] ],
+			'extra currency only' => [ 'fr', [ 'US-FR-EUR' ] ],
+			'no enabled currency' => [ 'de', [] ],
+		];
+	}
+
 	public function test_primary_entry_uses_store_currency_regardless_of_market_currency_array() {
 		$product = WC_Helper_Product::create_simple_product();
 
