@@ -120,6 +120,40 @@ class UpdateAllProductsTest extends UnitTest {
 		$this->job->init();
 	}
 
+	public function test_cursor_advances_even_if_the_entire_page_was_filtered_out() {
+		$page = new FilteredProductList( [], 2 );
+		$page->set_sync_cursor( 53 );
+
+		$this->product_repository->expects( $this->once() )
+			->method( 'find_sync_ready_products' )
+			->with( [ 'gla_after_id' => 17 ], 2, 0 )
+			->willReturn( $page );
+
+		$this->action_scheduler->expects( $this->once() )
+			->method( 'schedule_immediate' )
+			->with( self::CREATE_BATCH_HOOK, [ 3, 53 ] );
+
+		do_action( self::CREATE_BATCH_HOOK, 2, 17 );
+	}
+
+	public function test_custom_query_order_keeps_offset_pagination() {
+		$filter = static function ( $args ) {
+			$args['orderby'] = 'title';
+			return $args;
+		};
+		$this->product_repository->expects( $this->once() )
+			->method( 'find_sync_ready_products' )
+			->with( [], 2, 0 )
+			->willReturn( new FilteredProductList( [], 0 ) );
+
+		add_filter( 'woocommerce_gla_product_query_args', $filter );
+		try {
+			do_action( self::CREATE_BATCH_HOOK, 1 );
+		} finally {
+			remove_filter( 'woocommerce_gla_product_query_args', $filter );
+		}
+	}
+
 	public function test_job_name() {
 		$this->assertEquals( self::JOB_NAME, $this->job->get_name() );
 	}
@@ -198,7 +232,7 @@ class UpdateAllProductsTest extends UnitTest {
 
 		$this->product_repository->expects( $this->exactly( 3 ) )
 			->method( 'find_sync_ready_products' )
-			->withConsecutive( [ [], 2, 0 ], [ [], 2, 2 ], [ [], 2, 4 ] )
+			->withConsecutive( [ [ 'gla_after_id' => 0 ], 2, 0 ], [ [], 2, 2 ], [ [], 2, 4 ] )
 			->willReturnOnConsecutiveCalls( $batch_a, $batch_b, $batch_c );
 
 		$this->action_scheduler
@@ -232,7 +266,7 @@ class UpdateAllProductsTest extends UnitTest {
 
 		$this->product_repository->expects( $this->exactly( 3 ) )
 			->method( 'find_sync_ready_products' )
-			->withConsecutive( [ [], 2, 0 ], [ [], 2, 2 ], [ [], 2, 4 ] )
+			->withConsecutive( [ [ 'gla_after_id' => 0 ], 2, 0 ], [ [], 2, 2 ], [ [], 2, 4 ] )
 			->willReturnOnConsecutiveCalls( $batch_a, $batch_b, $batch_c );
 
 		$this->action_scheduler
@@ -270,7 +304,7 @@ class UpdateAllProductsTest extends UnitTest {
 
 		$this->product_repository->expects( $this->exactly( 3 ) )
 			->method( 'find_sync_ready_products' )
-			->withConsecutive( [ [], 2, 0 ], [ [], 2, 2 ], [ [], 2, 4 ] )
+			->withConsecutive( [ [ 'gla_after_id' => 0 ], 2, 0 ], [ [], 2, 2 ], [ [], 2, 4 ] )
 			->willReturnOnConsecutiveCalls( $batch_a, $batch_b, $batch_c );
 
 		$this->job->schedule();

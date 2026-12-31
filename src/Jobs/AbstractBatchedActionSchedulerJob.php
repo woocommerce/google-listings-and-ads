@@ -27,7 +27,7 @@ abstract class AbstractBatchedActionSchedulerJob extends AbstractActionScheduler
 	 * The job name is used to generate the schedule event name.
 	 */
 	public function init(): void {
-		add_action( $this->get_create_batch_hook(), [ $this, 'handle_create_batch_action' ] );
+		add_action( $this->get_create_batch_hook(), [ $this, 'handle_create_batch_action' ], 10, 2 );
 		parent::init();
 	}
 
@@ -121,8 +121,10 @@ abstract class AbstractBatchedActionSchedulerJob extends AbstractActionScheduler
 	 * @param int $batch_number The batch number for the new batch.
 	 */
 	protected function schedule_create_batch_action( int $batch_number ) {
-		if ( $this->can_schedule( [ $batch_number ] ) ) {
-			$this->action_scheduler->schedule_immediate( $this->get_create_batch_hook(), [ $batch_number ] );
+		// Syncable product jobs can append a cursor. Keep the signature compatible with overrides.
+		$args = func_get_args();
+		if ( $this->can_schedule( $args ) ) {
+			$this->action_scheduler->schedule_immediate( $this->get_create_batch_hook(), $args );
 		}
 	}
 

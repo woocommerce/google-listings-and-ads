@@ -33,6 +33,25 @@ class FilteredProductList implements Countable {
 	 */
 	protected $unfiltered_count;
 
+	/** @var int|null Last ID before product filtering, for cursor-based sync jobs only. */
+	private $sync_cursor;
+
+	/**
+	 * @since x.x.x
+	 * @param int $id Last unfiltered ID.
+	 */
+	public function set_sync_cursor( int $id ): void {
+		$this->sync_cursor = $id;
+	}
+
+	/**
+	 * @since x.x.x
+	 * @return int|null Last unfiltered ID, or null for offset pages.
+	 */
+	public function get_sync_cursor(): ?int {
+		return $this->sync_cursor;
+	}
+
 	/**
 	 * FilteredProductList constructor.
 	 *

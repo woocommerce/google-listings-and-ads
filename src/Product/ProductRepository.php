@@ -230,9 +230,78 @@ class ProductRepository implements Service {
 	 * @return FilteredProductList List of WooCommerce product objects after filtering.
 	 */
 	public function find_sync_ready_products( array $args = [], int $limit = - 1, int $offset = 0 ): FilteredProductList {
-		$results = $this->find( $this->get_sync_ready_products_query_args( $args ), $limit, $offset );
+		$last_id = $args['gla_after_id'] ?? null;
+		unset( $args['gla_after_id'] );
+		$args = $this->get_sync_ready_products_query_args( $args );
 
-		return $this->product_filter->filter_sync_ready_products( $results );
+		if ( ! is_int( $last_id ) ) {
+			return $this->product_filter->filter_sync_ready_products( $this->find( $args, $limit, $offset ) );
+		}
+
+		$results  = $this->find_sync_page( $args, $limit, $last_id );
+		$cursor   = $results ? end( $results )->get_id() : null;
+		$filtered = $this->product_filter->filter_sync_ready_products( $results );
+		if ( null !== $cursor ) {
+			// Even a fully rejected page must advance past its last raw product.
+			$filtered->set_sync_cursor( $cursor );
+		}
+
+		return $filtered;
+	}
+
+	/**
+	 * Avoid the broad postmeta joins and OFFSET on full syncs. Scope the SQL to the
+	 * marked product query, since loading products can itself run nested queries.
+	 *
+	 * @param array $args    Sync-ready product query arguments.
+	 * @param int   $limit   Page size.
+	 * @param int   $last_id Previous page's last product ID.
+	 * @return WC_Product[]
+	 */
+	private function find_sync_page( array $args, int $limit, int $last_id ): array {
+		global $wpdb;
+
+		$args['orderby']       = 'ID';
+		$args['order']         = 'ASC';
+		$args['gla_sync_page'] = true;
+
+		// Only replace the default visibility clauses. Respect repository overrides.
+		$visibility = ( $args['meta_query'] ?? null ) === self::get_sync_ready_products_meta_query();
+		if ( $visibility ) {
+			unset( $args['meta_query'] );
+		}
+
+		$where_filter = function ( $where, $query ) use ( $wpdb, $last_id, $visibility ) {
+			if ( ! $query->get( 'gla_sync_page' ) ) {
+				return $where;
+			}
+
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$where .= $wpdb->prepare( " AND {$wpdb->posts}.ID > %d", $last_id );
+			if ( $visibility ) {
+				$where .= $wpdb->prepare(
+					" AND ( NOT EXISTS (
+						SELECT 1 FROM {$wpdb->postmeta} AS gla_visibility
+						WHERE gla_visibility.post_id = {$wpdb->posts}.ID AND gla_visibility.meta_key = %s
+					) OR EXISTS (
+						SELECT 1 FROM {$wpdb->postmeta} AS gla_visible
+						WHERE gla_visible.post_id = {$wpdb->posts}.ID AND gla_visible.meta_key = %s AND gla_visible.meta_value != %s
+					) )",
+					$this->prefix_meta_key( ProductMetaHandler::KEY_VISIBILITY ),
+					$this->prefix_meta_key( ProductMetaHandler::KEY_VISIBILITY ),
+					ChannelVisibility::DONT_SYNC_AND_SHOW
+				);
+			}
+			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			return $where;
+		};
+
+		add_filter( 'posts_where', $where_filter, 10, 2 );
+		try {
+			return $this->find( $args, $limit );
+		} finally {
+			remove_filter( 'posts_where', $where_filter );
+		}
 	}
 
 	/**
