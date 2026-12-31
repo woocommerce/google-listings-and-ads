@@ -107,7 +107,7 @@ class UpdateSyncableProductsCountTest extends UnitTest {
 
 		$this->product_repository->expects( $this->exactly( 3 ) )
 			->method( 'find_sync_ready_products' )
-			->withConsecutive( [ [], self::BATCH_SIZE, 0 ], [ [], self::BATCH_SIZE, 2 ], [ [], self::BATCH_SIZE, 4 ] )
+			->withConsecutive( [ [ 'gla_after_id' => 0 ], self::BATCH_SIZE, 0 ], [ [], self::BATCH_SIZE, 2 ], [ [], self::BATCH_SIZE, 4 ] )
 			->willReturnOnConsecutiveCalls( $batch_a, $batch_b, $batch_c );
 
 		$this->product_helper->expects( $this->exactly( 2 ) )
@@ -175,7 +175,7 @@ class UpdateSyncableProductsCountTest extends UnitTest {
 
 		$this->product_repository->expects( $this->exactly( 3 ) )
 			->method( 'find_sync_ready_products' )
-			->withConsecutive( [ [], self::BATCH_SIZE, 0 ], [ [], self::BATCH_SIZE, 2 ], [ [], self::BATCH_SIZE, 4 ] )
+			->withConsecutive( [ [ 'gla_after_id' => 0 ], self::BATCH_SIZE, 0 ], [ [], self::BATCH_SIZE, 2 ], [ [], self::BATCH_SIZE, 4 ] )
 			->willReturnOnConsecutiveCalls( $batch_a, $batch_b, $batch_c );
 
 		$this->product_helper->expects( $this->exactly( 2 ) )
@@ -219,7 +219,7 @@ class UpdateSyncableProductsCountTest extends UnitTest {
 
 		$this->product_repository->expects( $this->once() )
 			->method( 'find_sync_ready_products' )
-			->with( [], self::BATCH_SIZE, 0 )
+			->with( [ 'gla_after_id' => 0 ], self::BATCH_SIZE, 0 )
 			->willReturn( $batch );
 
 		$this->options->expects( $this->once() )
@@ -257,7 +257,7 @@ class UpdateSyncableProductsCountTest extends UnitTest {
 		$this->product_repository->expects( $this->exactly( 3 ) )
 			->method( 'find_sync_ready_products' )
 			->withConsecutive(
-				[ [], self::BATCH_SIZE, 0 ],
+				[ [ 'gla_after_id' => 0 ], self::BATCH_SIZE, 0 ],
 				[ [], self::BATCH_SIZE, 2 ],
 				[ [], self::BATCH_SIZE, 4 ],
 			)
@@ -316,7 +316,7 @@ class UpdateSyncableProductsCountTest extends UnitTest {
 
 		$this->product_repository->expects( $this->exactly( 3 ) )
 			->method( 'find_sync_ready_products' )
-			->withConsecutive( [ [], self::BATCH_SIZE, 0 ], [ [], self::BATCH_SIZE, 2 ], [ [], self::BATCH_SIZE, 4 ] )
+			->withConsecutive( [ [ 'gla_after_id' => 0 ], self::BATCH_SIZE, 0 ], [ [], self::BATCH_SIZE, 2 ], [ [], self::BATCH_SIZE, 4 ] )
 			->willReturnOnConsecutiveCalls( $batch_a, $batch_b, $batch_c );
 
 		$this->product_helper->expects( $this->exactly( 2 ) )

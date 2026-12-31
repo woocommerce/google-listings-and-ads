@@ -256,6 +256,51 @@ class ProductRepositoryTest extends ContainerAwareUnitTest {
 		$this->assertCount( 2, $ids );
 	}
 
+	public function test_sync_page_preserves_existing_query_for_conflicting_visibility_rows() {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->product_meta->update_visibility( $product, ChannelVisibility::SYNC_AND_SHOW );
+		add_post_meta( $product->get_id(), '_wc_gla_visibility', ChannelVisibility::DONT_SYNC_AND_SHOW );
+
+		$legacy = $this->product_repository->find_sync_ready_products( [], 1 );
+		$page   = $this->product_repository->find_sync_ready_products( [ 'gla_after_id' => 0 ], 1 );
+
+		$this->assertSame( 1, $legacy->get_unfiltered_count() );
+		$this->assertSame( $legacy->get_unfiltered_count(), $page->get_unfiltered_count() );
+		$this->assertSame( $legacy->get_product_ids(), $page->get_product_ids() );
+		$this->assertSame( $product->get_id(), $page->get_sync_cursor() );
+	}
+
+	public function test_sync_page_uses_last_raw_id_and_avoids_visibility_joins() {
+		global $wpdb;
+
+		$before = WC_Helper_Product::create_simple_product();
+		$hidden = WC_Helper_Product::create_simple_product();
+		$this->product_meta->update_visibility( $hidden, ChannelVisibility::DONT_SYNC_AND_SHOW );
+		$failed = WC_Helper_Product::create_simple_product();
+		$this->product_meta->update_failed_sync_attempts( $failed, ProductSyncer::FAILURE_THRESHOLD + 1 );
+		$this->product_meta->update_sync_failed_at( $failed, strtotime( '+1 year' ) );
+		$after = WC_Helper_Product::create_simple_product();
+
+		$requests = [];
+		$capture  = static function ( $sql ) use ( &$requests ) {
+			$requests[] = $sql;
+			return $sql;
+		};
+		add_filter( 'posts_request', $capture );
+		try {
+			$page = $this->product_repository->find_sync_ready_products( [ 'gla_after_id' => $before->get_id() ], 1 );
+		} finally {
+			remove_filter( 'posts_request', $capture );
+		}
+
+		$this->assertStringNotContainsString( "JOIN {$wpdb->postmeta}", $requests[0] );
+		$this->assertStringContainsString( 'NOT EXISTS', $requests[0] );
+		$this->assertSame( [], $page->get_product_ids() );
+		$this->assertSame( $failed->get_id(), $page->get_sync_cursor() );
+		$next = $this->product_repository->find_sync_ready_products( [ 'gla_after_id' => $page->get_sync_cursor() ], 1 );
+		$this->assertSame( [ $after->get_id() ], $next->get_product_ids() );
+	}
+
 	public function test_find_sync_ready_products() {
 		// create some products that are not sync ready
 
