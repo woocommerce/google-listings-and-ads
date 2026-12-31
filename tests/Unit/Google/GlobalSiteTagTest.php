@@ -671,6 +671,50 @@ class GlobalSiteTagTest extends UnitTest {
 		$this->assertSame( 1, (int) $order->get_meta( '_gla_tracked', true ) );
 	}
 
+	public function test_purchase_event_uses_the_filtered_product_id_in_both_scripts() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		$product    = WC_Helper_Product::create_simple_product();
+		$translated = WC_Helper_Product::create_simple_product();
+		$order      = $this->create_order_with( $product );
+		$item_id    = array_key_first( $order->get_items() );
+		$scripts    = $this->capture_inline_scripts_in_array();
+
+		add_filter(
+			'woocommerce_gla_purchase_event_items',
+			function ( $items, $purchase_order ) use ( $order, $item_id, $product, $translated ) {
+				$this->assertSame( $order->get_id(), $purchase_order->get_id() );
+				$this->assertSame( $item_id, $items[ $item_id ]['item']->get_id() );
+				$this->assertSame( $product->get_id(), $items[ $item_id ]['product_id'] );
+				$items[ $item_id ]['product_id'] = $translated->get_id();
+				return $items;
+			},
+			10,
+			2
+		);
+
+		$this->tag->maybe_display_purchase_event_snippet( self::TEST_CONVERSION_ID, self::TEST_CONVERSION_LABEL, $order->get_id() );
+
+		[ $ads, $gtm ] = $scripts->getArrayCopy();
+		$this->assertStringContainsString( 'id: "gla_' . $translated->get_id() . '"', $ads );
+		$this->assertStringContainsString( 'item_id: "gla_' . $translated->get_id() . '"', $gtm );
+	}
+
+	public function test_purchase_event_preserves_original_id_on_invalid_filter_result() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		add_filter( 'woocommerce_gla_purchase_event_items', '__return_false' );
+
+		$product = WC_Helper_Product::create_simple_product();
+		$order   = $this->create_order_with( $product );
+		$scripts = $this->capture_inline_scripts_in_array();
+
+		$this->tag->maybe_display_purchase_event_snippet( self::TEST_CONVERSION_ID, self::TEST_CONVERSION_LABEL, $order->get_id() );
+
+		[ $ads, $gtm ] = $scripts->getArrayCopy();
+		$this->assertStringContainsString( 'id: "gla_' . $product->get_id() . '"', $ads );
+		$this->assertStringContainsString( 'item_id: "gla_' . $product->get_id() . '"', $gtm );
+	}
+
 	public function test_purchase_event_uses_period_decimal_separator_with_comma_locale() {
 		$original_locale = setlocale( LC_NUMERIC, 0 );
 		if ( false === setlocale( LC_NUMERIC, 'ro_RO.UTF-8', 'ro_RO', 'de_DE.UTF-8', 'de_DE', 'fr_FR.UTF-8', 'fr_FR' ) ) {
