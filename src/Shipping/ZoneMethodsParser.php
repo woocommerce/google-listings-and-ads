@@ -69,12 +69,10 @@ class ZoneMethodsParser implements Service {
 				$flat_rate            = $this->get_flat_rate_method_rate( $method );
 				$shipping_class_rates = $this->get_flat_rate_method_class_rates( $method );
 
-				// If the flat-rate method has no rate AND no shipping classes, we don't return it.
-				if ( null === $flat_rate && empty( $shipping_class_rates ) ) {
-					return [];
+				// An unavailable base rate must not become free shipping for products without a class.
+				if ( null !== $flat_rate ) {
+					$shipping_rates[] = new ShippingRate( $flat_rate );
 				}
-
-				$shipping_rates[] = new ShippingRate( (float) $flat_rate );
 
 				if ( ! empty( $shipping_class_rates ) ) {
 					foreach ( $shipping_class_rates as ['class' => $class, 'rate' => $rate] ) {

@@ -248,6 +248,47 @@ class ZoneMethodsParserTest extends UnitTest {
 		$this->assertEmpty( $this->methods_parser->parse( $zone ) );
 	}
 
+	/**
+	 * @dataProvider class_rate_base_costs
+	 */
+	public function test_class_rate_does_not_imply_free_shipping( string $cost, bool $has_base_rate ) {
+		$class          = new \stdClass();
+		$class->term_id = 1;
+		$class->slug    = 'heavy';
+		$this->wc->method( 'get_shipping_classes' )->willReturn( [ $class ] );
+
+		$flat_rate     = $this->createMock( WC_Shipping_Flat_Rate::class );
+		$flat_rate->id = ZoneMethodsParser::METHOD_FLAT_RATE;
+		$flat_rate->method( 'get_option' )->willReturnMap(
+			[
+				[ 'cost', null, $cost ],
+				[ 'class_cost_1', null, '25' ],
+			]
+		);
+
+		$zone = $this->createMock( WC_Shipping_Zone::class );
+		$zone->method( 'get_shipping_methods' )->willReturn( [ $flat_rate ] );
+
+		$rates = $this->methods_parser->parse( $zone );
+		$this->assertCount( $has_base_rate ? 2 : 1, $rates );
+		if ( $has_base_rate ) {
+			$this->assertSame( [], $rates[0]->get_applicable_classes() );
+			$this->assertTrue( $rates[0]->is_free() );
+		}
+
+		$class_rate = end( $rates );
+		$this->assertSame( [ 'heavy' ], $class_rate->get_applicable_classes() );
+		$this->assertSame( 25.0, $class_rate->get_rate() );
+	}
+
+	public static function class_rate_base_costs(): array {
+		return [
+			'formula'       => [ '10 * [qty]', false ],
+			'empty'         => [ '', false ],
+			'explicit zero' => [ '0', true ],
+		];
+	}
+
 	public function test_ignores_flat_rate_methods_with_no_rate() {
 		$flat_rate     = $this->createMock( WC_Shipping_Flat_Rate::class );
 		$flat_rate->id = ZoneMethodsParser::METHOD_FLAT_RATE;
