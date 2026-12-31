@@ -2,6 +2,8 @@
 declare(strict_types = 1);
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Jobs;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\Coupon\CouponSyncer;
+use Automattic\WooCommerce\GoogleListingsAndAds\Google\InvalidCouponEntry;
 use Automattic\WooCommerce\GoogleListingsAndAds\Coupon\CouponSyncerException;
 use Automattic\WooCommerce\GoogleListingsAndAds\Google\DeleteCouponEntry;
 
@@ -46,13 +48,63 @@ class DeleteCoupon extends AbstractCouponSyncerJob implements
 			);
 		}
 
-		$this->coupon_syncer->delete(
-			new DeleteCouponEntry(
-				$wc_coupon_id,
-				$google_promotion,
-				$google_ids
-			)
-		);
+		$entry = new DeleteCouponEntry( $wc_coupon_id, $google_promotion, $google_ids );
+		if ( ! empty( $coupon_entries['gla_retry'] ) ) {
+			// A coupon may have been restored and published again during the delay.
+			$coupon = $this->wc->maybe_get_coupon( $wc_coupon_id );
+			if ( $coupon instanceof \WC_Coupon && $this->coupon_helper->is_sync_ready( $coupon ) ) {
+				return;
+			}
+			$this->coupon_syncer->delete( $entry );
+			return;
+		}
+
+		// The retry action only carries one ID per coupon. Collect all failed
+		// countries from the result, keeping the expired promotion for trashed coupons.
+		$retry   = false;
+		$pending = [];
+		$collect = static function ( $failed ) use ( $wc_coupon_id, &$retry ) {
+			if ( is_array( $failed ) && isset( $failed[ $wc_coupon_id ] ) ) {
+				$retry = true;
+			}
+		};
+		$results = static function ( $deleted, $invalid ) use ( $wc_coupon_id, $google_ids, &$pending ) {
+			if ( ! is_array( $invalid ) ) {
+				return;
+			}
+			foreach ( $invalid as $error ) {
+				if ( $error instanceof InvalidCouponEntry && $wc_coupon_id === $error->get_wc_coupon_id()
+					&& $error->has_error( CouponSyncer::INTERNAL_ERROR_CODE ) ) {
+					$country = $error->get_target_country();
+					if ( isset( $google_ids[ $country ] ) ) {
+						$pending[ $country ] = $google_ids[ $country ];
+					}
+				}
+			}
+		};
+		add_action( 'woocommerce_gla_retry_delete_coupons', $collect );
+		add_action( 'woocommerce_gla_deleted_promotions', $results, 10, 2 );
+		try {
+			$this->coupon_syncer->delete( $entry );
+		} finally {
+			remove_action( 'woocommerce_gla_retry_delete_coupons', $collect );
+			remove_action( 'woocommerce_gla_deleted_promotions', $results );
+		}
+
+		if ( $retry && $pending ) {
+			$this->action_scheduler->schedule_single(
+				time() + 60,
+				$this->get_process_item_hook(),
+				[
+					[
+						$wc_coupon_id,
+						$google_promotion,
+						$pending,
+						'gla_retry' => true,
+					],
+				]
+			);
+		}
 	}
 
 	/**
