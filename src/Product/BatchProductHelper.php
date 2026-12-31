@@ -337,41 +337,57 @@ class BatchProductHelper implements Service {
 					// Merchant Center identity.
 					$main_feed_label = $this->market_service->get_main_feed_label();
 
-					$applicable_labels[] = $main_feed_label;
+					// The store currency is implicit even when it isn't listed in the market.
+					// Apply the same language restrictions to its bare label and the extra feeds.
+					$store_currency     = get_woocommerce_currency();
+					$primary_currencies = $this->market_service->get_participating_currencies( $primary_market );
+					array_unshift( $primary_currencies, $store_currency );
 
-					$validation_result = $this->validate_product(
-						$this->create_adapted_product( $product, $main_feed_label, $mapping_rules, $main_feed_label, $product_language )
-					);
-					if ( $validation_result instanceof BatchInvalidProductEntry ) {
-						$this->mark_as_invalid( $validation_result );
-
-						do_action(
-							'woocommerce_gla_debug_message',
-							sprintf( 'Skipping product (ID: %s) because it does not pass validation: %s', $product->get_id(), wp_json_encode( $validation_result ) ),
-							__METHOD__
+					if ( '' !== $product_language ) {
+						$primary_market['currency'] = array_values( array_unique( $primary_currencies ) );
+						$enabled                    = $this->market_service->get_market_currencies_for_language( $primary_market, $product_language );
+						$primary_currencies         = array_filter(
+							$primary_market['currency'],
+							static function ( string $currency ) use ( $enabled ): bool {
+								return in_array( $currency, $enabled, true );
+							}
 						);
-
-						continue;
 					}
 
-					// Add shipping for all countries across all markets.
-					$primary_input = $this->generate_product_input( $product, $main_feed_label, $main_feed_label, $this->market_service->get_all_countries(), $mapping_rules, $product_language );
-					$primary_hash  = $this->hash_entry_or_mark_invalid( $product, $primary_input );
+					if ( in_array( $store_currency, $primary_currencies, true ) ) {
+						$applicable_labels[] = $main_feed_label;
 
-					if ( null !== $primary_hash && ! $this->can_skip_unchanged_product( $product, $primary_hash, $primary_input->get_content_language(), $primary_input->get_feed_label() ) ) {
-						$product_entries[] = [
-							'product' => $product,
-							'country' => $main_feed_label,
-							'input'   => $primary_input,
-							'hash'    => $primary_hash,
-						];
+						$validation_result = $this->validate_product(
+							$this->create_adapted_product( $product, $main_feed_label, $mapping_rules, $main_feed_label, $product_language )
+						);
+						if ( $validation_result instanceof BatchInvalidProductEntry ) {
+							$this->mark_as_invalid( $validation_result );
+
+							do_action(
+								'woocommerce_gla_debug_message',
+								sprintf( 'Skipping product (ID: %s) because it does not pass validation: %s', $product->get_id(), wp_json_encode( $validation_result ) ),
+								__METHOD__
+							);
+
+							continue;
+						}
+
+						// Add shipping for all countries across all markets.
+						$primary_input = $this->generate_product_input( $product, $main_feed_label, $main_feed_label, $this->market_service->get_all_countries(), $mapping_rules, $product_language );
+						$primary_hash  = $this->hash_entry_or_mark_invalid( $product, $primary_input );
+
+						if ( null !== $primary_hash && ! $this->can_skip_unchanged_product( $product, $primary_hash, $primary_input->get_content_language(), $primary_input->get_feed_label() ) ) {
+							$product_entries[] = [
+								'product' => $product,
+								'country' => $main_feed_label,
+								'input'   => $primary_input,
+								'hash'    => $primary_hash,
+							];
+						}
 					}
 
-					// The bare-label entry above carries the store currency;
-					// each additional participating primary currency gets its
-					// own derived-label entry with converted prices.
-					foreach ( $this->market_service->get_participating_currencies( $primary_market ) as $primary_currency ) {
-						if ( get_woocommerce_currency() === $primary_currency ) {
+					foreach ( $primary_currencies as $primary_currency ) {
+						if ( $store_currency === $primary_currency ) {
 							continue;
 						}
 
