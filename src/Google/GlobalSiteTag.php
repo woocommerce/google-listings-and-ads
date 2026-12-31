@@ -628,11 +628,37 @@ class GlobalSiteTag implements Service, Registerable, Conditional, OptionsAwareI
 			return;
 		}
 
-		// Get the item info in the order
+		$items = [];
+		foreach ( $order->get_items() as $item_id => $item ) {
+			$items[ $item_id ] = [
+				'product_id' => $item->get_variation_id() ?: $item->get_product_id(),
+				'item'       => $item,
+			];
+		}
+
+		/**
+		 * Filters the product IDs reported to Google Ads and Tag Manager for a purchase.
+		 *
+		 * For example, multilingual stores can map a product to its translated feed ID.
+		 * Keep the order item keys and change only product_id. Missing or invalid IDs
+		 * fall back to the original variation or product ID.
+		 *
+		 * @since x.x.x
+		 *
+		 * @param array     $items Entries keyed by order item ID, each containing a positive
+		 *                         integer product_id and the original WC_Order_Item_Product item.
+		 * @param \WC_Order $order The order being tracked.
+		 */
+		$filtered_items = apply_filters( 'woocommerce_gla_purchase_event_items', $items, $order );
+
 		$item_info     = [];
 		$ga4_item_info = [];
-		foreach ( $order->get_items() as $item_id => $item ) {
-			$product_id   = $item->get_variation_id() ?: $item->get_product_id();
+		foreach ( $items as $item_id => $entry ) {
+			$filtered   = is_array( $filtered_items ) ? ( $filtered_items[ $item_id ] ?? null ) : null;
+			$id         = is_array( $filtered ) ? ( $filtered['product_id'] ?? null ) : null;
+			$product_id = is_int( $id ) && $id > 0 ? $id : $entry['product_id'];
+
+			$item         = $entry['item'];
 			$product_name = self::to_plain_text( $item->get_name() );
 			$quantity     = $item->get_quantity();
 			$price        = $order->get_item_total( $item );
