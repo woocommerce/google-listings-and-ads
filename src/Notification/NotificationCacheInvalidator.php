@@ -109,12 +109,12 @@ class NotificationCacheInvalidator implements ContainerAwareInterface, Registera
 	 * @return InvalidatableNotificationEvaluatorInterface[]
 	 */
 	protected function get_invalidatable_evaluators(): array {
-		if ( ! $this->container->has( NotificationEvaluatorInterface::class ) ) {
+		if ( ! $this->container->has( InvalidatableNotificationEvaluatorInterface::class ) ) {
 			return [];
 		}
 
 		return array_filter(
-			$this->container->get( NotificationEvaluatorInterface::class ),
+			$this->container->get( InvalidatableNotificationEvaluatorInterface::class ),
 			static function ( $evaluator ): bool {
 				return $evaluator instanceof InvalidatableNotificationEvaluatorInterface;
 			}

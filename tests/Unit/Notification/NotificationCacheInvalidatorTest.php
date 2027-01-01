@@ -175,7 +175,7 @@ class NotificationCacheInvalidatorTest extends UnitTest {
 
 	public function test_register_is_a_noop_when_no_evaluators_are_registered() {
 		$this->container->method( 'has' )
-			->with( NotificationEvaluatorInterface::class )
+			->with( InvalidatableNotificationEvaluatorInterface::class )
 			->willReturn( false );
 
 		$this->invalidator->register();
@@ -193,11 +193,11 @@ class NotificationCacheInvalidatorTest extends UnitTest {
 	 */
 	private function set_evaluators( array $evaluators ): void {
 		$this->container->method( 'has' )
-			->with( NotificationEvaluatorInterface::class )
+			->with( InvalidatableNotificationEvaluatorInterface::class )
 			->willReturn( true );
 
 		$this->container->method( 'get' )
-			->with( NotificationEvaluatorInterface::class )
+			->with( InvalidatableNotificationEvaluatorInterface::class )
 			->willReturn( $evaluators );
 	}
 

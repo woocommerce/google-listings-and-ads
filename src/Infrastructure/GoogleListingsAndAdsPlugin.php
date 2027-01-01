@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure;
 
 use Automattic\WooCommerce\GoogleListingsAndAds\Jobs\JobInitializer;
+use Automattic\WooCommerce\GoogleListingsAndAds\Internal\DependencyManagement\AbstractServiceProvider;
 use Automattic\WooCommerce\GoogleListingsAndAds\Internal\Requirements\PluginValidator;
 use Automattic\WooCommerce\GoogleListingsAndAds\Options\OptionsInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\Psr\Container\ContainerInterface;
@@ -128,7 +129,7 @@ final class GoogleListingsAndAdsPlugin implements Plugin {
 		}
 
 		/** @var Service[] $services */
-		$services = $this->container->get( Service::class );
+		$services = $this->container->get( AbstractServiceProvider::BOOTSTRAP_TAG );
 		foreach ( $services as $service ) {
 			if ( $service instanceof Registerable ) {
 				$service->register();

@@ -302,7 +302,8 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( MarketService::class, TargetAudience::class, ShippingRateQuery::class, ShippingTimeQuery::class, WC::class, WPML::class, JobRepository::class );
 
 		// Set up MerchantCenter service, and inflect classes that need it.
-		$this->share_with_tags( MerchantCenterService::class );
+		// Its constructor installs filters even when no other service requests it.
+		$this->share_with_tags( MerchantCenterService::class )->addTag( self::BOOTSTRAP_TAG );
 		$this->share_with_tags( MerchantAccessCircuitBreaker::class );
 
 		$this->getContainer()
@@ -454,7 +455,8 @@ class CoreServiceProvider extends AbstractServiceProvider {
 		$this->share_with_tags( TableManager::class, 'db_table' );
 		$this->share_with_tags( DBInstaller::class, TableManager::class, Migrator::class );
 
-		$this->share_with_tags( DeprecatedFilters::class );
+		// Its constructor installs filters even when no other service requests it.
+		$this->share_with_tags( DeprecatedFilters::class )->addTag( self::BOOTSTRAP_TAG );
 
 		$this->share_with_tags( LocationRatesProcessor::class );
 		$this->share_with_tags( ZoneLocationsParser::class, GoogleHelper::class );

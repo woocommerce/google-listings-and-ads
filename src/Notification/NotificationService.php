@@ -80,7 +80,17 @@ class NotificationService implements ContainerAwareInterface, OptionsAwareInterf
 	public function register(): void {
 		add_action( 'wp_login', [ $this, 'clear_login_scoped_dismissals' ], 10, 2 );
 
-		foreach ( $this->get_evaluators() as $evaluator ) {
+		// Keep custom evaluator discovery on subclasses. The built-in provider
+		// already tags resettable evaluators separately from display-only ones.
+		if ( self::class === static::class ) {
+			$evaluators = $this->container->has( ResettableNotificationEvaluatorInterface::class )
+				? $this->container->get( ResettableNotificationEvaluatorInterface::class )
+				: [];
+		} else {
+			$evaluators = $this->get_evaluators();
+		}
+
+		foreach ( $evaluators as $evaluator ) {
 			if ( ! $evaluator instanceof ResettableNotificationEvaluatorInterface ) {
 				continue;
 			}
