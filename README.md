@@ -198,6 +198,21 @@ Going forward, Google will always add the prefix "legacy-" for the branch suppor
 -   [Mocking the API responses of this plugin via filters](./tests/mocks/mocking.md)
 -   [Mocking the API responses of Connect Server via a local proxy](./tests/proxy/README.md)
 
+### Batch product updates across requests
+
+By default, Google for WooCommerce schedules product updates from each request without waiting for other requests. On stores with frequent stock changes, use the `woocommerce_gla_product_update_batch_window` filter to group updates from separate requests. For example, to wait five minutes before processing the queue:
+
+```php
+add_filter(
+    'woocommerce_gla_product_update_batch_window',
+    static function () {
+        return 5 * MINUTE_IN_SECONDS;
+    }
+);
+```
+
+Return whole seconds. The maximum is one hour (3,600 seconds). Zero (the default), negative values and fractional values disable batching across requests. A longer window can reduce the number of jobs but delays updates to Merchant Center. Remove the filter to restore the default for future updates.
+
 <p align="center">
 	<br/><br/>
 	Made with 💜 by <a href="https://woocommerce.com/">Woo</a>.<br/>
