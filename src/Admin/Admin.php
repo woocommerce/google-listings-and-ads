@@ -553,7 +553,32 @@ class Admin implements OptionsAwareInterface, Registerable, Service {
 
 			$field_id = sprintf( '%s_%s_%s', $this->get_slug(), ChannelVisibilityMetaBox::ID, ChannelVisibilityMetaBox::FIELD_VISIBILITY );
 
+			// Scope the editor's positive result to this site, login and setup.
+			// A missing connection or permission always requires a fresh check.
+			$connection_key = null;
+			$merchant_id    = $this->options->get_merchant_id();
+			if (
+				$merchant_id &&
+				current_user_can( 'manage_woocommerce' ) &&
+				$this->merchant_center->is_connected() &&
+				$this->options->get( OptionsInterface::JETPACK_CONNECTED )
+			) {
+				$connection_key = wp_hash(
+					implode(
+						':',
+						[
+							get_current_blog_id(),
+							get_current_user_id(),
+							wp_get_session_token(),
+							$merchant_id,
+							$this->options->get( OptionsInterface::MC_SETUP_COMPLETED_AT ),
+						]
+					)
+				);
+			}
+
 			return [
+				'connection_key'     => $connection_key,
 				'field_id'           => $field_id,
 				'product_is_visible' => (bool) $product->is_visible(),
 				'channel_visibility' => $product_helper->get_channel_visibility( $product ),
