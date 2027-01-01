@@ -3,7 +3,11 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\GoogleListingsAndAds\Internal\DependencyManagement;
 
+use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Activateable;
 use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Conditional;
+use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Deactivateable;
+use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Registerable;
+use Automattic\WooCommerce\GoogleListingsAndAds\Infrastructure\Service;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\Definition\DefinitionInterface;
 use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\ServiceProvider\AbstractServiceProvider as LeagueProvider;
 
@@ -13,6 +17,13 @@ use Automattic\WooCommerce\GoogleListingsAndAds\Vendor\League\Container\ServiceP
  * @package Automattic\WooCommerce\GoogleListingsAndAds\Internal\DependencyManagement
  */
 abstract class AbstractServiceProvider extends LeagueProvider {
+
+	/**
+	 * Services with work to do during registration, activation or deactivation.
+	 *
+	 * @since x.x.x
+	 */
+	public const BOOTSTRAP_TAG = 'gla_bootstrap_service';
 
 	/**
 	 * Array of classes provided by this container.
@@ -32,6 +43,10 @@ abstract class AbstractServiceProvider extends LeagueProvider {
 	 * @return boolean
 	 */
 	public function provides( string $service ): bool {
+		if ( self::BOOTSTRAP_TAG === $service ) {
+			$service = Service::class;
+		}
+
 		return array_key_exists( $service, $this->provides );
 	}
 
@@ -70,8 +85,17 @@ abstract class AbstractServiceProvider extends LeagueProvider {
 	 */
 	protected function share_with_tags( string $class_name, ...$arguments ): DefinitionInterface {
 		$definition = $this->share( $class_name, ...$arguments );
-		foreach ( class_implements( $class_name ) as $interface_name ) {
+		$interfaces = class_implements( $class_name );
+		foreach ( $interfaces as $interface_name ) {
 			$definition->addTag( $interface_name );
+		}
+
+		if ( isset( $interfaces[ Service::class ] ) && (
+			isset( $interfaces[ Registerable::class ] ) ||
+			isset( $interfaces[ Activateable::class ] ) ||
+			isset( $interfaces[ Deactivateable::class ] )
+		) ) {
+			$definition->addTag( self::BOOTSTRAP_TAG );
 		}
 
 		return $definition;

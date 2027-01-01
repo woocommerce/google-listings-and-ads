@@ -631,12 +631,18 @@ class NotificationServiceTest extends UnitTest {
 	 */
 	private function set_evaluators( array $evaluators ): void {
 		$this->container->method( 'has' )
-			->with( NotificationEvaluatorInterface::class )
+			->with( $this->logicalOr( NotificationEvaluatorInterface::class, ResettableNotificationEvaluatorInterface::class ) )
 			->willReturn( true );
 
 		$this->container->method( 'get' )
-			->with( NotificationEvaluatorInterface::class )
-			->willReturn( $evaluators );
+			->willReturnMap(
+				[
+					[ NotificationEvaluatorInterface::class, $evaluators ],
+					[ ResettableNotificationEvaluatorInterface::class, array_filter( $evaluators, static function ( $evaluator ) {
+						return $evaluator instanceof ResettableNotificationEvaluatorInterface;
+					} ) ],
+				]
+			);
 	}
 
 	/**
